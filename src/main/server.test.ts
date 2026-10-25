@@ -93,6 +93,79 @@ describe('hook event server', () => {
     expect(events[0]).toMatchObject({ sessionId: 'real-1', hookEvent: 'PreToolUse', toolName: 'Write' })
   })
 
+  it('the REAL bridge prints what the app answers, so Claude Code reads it as the hook’s decision', async () => {
+    const port = await freePort()
+    vi.stubEnv('AGENT_SHIP_PORT', String(port))
+    vi.resetModules()
+    const mod = await import('./server')
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const seen: AgentEvent[] = []
+    server = mod.startServer(
+      (e) => seen.push(e),
+      (e) => (e.hookEvent === 'PostToolUse' ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'a note' } } : null)
+    )
+    await new Promise((r) => (server!.listening ? r(null) : server!.once('listening', () => r(null))))
+    const run = (payload: object): Promise<{ code: number | null; out: string }> =>
+      new Promise((resolve) => {
+        const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../../hooks/bridge.js')], { env: { ...process.env, AGENT_SHIP_PORT: String(port) } })
+        let out = ''
+        child.stdout.on('data', (d) => (out += d))
+        child.on('exit', (code) => resolve({ code, out }))
+        child.stdin.end(JSON.stringify(payload))
+      })
+    const answered = await run({ session_id: 's', hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'npm   test', content: 'never sent' } })
+    expect(answered.code).toBe(0)
+    expect(JSON.parse(answered.out)).toEqual({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'a note' } })
+    expect(seen[0]).toMatchObject({ toolTarget: 'npm test' })
+    const silent = await run({ session_id: 's', hook_event_name: 'PreToolUse', tool_name: 'Bash' })
+    expect(silent).toEqual({ code: 0, out: '' }) // nothing to say: prints nothing
+  })
+
+  it('a paused session holds the REAL bridge past its 500ms timeout, until the person decides', async () => {
+    const port = await freePort()
+    vi.stubEnv('AGENT_SHIP_PORT', String(port))
+    vi.resetModules()
+    const mod = await import('./server')
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    let release: (v: Record<string, unknown>) => void = () => undefined
+    server = mod.startServer(
+      () => undefined,
+      () => new Promise((r) => (release = r))
+    )
+    await new Promise((r) => (server!.listening ? r(null) : server!.once('listening', () => r(null))))
+    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../../hooks/bridge.js')], { env: { ...process.env, AGENT_SHIP_PORT: String(port) } })
+    let out = ''
+    child.stdout.on('data', (d) => (out += d))
+    const exited = new Promise<number | null>((r) => child.on('exit', r))
+    child.stdin.end(JSON.stringify({ session_id: 's', hook_event_name: 'PreToolUse', tool_name: 'Bash' }))
+    await new Promise((r) => setTimeout(r, 1_500)) // three times the bridge's normal timeout
+    expect(child.exitCode).toBeNull() // still waiting
+    release({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'no' } })
+    expect(await exited).toBe(0)
+    expect(JSON.parse(out)).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+  })
+
+  it('a held hook that dies is reported, so the person is not left deciding for nobody', async () => {
+    const port = await freePort()
+    vi.stubEnv('AGENT_SHIP_PORT', String(port))
+    vi.resetModules()
+    const mod = await import('./server')
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const abandoned = vi.fn()
+    server = mod.startServer(
+      () => undefined,
+      () => new Promise(() => undefined),
+      abandoned
+    )
+    await new Promise((r) => (server!.listening ? r(null) : server!.once('listening', () => r(null))))
+    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../../hooks/bridge.js')], { env: { ...process.env, AGENT_SHIP_PORT: String(port) } })
+    child.stdin.end(JSON.stringify({ session_id: 'gone', hook_event_name: 'PreToolUse', tool_name: 'Bash' }))
+    await new Promise((r) => setTimeout(r, 800))
+    child.kill()
+    await new Promise((r) => setTimeout(r, 500))
+    expect(abandoned).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'gone' }))
+  })
+
   it('the bridge exits 0 and does not hang when the app is not running', () => {
     const t0 = Date.now()
     const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../hooks/bridge.js')], {

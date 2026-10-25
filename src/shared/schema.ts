@@ -39,7 +39,12 @@ const agentConfig = z.object({
   /** Tool allow-list. Empty = the session's normal permission behaviour. */
   tools: z.array(z.string().max(120)).max(50).default([]),
   /** JSON Schema (as text) the result must satisfy. Empty = free text. */
-  outputSchema: z.string().max(10_000).default('')
+  outputSchema: z.string().max(10_000).default(''),
+  /** Load Agent Ship's brain into this step: skills (test first, verify before done, ask when stuck,
+   *  learn from mistakes...), a reviewer subagent and a hook that refuses edits switching tests off. */
+  brain: z.boolean().optional(),
+  /** MCP servers from Agent Ship's vetted catalogue (shared/brain.ts): docs = Context7, browser = Playwright. */
+  mcp: z.array(z.enum(['docs', 'browser'])).max(4).optional()
 })
 
 const fanoutConfig = z.object({
@@ -74,7 +79,13 @@ const gateConfig = z.object({
   agentPrompt: z.string().max(20_000).default(''),
   agentModel: modelSchema.default('default'),
   /** Tool allow-list for the judging agent (Read/Glob/Grep are always on). */
-  agentTools: z.array(z.string().max(120)).max(50).default([])
+  agentTools: z.array(z.string().max(120)).max(50).default([]),
+  /** check = agent: a "not done" goes back to the step before as a REPAIR (its own session resumes with
+   *  the reason), instead of starting it afresh. A reviewer, rather than a loop's stopping test. */
+  repairOnFail: z.boolean().optional(),
+  /** check = human: only stop when the step before ended with a `QUESTION:` line. The person's answer is
+   *  sent back to that step's own session; with no question the gate passes at once, for free. */
+  askOnly: z.boolean().optional()
 })
 
 const mergeConfig = z.object({

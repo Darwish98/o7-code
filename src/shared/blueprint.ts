@@ -567,9 +567,13 @@ export interface RunSummary {
   merges: { label: string; base: string; agentOnConflict: boolean }[]
   lands: { label: string; base: string }[]
   /** `inScratch`: an agent that edits but has no branch of its own, and runs after a Merge: it works in the merge's scratch copy. */
-  agents: { label: string; model: string; edits: boolean; ownBranch: boolean; inScratch: boolean; tools: string[] }[]
+  agents: { label: string; model: string; edits: boolean; ownBranch: boolean; inScratch: boolean; tools: string[]; brain: boolean; mcp: string[] }[]
   commands: { label: string; command: string }[]
   humanGates: string[]
+  /** Human gates that stop only when the step before asked a question. */
+  questionGates: string[]
+  /** Agents that review the work; a rejection goes back to the builder as a repair. */
+  reviewers: { label: string; maxRetries: number; model: string }[]
   /** A loop's stopping condition: re-asked up to `maxRetries` times (the
    *  loop's cap), each call held to `maxUsd`. */
   agentGates: { label: string; maxRetries: number; maxUsd: number | null }[]
@@ -579,7 +583,7 @@ export interface RunSummary {
 /** What pressing Run would actually do, in plain terms. A blueprint is code
  *  that spends money and changes repos, so this is shown before it starts. */
 export function summarizeRun(bp: Blueprint): RunSummary {
-  const summary: RunSummary = { parallel: [], merges: [], lands: [], agents: [], commands: [], humanGates: [], agentGates: [], ceilingUsd: usdCeiling(bp) }
+  const summary: RunSummary = { parallel: [], merges: [], lands: [], agents: [], commands: [], humanGates: [], questionGates: [], reviewers: [], agentGates: [], ceilingUsd: usdCeiling(bp) }
   // Everything a Merge leads to, including through a gate's fail edge (the repair loop).
   const everyEdge = new Map<string, string[]>()
   for (const e of bp.edges) everyEdge.set(e.from, [...(everyEdge.get(e.from) ?? []), e.to])
@@ -592,7 +596,9 @@ export function summarizeRun(bp: Blueprint): RunSummary {
         edits: n.config.access === 'edit',
         ownBranch: n.config.worktree,
         inScratch: n.config.access === 'edit' && !n.config.worktree && afterMerge.has(n.id),
-        tools: n.config.tools
+        tools: n.config.tools,
+        brain: Boolean(n.config.brain),
+        mcp: n.config.mcp ?? []
       })
     } else if (n.kind === 'fanout') {
       const { body, join } = parallelSection(bp, n.id)
@@ -610,9 +616,12 @@ export function summarizeRun(bp: Blueprint): RunSummary {
       summary.lands.push({ label: n.label || 'Land', base: n.config.baseBranch })
     } else if (n.kind === 'gate') {
       if (n.config.check === 'command') summary.commands.push({ label: n.label || 'Gate', command: n.config.command })
-      else if (n.config.check === 'agent') {
+      else if (n.config.check === 'agent' && n.config.repairOnFail) {
+        summary.reviewers.push({ label: n.label || 'Reviewer', maxRetries: n.budget?.maxRetries ?? 0, model: n.config.agentModel })
+      } else if (n.config.check === 'agent') {
         summary.agentGates.push({ label: n.label || 'Gate', maxRetries: n.budget?.maxRetries ?? 0, maxUsd: n.budget?.maxUsd ?? bp.defaultBudget.maxUsd ?? null })
-      } else if (n.config.check === 'human') summary.humanGates.push(n.label || 'Gate')
+      } else if (n.config.check === 'human' && n.config.askOnly) summary.questionGates.push(n.label || 'Question')
+      else if (n.config.check === 'human') summary.humanGates.push(n.label || 'Gate')
     }
   }
   return summary

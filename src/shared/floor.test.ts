@@ -140,6 +140,24 @@ describe('outcomes', () => {
     expect(verificationOf(failed).state).not.toBe('failed') // no failing TEST: it just ran out of passes
   })
 
+  it('a reviewer counts as proof, and a question the builder asked never lights Test red', () => {
+    const id = '00000000-0000-0000-0000-00000000bbbb'
+    const bp = fromPattern(PATTERNS[4])
+    const ev: RunEvent[] = [
+      { type: 'run.started', at: NOW - HOUR, runId: id, projectId: 'p1', projectName: 'repo', projectPath: '/r', flowSlug: 'autopilot', blueprint: bp, inputs: {}, ceilingUsd: 5 },
+      { type: 'node.started', at: NOW - HOUR + 1, runId: id, nodeId: 'build', attempt: 1, cwd: '/w', branch: 'agentship/bbbb-build', sessionId: 's1' },
+      { type: 'node.finished', at: NOW - HOUR + 2, runId: id, nodeId: 'build', attempt: 1, status: 'passed', costUsd: 0.1, tokens: 1, summary: 'QUESTION: which db?', branch: 'agentship/bbbb-build' },
+      { type: 'gate.result', at: NOW - HOUR + 3, runId: id, nodeId: 'ask', attempt: 1, pass: false, by: 'human', detail: 'Q: which db?\nA: Postgres' }
+    ]
+    expect(pipelineForRun(foldRun(ev)!).find((s) => s.id === 'test')!.state).not.toBe('failed')
+    const reviewed = foldRun([
+      ...ev,
+      { type: 'gate.result', at: NOW - HOUR + 4, runId: id, nodeId: 'tests', attempt: 1, pass: true, by: 'command', detail: 'exit 0' },
+      { type: 'gate.result', at: NOW - HOUR + 5, runId: id, nodeId: 'review', attempt: 1, pass: false, by: 'agent', detail: 'BLOCKER: no test' }
+    ])!
+    expect(pipelineForRun(reviewed).find((s) => s.id === 'test')!.state).toBe('failed')
+  })
+
   it('ranks verified branches above unverified ones', () => {
     const proven = makeRun({ end: 'passed', gatePass: true, branch: 'agentship/ccc-build' })
     const f = derive({
@@ -147,6 +165,17 @@ describe('outcomes', () => {
       branches: [branch({ branch: 'old-thing', lastCommitAt: NOW }), branch({ branch: 'agentship/ccc-build', lastCommitAt: NOW - 2 * HOUR })]
     })
     expect(f.byLane.ready.map((i) => i.title)).toEqual(['agentship/ccc-build', 'old-thing'])
+  })
+
+  it('titles a card by what was asked, not by the playbook or the branch name', () => {
+    const asked = { ...makeRun({ end: null }), inputs: { task: 'Add rate limiting\nwith tests' } }
+    expect(derive({ runs: [asked] }).byLane.running[0].title).toBe('Add rate limiting')
+    // Nothing asked (Autopilot takes a plan file): the playbook's name.
+    expect(derive({ runs: [makeRun({ end: null })] }).byLane.running[0].title).toBe('Plan → build → test → review')
+    const built = { ...makeRun({ end: 'passed', gatePass: true, branch: 'agentship/ggg-build' }), inputs: { task: 'Dark mode' } }
+    const f = derive({ runs: [built], branches: [branch({ branch: 'agentship/ggg-build' })] })
+    expect(f.byLane.ready[0].title).toBe('Dark mode')
+    expect(f.byLane.ready[0].branch?.branch).toBe('agentship/ggg-build')
   })
 
   it('does not show a passed run twice: its unmerged branch stands in for it', () => {

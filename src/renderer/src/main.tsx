@@ -6,6 +6,9 @@ import { Shell } from './Shell'
 import './styles.css'
 import './platform.css'
 import './floor.css'
+import './live.css'
+import './orbit.css'
+import './pip.css'
 
 initTheme()
 

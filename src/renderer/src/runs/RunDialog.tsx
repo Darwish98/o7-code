@@ -1,5 +1,6 @@
 import { useEffect, useState, type JSX } from 'react'
 import { resolveForDisplay, summarizeRun, unrunnableReasons, usdCeiling } from '../../../shared/blueprint'
+import { MCP_CATALOG, type McpId } from '../../../shared/brain'
 import { formatUsd } from '../../../shared/runs'
 import type { Blueprint } from '../../../shared/schema'
 import { useRuns } from './RunsProvider'
@@ -118,6 +119,19 @@ export function RunDialog({ target, onClose }: { target: RunTarget; onClose: () 
                           ? ', directly in the working directory it is given'
                           : ''}
                     {a.model !== 'default' ? ` · ${a.model}` : ''}
+                    {a.brain && ". With Agent Ship's brain: test first, verify before done, ask when stuck, learn from mistakes; edits that switch tests off are refused"}
+                    {a.mcp.length > 0 && `. Tools: ${a.mcp.map((m) => MCP_CATALOG[m as McpId]?.label ?? m).join(', ')} (via npx, downloaded on first use)`}
+                  </li>
+                ))}
+                {summary.questionGates.map((g, i) => (
+                  <li key={`q${i}`}>
+                    <strong>{g}</strong>: pauses only if the builder asks you a question; your answer goes back to it
+                  </li>
+                ))}
+                {summary.reviewers.map((r, i) => (
+                  <li key={`r${i}`}>
+                    <strong>{r.label}</strong>: a separate, read-only agent{r.model !== 'default' ? ` (${r.model})` : ''} reviews the work before it merges; what it rejects goes
+                    back to the builder, up to {r.maxRetries} time{r.maxRetries === 1 ? '' : 's'}
                   </li>
                 ))}
                 {summary.commands.map((c, i) => (

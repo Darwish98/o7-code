@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 export type Theme = 'light' | 'dark'
 
@@ -21,6 +21,18 @@ function apply(theme: Theme): void {
 /** Set the saved (or OS-preferred) theme before first paint. */
 export function initTheme(): void {
   apply(initialTheme())
+}
+
+/** The theme in force, for components that must pass it on (the canvas); follows the toggle. */
+export function useCurrentTheme(): Theme {
+  const read = (): Theme => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
+  const [theme, setTheme] = useState<Theme>(read)
+  useEffect(() => {
+    const watch = new MutationObserver(() => setTheme(read()))
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => watch.disconnect()
+  }, [])
+  return theme
 }
 
 export function useTheme(): { theme: Theme; toggle: () => void } {

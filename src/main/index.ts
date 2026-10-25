@@ -26,7 +26,10 @@ import { findPlan, savePlan } from './plan'
 import { InterviewManager } from './interview'
 import { startServer, type AgentEvent } from './server'
 import * as shipyard from './shipyard'
-import { listSessions, weeklyUsage } from './transcripts'
+import { listSessions, readMind, weeklyUsage } from './transcripts'
+import { SessionControl } from './control'
+import { loadPrs, openPullRequest, prReadiness, recordPr } from './pr'
+import type { ControlAction } from '../shared/mind'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -35,6 +38,8 @@ const BRANCH_NAME = /^[A-Za-z0-9._/@#+-]{1,200}$/
 let engine: RunEngine | null = null
 let interviews: InterviewManager | null = null
 let runStore: RunStore | null = null
+/** A person's notes, pauses and stops for live sessions (the Live tab), answered through the hook. */
+const control = new SessionControl()
 
 app.setName('Agent Ship')
 const SAFE_EXTERNAL = /^(https?|mailto):/i
@@ -52,6 +57,28 @@ if (!gotLock) {
       mainWindow.focus()
     }
   })
+}
+
+/** Only well-formed actions cross from the renderer into what a hook prints. */
+function isControlAction(a: unknown): a is ControlAction {
+  if (!a || typeof a !== 'object') return false
+  const x = a as Record<string, unknown>
+  const text = (k: string): boolean => x[k] === undefined || typeof x[k] === 'string'
+  switch (x.kind) {
+    case 'note':
+      return typeof x.text === 'string'
+    case 'deny':
+      return typeof x.reason === 'string'
+    case 'resume':
+      return text('note')
+    case 'stop':
+      return text('reason')
+    case 'pause':
+    case 'allow':
+      return true
+    default:
+      return false
+  }
 }
 
 function userDataDir(): string {
@@ -255,6 +282,24 @@ function registerIpcHandlers(): void {
   // Landing: what it would do, then do it. The plan is computed from the repo
   // itself; the run is a normal engine run of a pipeline built here in the main
   // process, so nothing the renderer sends can change what steps exist.
+  // Landing through a pull request: gh pushes and opens it; nothing local moves.
+  ipcMain.handle('land:prReady', async (_evt, projectId: string) => {
+    const project = shipyard.loadProjects(userDataDir()).find((p) => p.id === projectId)
+    return project ? prReadiness(project.path) : { ok: false as const, reason: 'Unknown project.' }
+  })
+  ipcMain.handle('land:openPr', async (_evt, a: { projectId: string; branch: string; base: string; title: string; body: string }) => {
+    const project = shipyard.loadProjects(userDataDir()).find((p) => p.id === a?.projectId)
+    if (!project) return { ok: false as const, error: 'Unknown project.' }
+    if (!BRANCH_NAME.test(String(a.branch)) || !BRANCH_NAME.test(String(a.base))) return { ok: false as const, error: 'That is not a branch name.' }
+    if (!(await refExists(project.path, `refs/heads/${a.branch}`))) return { ok: false as const, error: `The branch "${a.branch}" no longer exists.` }
+    const title = String(a.title ?? '').trim().slice(0, 200)
+    if (!title) return { ok: false as const, error: 'A pull request needs a title.' }
+    const r = await openPullRequest({ cwd: project.path, branch: a.branch, base: a.base, title, body: String(a.body ?? '').slice(0, 30_000) })
+    if (r.ok) recordPr(userDataDir(), { projectId: project.id, branch: a.branch, url: r.url, number: r.number, at: Date.now() })
+    return r
+  })
+  ipcMain.handle('prs:list', () => loadPrs(userDataDir()))
+
   ipcMain.handle('land:plan', async (_evt, a: { projectId: string; branch: string }) => {
     const project = shipyard.loadProjects(userDataDir()).find((p) => p.id === a.projectId)
     if (!project) return { ok: false as const, error: 'Unknown project.' }
@@ -468,6 +513,15 @@ function registerIpcHandlers(): void {
     shipyard.setHidden(userDataDir(), ids)
   )
 
+  // The Live tab: what a session is doing, and the person taking the wheel.
+  ipcMain.handle('mind:read', (_evt, sessionId: string) => readMind(String(sessionId)))
+  ipcMain.handle('control:state', () => control.snapshot())
+  ipcMain.handle('control:act', (_evt, a: { sessionId: string; action: ControlAction }) => {
+    const id = String(a?.sessionId ?? '')
+    if (!/^[\w-]{1,100}$/.test(id) || !isControlAction(a?.action)) return false
+    return control.act(id, a.action)
+  })
+
   ipcMain.handle('agent:open', (_evt, sessionId: string) => openSession(sessionId))
   ipcMain.handle('agent:stop', (_evt, pid: number) => stopAgent(pid))
 
@@ -490,8 +544,11 @@ app.whenReady().then(() => {
   // A run that was mid-flight when the app last closed can no longer proceed
   // by itself; mark it so the user can resume it.
   runStore.markInterrupted()
+  // Agent Ship's brain: a Claude Code plugin shipped next to the hook bridge.
+  const brainDir = app.isPackaged ? path.join(process.resourcesPath, 'brain') : path.join(app.getAppPath(), 'brain')
   engine = new RunEngine({
     adapter: new ClaudeCodeAdapter(),
+    brainDir: fs.existsSync(path.join(brainDir, '.claude-plugin', 'plugin.json')) ? brainDir : undefined,
     worktreeRoot: worktreeRootFor(userDataDir()),
     emit: (event) => {
       runStore?.append(event)
@@ -515,10 +572,28 @@ app.whenReady().then(() => {
   // Local-only HTTP server. The hook bridge POSTs agent events here. Nothing
   // outbound, nothing authenticated - this only relays JSON that Claude Code
   // already writes locally.
-  startServer((event: AgentEvent) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('agent-event', event)
+  // A paused session's hook is held open; remember which hold each request is,
+  // so a hook that gives up (killed, timed out) releases the right one.
+  const held = new WeakMap<AgentEvent, number>()
+  startServer(
+    (event: AgentEvent) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('agent-event', event)
+      }
+    },
+    (event) => {
+      const answer = control.respond(event)
+      const id = answer instanceof Promise ? control.latestHold(event.sessionId) : null
+      if (id !== null) held.set(event, id)
+      return answer
+    },
+    (event) => {
+      const id = held.get(event)
+      if (id !== undefined) control.abandon(event.sessionId, id)
     }
+  )
+  control.onChange(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('control-state', control.snapshot())
   })
 
   app.on('activate', () => {

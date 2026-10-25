@@ -25,8 +25,8 @@ const trigger = (id = 'start', col = 0, row = 0): BlueprintNode => ({
 const withMinutes = (node: BlueprintNode, maxMinutes: number): BlueprintNode => ({ ...node, budget: { ...node.budget, maxMinutes } })
 
 /** An agent that keeps working through the plan, item after item, in one session (see `continuePlan`). */
-const keepsGoing = (node: BlueprintNode, plan: string): BlueprintNode =>
-  node.kind === 'agent' ? { ...node, config: { ...node.config, continuePlan: plan, maxRounds: 8, rotateTokens: 400_000 } } : node
+const keepsGoing = (node: BlueprintNode, plan: string, maxRounds = 8): BlueprintNode =>
+  node.kind === 'agent' ? { ...node, config: { ...node.config, continuePlan: plan, maxRounds, rotateTokens: 400_000 } } : node
 
 const agent = (
   id: string,
@@ -356,16 +356,26 @@ const TOURNAMENT: Blueprint = {
 
 export { DESIGN_FILE, LEGACY_PLAN_FILE, OVERVIEW_FILE, PLAN_FILE, PLANNING_DIR } from './planTemplate'
 
-/** Brief for the builder. It does one item at a time, completely; the ENGINE asks the same session for the
- *  next one, so a session is a long run of items with one context, not a model deciding when to stop. */
+/** Brief for the builder. It does one task at a time, completely; the ENGINE asks the same session for the
+ *  next one, so a session is a run of tasks with one context, not a model deciding when to stop. The skills
+ *  it names come from Agent Ship's brain (`brain/`), loaded into this step. */
 const AUTOPILOT_BUILD_PROMPT = [
-  'You are building the project described by the plan at {{plan}}. First look at the repository',
-  '(existing files, recent commits) to see what is already done.',
+  'You are building the project described by the plan at {{plan}}, in your own branch. First read the plan,',
+  'planning/LESSONS.md if it exists (rules this project learned from its mistakes: follow them), and look at',
+  'the repository and recent commits to see what is already done.',
   '',
-  'Work on the FIRST item that is not ticked yet, and do it properly: build it, run the build and the',
-  'tests yourself (`{{test}}`), fix what fails, and leave the project working. Then tick the item in the',
-  'plan (change its `- [ ]` to `- [x]`, nothing else) and reply in two sentences. You will be asked to',
-  'continue with the next item straight away, so do not start on it yourself.',
+  'Work on the FIRST task that is not ticked yet, and do it properly, using your skills: spec-first (turn its',
+  '"Done when" line into a failing test, then build), verify-before-done (run `{{test}}` and the task\'s own',
+  '`Check:` command if it has one, and read the output, before you tick it), debug-systematically when',
+  'something fails, current-docs before using a library API this repository does not already use, and',
+  'check-in-browser for anything a user sees. When the task is built and verified, tick it in the plan',
+  '(change its `- [ ]` to `- [x]`, nothing else) and reply in two sentences saying what you verified and how.',
+  'You will be asked to continue with the next task straight away, so do not start on it yourself.',
+  '',
+  'If you fixed a mistake this project could make again, add one rule to planning/LESSONS.md',
+  '(learn-from-mistakes). If you cannot go on without a decision only a person can make, stop cleanly and',
+  'end your reply with one line that starts `QUESTION:` (ask-when-stuck); do not tick the task. The person',
+  'supervising this run will answer, and you will continue in this same session.',
   '',
   'Commands: you can run the whole toolchain of the project (install, build, test, scripts). Run each',
   'command plainly from the project root: commands with `cd`, pipes, `&&` or redirects are refused, and',
@@ -373,15 +383,35 @@ const AUTOPILOT_BUILD_PROMPT = [
   '(for npm: `npm view <package> versions`) instead of guessing. Do not run `git commit` or `git push`:',
   'your work is committed for you.',
   '',
-  'How your work is checked afterwards: the engine runs `{{test}}` on your branch, and that check FAILS if no',
-  'tests run at all. So the project needs a working test setup (for a Node project, a `test` script in',
-  'package.json) and at least one real test for what you built. Declare every package you import in',
-  'package.json; the engine installs from it. Never edit the test script or its flags to make a check pass.',
+  'How your work is checked afterwards: `{{test}}` runs on your branch and FAILS if no tests run at all;',
+  'then an independent reviewer reads your diff against each ticked task\'s "Done when" and LESSONS.md, and',
+  'sends back what it does not accept; then the merged result is tested again before it lands. So the',
+  'project needs a working test setup and real tests for what you built. Declare every package you import',
+  'in package.json; the engine installs from it. Never edit the test script or switch tests off: such edits',
+  'are refused.',
   '',
   'If the plan has no tick-boxes yet, first rewrite EVERY item as `- [ ] N. ...` (keeping its text exactly),',
   'ticking the ones already done.',
   'If every item is already ticked but a check below says something is missing, build what it reports, and',
   'un-tick (or add) the matching item so the plan tells the truth.'
+].join('\n')
+
+/** Brief for the reviewer: a fresh, read-only agent that judges the builder's branch. Self-grading skews
+ *  positive; this is the separate evaluator. Its "no" is a repair of the builder's own session. */
+const AUTOPILOT_REVIEW_PROMPT = [
+  'You are the reviewer. Another agent just worked on this branch. You did not write it and you change',
+  'nothing: judge only what is on disk.',
+  '',
+  '1. The tasks: in {{plan}}, the tasks ticked on this branch (`git diff {{base}}...HEAD -- {{plan}}`). Read',
+  '   each one\'s "Done when" line. Read planning/LESSONS.md if it exists.',
+  '2. The change: `git diff {{base}}...HEAD --stat`, then the diff itself (`git diff {{base}}...HEAD`).',
+  '3. Accept only if, for every ticked task: the change does what its "Done when" says; there are tests that',
+  '   would fail without the change; no test was weakened, skipped or deleted; no rule in LESSONS.md is broken;',
+  '   and nothing is dangerous (secrets in code, destructive commands, swallowed errors).',
+  '   Real changes but nothing ticked: judge them against the first unticked task. Nothing changed: accept.',
+  '',
+  'Reply with JSON {"done": boolean, "reason": string}. done = true when there are no blockers. When false,',
+  'reason lists each blocker with its file and what to do, briefly. Do not praise and do not restate the diff.'
 ].join('\n')
 
 /** Brief for the loop's own stopping condition: an honest, structured yes/no
@@ -405,8 +435,10 @@ const AUTOPILOT_CHECK_PROMPT = [
  *  v6: long working sessions over a stretch of the plan (not one small item per pass), a builder that can run the project's own
  *  toolchain, and no separate repair agent (a failing merged result goes back to the builder).
  *  v7: the engine keeps ONE builder session going item after item (not one item per pass), rotating the context when it grows,
- *  and the run stops when sessions stop completing items, not at a fixed pass count. */
-export const AUTOPILOT_VERSION = 7
+ *  and the run stops when sessions stop completing items, not at a fixed pass count.
+ *  v8: the brain (skills, a test guard) and Context7 for the builder, at most 3 tasks a session, a question gate
+ *  (the builder can ask; the run waits for the answer) and an independent reviewer before anything merges. */
+export const AUTOPILOT_VERSION = 8
 
 /**
  * A project's saved Autopilot flow that is still exactly the shipped v1 (the
@@ -440,11 +472,17 @@ const BUILDER_TOOLS = [
   'Bash(cd *)', 'Bash(ls*)', 'Bash(pwd)', 'Bash(cat *)', 'Bash(mkdir *)', 'Bash(git status*)', 'Bash(git diff*)', 'Bash(git log*)'
 ]
 
+/** What the reviewer may run: reading the branch's history and diff, nothing that changes anything. */
+const REVIEWER_TOOLS = ['Bash(git diff*)', 'Bash(git log*)', 'Bash(git show*)', 'Bash(git status*)']
+
+/** Agent Ship's brain and current library docs, for a step that builds. */
+const withBrain = (n: BlueprintNode): BlueprintNode => (n.kind === 'agent' ? { ...n, config: { ...n.config, brain: true, mcp: ['docs'] } } : n)
+
 const AUTOPILOT: Blueprint = {
   schemaVersion: SCHEMA_VERSION,
   name: 'Autopilot',
   description:
-    'Works through a plan in long sessions: one builder session, with your project’s own toolchain, goes item after item (the engine keeps asking it for the next, and starts a fresh context when it grows). Then the tests run, it is merged and landed, and the loop repeats until every item is ticked, when an agent checks the plan really is done. Your spending limit and a stall stop are the safety nets.',
+    'Works through a plan, task by task: a builder with Agent Ship’s brain (test first, verify before done, ask when stuck, learn from mistakes) and current library docs works in its own branch; it may stop to ask you a question; the tests run; an independent reviewer checks the work against each task; then it is merged, tested again and landed. It repeats until every task is ticked, and an agent checks the plan really is done. Your spending limit and a stall stop are the safety nets.',
   version: AUTOPILOT_VERSION,
   defaultBudget: { maxUsd: 1 },
   inputs: [
@@ -454,12 +492,24 @@ const AUTOPILOT: Blueprint = {
   ],
   nodes: [
     trigger(),
-    keepsGoing(withMinutes(agent('build', 'Builder', AUTOPILOT_BUILD_PROMPT, 1, { worktree: true, edit: true, maxTokens: 6_000_000, maxUsd: 5, tools: BUILDER_TOOLS }), 45), '{{plan}}'),
+    withBrain(keepsGoing(withMinutes(agent('build', 'Builder', AUTOPILOT_BUILD_PROMPT, 1, { worktree: true, edit: true, maxTokens: 6_000_000, maxUsd: 5, tools: BUILDER_TOOLS }), 45), '{{plan}}', 3)),
+    {
+      // Free unless the builder ended with QUESTION: then the run waits for a person, and the
+      // answer goes back to the same builder session. Its cap is how many questions one run may ask.
+      id: 'ask', kind: 'gate', label: 'Question for you?', position: at(1.5), budget: { maxRetries: 6 },
+      config: { check: 'human', askOnly: true, command: '', instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
+    },
     {
       // The builder gets fast feedback in its own session. A pass that ran no
       // tests is not a pass (requireTests), or the gate verifies nothing.
       id: 'tests', kind: 'gate', label: 'Tests pass', position: at(2), budget: { maxRetries: 3 },
       config: { check: 'command', command: '{{test}}', requireTests: true, instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
+    },
+    {
+      // The separate evaluator: a fresh, read-only agent reads the diff against the ticked tasks and the
+      // project's lessons. "No" is a repair of the builder's own session, not a fresh start.
+      id: 'review', kind: 'gate', label: 'Independent review', position: at(2.5), budget: { maxRetries: 3, maxUsd: 0.6 },
+      config: { check: 'agent', repairOnFail: true, command: '', instructions: '', agentPrompt: AUTOPILOT_REVIEW_PROMPT, agentModel: 'sonnet', agentTools: REVIEWER_TOOLS }
     },
     { id: 'merge', kind: 'merge', label: 'Merge into the base branch', position: at(3), budget: { maxUsd: 1 }, config: { baseBranch: '{{base}}', resolveConflicts: true, resolverPrompt: RESOLVER_PROMPT } },
     {
@@ -488,9 +538,13 @@ const AUTOPILOT: Blueprint = {
   ],
   edges: [
     edge('start', 'build', 'control'),
-    edge('build', 'tests', 'branch'),
-    edge('tests', 'merge', 'verdict', 'pass'),
+    edge('build', 'ask', 'branch'),
+    edge('ask', 'tests', 'verdict', 'pass'),
+    edge('ask', 'build', 'verdict', 'fail'),
+    edge('tests', 'review', 'verdict', 'pass'),
     edge('tests', 'build', 'verdict', 'fail'),
+    edge('review', 'merge', 'verdict', 'pass'),
+    edge('review', 'build', 'verdict', 'fail'),
     edge('merge', 'verify', 'branch'),
     edge('verify', 'land', 'verdict', 'pass'),
     edge('verify', 'build', 'verdict', 'fail'),

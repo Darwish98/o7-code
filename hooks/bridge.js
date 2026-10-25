@@ -3,11 +3,29 @@
 // Reads the hook's JSON payload from stdin and forwards a small summary to
 // the agent-ship desktop app over localhost. No network calls, no credentials,
 // no model calls - this only relays events Claude Code already emits locally.
+//
+// The app may answer (a person steering this session from its Live tab): a note
+// for the agent, a refusal of the call it is about to make, or "stop". Whatever
+// it answers is printed to stdout, which is how Claude Code reads a hook's
+// decision. A paused session's answer is held open by the app; every other
+// event is answered at once, and anything unexpected means "no answer".
 
 const http = require('http');
 
 const PORT = process.env.AGENT_SHIP_PORT || 8934;
 const HOST = '127.0.0.1';
+/** How long a held (paused) answer may take: under Claude Code's own 600s hook timeout. */
+const HOLD_MS = 580 * 1000;
+
+/** What a tool call acts on, in a few words. Never the content it writes. */
+function targetOf(input) {
+  const t = input && input.tool_input;
+  if (!t || typeof t !== 'object') return '';
+  const pick = [t.file_path, t.notebook_path, t.command, t.pattern, t.url, t.query, t.description, t.subagent_type].find(
+    (v) => typeof v === 'string' && v
+  );
+  return pick ? pick.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+}
 
 let raw = '';
 process.stdin.on('data', (chunk) => (raw += chunk));
@@ -51,9 +69,24 @@ process.stdin.on('end', () => {
     projectPath,
     hookEvent: input.hook_event_name || '',
     toolName: input.tool_name || '',
+    toolTarget: targetOf(input),
     status: '',
     subagentDoneId
   });
+
+  // Prints the app's answer, if it gave a well-formed one, and exits 0 either way.
+  const finish = (body) => {
+    try {
+      const out = body ? JSON.parse(body).output : null;
+      if (out && typeof out === 'object' && !Array.isArray(out)) {
+        process.stdout.write(JSON.stringify(out), () => process.exit(0));
+        return;
+      }
+    } catch (_e) {
+      // Not an answer we understand: say nothing.
+    }
+    process.exit(0);
+  };
 
   // Exiting must wait for the request to actually land - calling
   // process.exit() right after req.end() (as this used to) can tear down
@@ -74,8 +107,12 @@ process.stdin.on('end', () => {
       timeout: 500
     },
     (res) => {
-      res.resume();
-      res.on('end', () => process.exit(0));
+      // Held: a person paused this session. Wait for their decision, not 500ms.
+      if (res.headers['x-agent-ship-hold']) req.setTimeout(HOLD_MS);
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => (body += c));
+      res.on('end', () => finish(res.statusCode === 200 ? body : ''));
     }
   );
 

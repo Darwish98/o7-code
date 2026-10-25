@@ -1,0 +1,846 @@
+/* Orbit: an agent's session as a star chart (live/Orbit.tsx).
+   Night sky by default; a paper chart in light mode. */
+
+.orb {
+  /* A warm night: Pip's graphite for the sky and the core it stands on,
+     its orange as the glow around it, cream for the comet. */
+  --orb-bg: #100e0c;
+  --orb-bg-2: #2a1f16;
+  --orb-core: #221c17;
+  --orb-core-hi: #4a3a2c;
+  --orb-nebula: #f07a24;
+  --orb-trail: #ffd9ae;
+  --orb-ink: #f4e6d2;
+  --orb-faint: rgb(242 225 200 / 48%);
+  --orb-line: rgb(242 225 200 / 11%);
+  --orb-read: #8db8ea;
+  --orb-edit: #f5c46a;
+  --orb-fail: #ff6b63;
+  --orb-run: #7acb8a;
+  --orb-think: #d0a7d8;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: radial-gradient(ellipse at 50% 42%, var(--orb-bg-2) 0%, var(--orb-bg) 72%);
+}
+
+:root[data-theme='light'] .orb {
+  --orb-bg: #f3ece1;
+  --orb-bg-2: #fffcf6;
+  --orb-core: #2b2622;
+  --orb-core-hi: #51463c;
+  --orb-nebula: #f2924a;
+  --orb-trail: #b9520a;
+  --orb-ink: #24201c;
+  --orb-faint: rgb(60 45 30 / 55%);
+  --orb-line: rgb(60 45 30 / 12%);
+  --orb-read: #3e72b8;
+  --orb-edit: #b98000;
+  --orb-fail: #c63737;
+  --orb-run: #3a8448;
+  --orb-think: #9b5fa5;
+}
+
+.orb-empty {
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--orb-faint);
+}
+
+.orb-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 8px 44px;
+}
+
+.orb-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.orb-guide {
+  fill: none;
+  stroke: var(--orb-line);
+  stroke-dasharray: 2 6;
+}
+
+.orb-wedge {
+  stroke: var(--orb-line);
+}
+
+.orb-folder {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  fill: var(--orb-faint);
+}
+
+.orb-rim {
+  fill: none;
+  stroke: var(--orb-line);
+  stroke-width: 1.5;
+}
+
+.orb-tick {
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke: var(--orb-faint);
+  opacity: 0.85;
+}
+
+.orb-t-read { stroke: var(--orb-read); }
+.orb-t-edit { stroke: var(--orb-edit); }
+.orb-t-run { stroke: var(--orb-run); }
+.orb-t-search { stroke: var(--orb-read); opacity: 0.55; }
+.orb-t-thought { stroke: var(--orb-think); opacity: 0.6; }
+.orb-t-failed { stroke: var(--orb-fail); stroke-width: 3.2; }
+
+.orb-tick-now {
+  stroke-width: 5;
+  opacity: 1;
+}
+
+.orb-trail {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.orb-trail-spark {
+  fill: none;
+  stroke: var(--orb-trail);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-dasharray: 3 22;
+  opacity: 0.85;
+  animation: orb-flow 1.6s linear infinite;
+}
+
+@keyframes orb-flow {
+  to {
+    stroke-dashoffset: -50;
+  }
+}
+
+.orb-star-g {
+  transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.orb-star {
+  transition: r 0.5s ease;
+}
+
+.orb-star-read {
+  fill: var(--orb-bg);
+  stroke: var(--orb-read);
+  stroke-width: 1.6;
+}
+
+.orb-star-edited {
+  fill: var(--orb-edit);
+}
+
+.orb-star-failed {
+  fill: var(--orb-fail);
+}
+
+.orb-ping {
+  fill: none;
+  stroke: var(--orb-trail);
+  stroke-width: 1.2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: orb-ping 1.8s ease-out infinite;
+}
+
+@keyframes orb-ping {
+  from {
+    opacity: 0.9;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+
+.orb-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  fill: var(--orb-ink);
+  paint-order: stroke;
+  stroke: var(--orb-bg);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.orb-label-diff {
+  font-weight: 500;
+  fill: var(--orb-faint);
+}
+
+.orb-head {
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+
+.orb-head-dot {
+  fill: #fff;
+}
+
+:root[data-theme='light'] .orb-head-dot {
+  fill: var(--orb-trail);
+}
+
+.orb-head-halo {
+  fill: none;
+  stroke: var(--orb-trail);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: orb-breathe 1.4s ease-in-out infinite;
+}
+
+@keyframes orb-breathe {
+  50% {
+    transform: scale(1.5);
+    opacity: 0.4;
+  }
+}
+
+.orb-plan-base {
+  fill: none;
+  stroke: var(--orb-line);
+  stroke-width: 7;
+}
+
+.orb-plan {
+  fill: none;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.orb-plan-completed { stroke: var(--orb-run); }
+.orb-plan-pending { stroke: var(--orb-faint); opacity: 0.45; }
+
+.orb-plan-in_progress {
+  stroke: var(--orb-trail);
+  animation: orb-dim 1.4s ease-in-out infinite;
+}
+
+@keyframes orb-dim {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.orb-mood-failed .orb-core { fill: var(--orb-fail); }
+.orb-mood-thought .orb-core { fill: var(--orb-think); }
+
+.orb-core-n {
+  font-size: 17px;
+  font-weight: 800;
+  fill: #fff;
+}
+
+.orb-core-sub {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  fill: rgb(255 255 255 / 78%);
+}
+
+.orb-ripple {
+  fill: none;
+  stroke: var(--orb-nebula);
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: orb-ripple 2.4s ease-out infinite;
+}
+
+.orb-ripple-2 {
+  animation-delay: 1.2s;
+}
+
+@keyframes orb-ripple {
+  from {
+    opacity: 0.8;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+.orb-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 40px);
+  padding: 6px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--orb-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: rgb(150 132 110 / 14%);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--orb-line);
+  border-radius: 999px;
+}
+
+.orb-caption-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--orb-trail);
+  box-shadow: 0 0 8px var(--orb-trail);
+}
+
+.orb-c-edit .orb-caption-dot { background: var(--orb-edit); box-shadow: 0 0 8px var(--orb-edit); }
+.orb-c-failed .orb-caption-dot { background: var(--orb-fail); box-shadow: 0 0 8px var(--orb-fail); }
+.orb-c-thought .orb-caption-dot { background: var(--orb-think); box-shadow: 0 0 8px var(--orb-think); }
+.orb-c-run .orb-caption-dot { background: var(--orb-run); box-shadow: 0 0 8px var(--orb-run); }
+
+.orb-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px 10px;
+  color: var(--orb-faint);
+  border-top: 1px solid var(--orb-line);
+}
+
+.orb-bar .btn {
+  color: var(--orb-ink);
+  background: transparent;
+  border-color: var(--orb-line);
+  box-shadow: none;
+}
+
+.orb-scrub {
+  flex: 1 1 auto;
+  min-width: 60px;
+  accent-color: var(--spark);
+}
+
+.orb-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--orb-faint);
+  background: none;
+  border: 1px solid var(--orb-line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.orb-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--orb-faint);
+}
+
+.orb-live-on {
+  color: var(--orb-fail);
+  border-color: var(--orb-fail);
+}
+
+.orb-live-on .orb-live-dot {
+  background: var(--orb-fail);
+  animation: fl-pulse 1.2s ease-in-out infinite;
+}
+
+
+/* The Stream / Orbit switch in the panel's header. */
+.mind-views {
+  display: inline-flex;
+  padding: 2px;
+  background: var(--surface-alt);
+  border-radius: 8px;
+}
+
+.mind-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.mind-view-on {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+@media (max-width: 1100px) {
+  .orb-hl {
+    padding: 3px 6px;
+    font-size: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-trail-spark,
+  .orb-ping,
+  .orb-head-halo,
+  .orb-ripple,
+  .orb-plan-in_progress {
+    animation: none;
+  }
+}
+
+.mind-body-orbit {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* --- explaining, zooming, picking --------------------------------------- */
+
+.orb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.orb-svg {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.orb-dragging {
+  cursor: grabbing;
+}
+
+[data-pick] {
+  cursor: pointer;
+}
+
+.orb-hit,
+.orb-tick-hit {
+  fill: transparent;
+  stroke: transparent;
+}
+
+.orb-tick-hit {
+  stroke-width: 10;
+}
+
+.orb-dim {
+  opacity: 0.16;
+  transition: opacity 0.25s;
+}
+
+.orb-tick.orb-dim {
+  opacity: 0.12;
+}
+
+.orb-tick-picked {
+  stroke-width: 5;
+  opacity: 1;
+}
+
+.orb-ring {
+  fill: none;
+  stroke: var(--orb-ink);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+}
+
+.orb-folder {
+  cursor: pointer;
+  transition: fill 0.15s;
+}
+
+.orb-folder:hover {
+  fill: var(--orb-ink);
+}
+
+.orb-tip {
+  position: absolute;
+  z-index: 5;
+  max-width: 300px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--orb-ink);
+  background: color-mix(in srgb, var(--orb-bg) 88%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--orb-line);
+  border-radius: 9px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+  pointer-events: none;
+}
+
+.orb-tip b {
+  font-weight: 700;
+}
+
+.orb-tip-dim {
+  color: var(--orb-faint);
+}
+
+.orb-zoom {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px;
+  background: color-mix(in srgb, var(--orb-bg) 80%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--orb-line);
+  border-radius: 10px;
+}
+
+.orb-zoom button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--orb-ink);
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.orb-zoom button:hover,
+.orb-zoom .orb-on {
+  background: rgb(150 132 110 / 22%);
+}
+
+.orb-minus {
+  width: 11px;
+  height: 2px;
+  background: currentColor;
+  border-radius: 1px;
+}
+
+.orb-card,
+.orb-guide-card {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(320px, calc(100% - 80px));
+  max-height: calc(100% - 70px);
+  padding: 12px 14px;
+  overflow-y: auto;
+  color: var(--orb-ink);
+  background: color-mix(in srgb, var(--orb-bg) 90%, transparent);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--orb-line);
+  border-radius: 14px;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 30%);
+  animation: orb-card-in 0.16s ease-out;
+}
+
+@keyframes orb-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.orb-card header,
+.orb-guide-card header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.orb-card header div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.orb-card strong,
+.orb-guide-card strong {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.orb-card header span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--orb-faint);
+  overflow-wrap: anywhere;
+}
+
+.orb-card-x {
+  flex: 0 0 auto;
+  display: inline-flex;
+  padding: 3px;
+  color: var(--orb-faint);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.orb-card-x:hover {
+  color: var(--orb-ink);
+  background: rgb(150 132 110 / 20%);
+}
+
+.orb-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--orb-faint);
+}
+
+.orb-stats b {
+  color: var(--orb-ink);
+}
+
+.orb-touches {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.orb-touch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  width: 100%;
+  padding: 5px 8px;
+  text-align: left;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--orb-ink);
+  background: rgb(150 132 110 / 10%);
+  border: 1px solid transparent;
+  border-left: 3px solid var(--orb-read);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.orb-touch:hover {
+  border-color: var(--orb-line);
+}
+
+.orb-touch-edit { border-left-color: var(--orb-edit); }
+.orb-touch-failed { border-left-color: var(--orb-fail); }
+
+.orb-touch-now {
+  background: rgb(150 132 110 / 24%);
+}
+
+.orb-touch-n {
+  min-width: 18px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--orb-faint);
+}
+
+.orb-touch-err {
+  flex-basis: 100%;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--orb-fail);
+  overflow-wrap: anywhere;
+}
+
+.orb-step-text {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.orb-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.orb-card .btn:not(.btn-primary) {
+  color: var(--orb-ink);
+  background: transparent;
+  border-color: var(--orb-line);
+  box-shadow: none;
+}
+
+.orb-card-hint {
+  font-size: 11px;
+  color: var(--orb-faint);
+}
+
+.orb-guide-card {
+  left: 56px;
+  right: auto;
+  width: min(380px, calc(100% - 80px));
+}
+
+.orb-guide-card ul {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.orb-guide-card li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.orb-glyph {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  padding: 2px;
+  background: rgb(150 132 110 / 12%);
+  border-radius: 8px;
+}
+
+.orb-guide-card li div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.orb-guide-card li span {
+  color: var(--orb-faint);
+}
+
+.orb-guide-keys {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--orb-faint);
+}
+
+.orb-guide-card > .btn {
+  align-self: flex-start;
+}
+
+.orb-highlights {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.orb-hl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--orb-faint);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.orb-hl:hover {
+  color: var(--orb-ink);
+}
+
+.orb-hl i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.orb-hl-read i { border: 1.6px solid var(--orb-read); }
+.orb-hl-edit i { background: var(--orb-edit); }
+.orb-hl-run i { background: var(--orb-run); }
+.orb-hl-failed i { background: var(--orb-fail); }
+.orb-hl-thought i { background: var(--orb-think); }
+
+.orb-hl-on {
+  color: var(--orb-ink);
+  border-color: var(--orb-line);
+  background: rgb(150 132 110 / 18%);
+}
+
+/* Pip in the chart: at the core, and as the comet head. */
+.orb-pip {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.orb-pip .pip {
+  display: block;
+  margin: 0 auto;
+}
+
+.orb-head-shadow {
+  fill: var(--orb-trail);
+  opacity: 0.35;
+  filter: blur(1.5px);
+}
+
+.orb-count circle {
+  fill: var(--orb-bg);
+  stroke: var(--orb-core-hi);
+  stroke-width: 1.5;
+}
+
+.orb-count text {
+  font-size: 10px;
+  font-weight: 800;
+  fill: var(--orb-ink);
+}

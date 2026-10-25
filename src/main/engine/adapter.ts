@@ -20,6 +20,10 @@ export interface StepRequest {
   env: Record<string, string>
   timeoutMs: number
   signal: AbortSignal
+  /** Claude Code plugins loaded for this step only (`--plugin-dir`): Agent Ship's brain. */
+  pluginDirs?: string[]
+  /** MCP servers for this step only, as `--mcp-config` JSON. Nothing else is loaded alongside them. */
+  mcpConfig?: string
 }
 
 export interface StepResult {
@@ -94,8 +98,13 @@ export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN): st
   if (req.model && req.model !== 'default') args.push('--model', req.model)
   if (lean.excludeDynamic) args.push('--exclude-dynamic-system-prompt-sections')
   // Skills and MCP tools are only kept for a step that was explicitly given one.
-  if (lean.noSlash && !req.tools.some((t) => toolName(t) === 'Skill')) args.push('--disable-slash-commands')
-  if (lean.strictMcp && !req.tools.some((t) => t.startsWith('mcp__'))) args.push('--strict-mcp-config')
+  const skills = Boolean(req.pluginDirs?.length) || req.tools.some((t) => toolName(t) === 'Skill')
+  if (lean.noSlash && !skills) args.push('--disable-slash-commands')
+  for (const dir of req.pluginDirs ?? []) args.push('--plugin-dir', dir)
+  // Variadic: the next flag ends it.
+  if (req.mcpConfig) args.push('--mcp-config', req.mcpConfig)
+  // A step given its own servers gets only those, never the user's whole set.
+  if (lean.strictMcp && (req.mcpConfig || !req.tools.some((t) => t.startsWith('mcp__')))) args.push('--strict-mcp-config')
   // A read-only step needs no Write/Edit/Task/Web tools. This also holds with a
   // JSON schema: the CLI delivers structured output through its own tool, which
   // `--tools` leaves in place (measured by scripts/probe-tokens.mjs: ~21.8k ->

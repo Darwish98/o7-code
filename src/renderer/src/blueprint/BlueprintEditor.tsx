@@ -16,14 +16,16 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import type { FlowSummary } from '../../../preload'
 import { hasErrors, makeNode, newId, NODE_KINDS, slugify, unrunnableReasons, validateBlueprint } from '../../../shared/blueprint'
 import { formatUsd, isActive } from '../../../shared/runs'
-import { emptyBlueprint, fromPattern, PATTERNS } from '../../../shared/patterns'
 import type { Blueprint, BlueprintEdge, BlueprintNode, NodeKind } from '../../../shared/schema'
+import { Icon } from '../components/Icon'
 import { useWorld } from '../hooks/world'
+import { useCurrentTheme } from '../lib/theme'
 import { useNav } from '../nav'
 import { RunDetail, SpendMeter, STATUS_LABEL } from '../runs/RunDetail'
 import { useRuns } from '../runs/RunsProvider'
-import { BlueprintNodeView, type BpNodeData } from './BlueprintNodeView'
+import { BlueprintNodeView, KIND_ICON, type BpNodeData } from './BlueprintNodeView'
 import { Inspector } from './Inspector'
+import { Library } from './Library'
 import { useBlueprintDoc } from './useBlueprintDoc'
 
 const nodeTypes = { bp: BlueprintNodeView }
@@ -64,6 +66,7 @@ export function BlueprintEditor({ active }: { active: boolean }): JSX.Element {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
   const rf = useRef<ReactFlowInstance | null>(null)
+  const colorMode = useCurrentTheme()
 
   const refreshFlows = useCallback(async (id: string) => {
     setFlows(id ? await window.agentShip.listFlows(id) : [])
@@ -397,19 +400,19 @@ export function BlueprintEditor({ active }: { active: boolean }): JSX.Element {
   return (
     <div className="bp-editor">
       <header className="bp-toolbar">
-        <button type="button" className="btn" onClick={() => void closeFlow()}>
-          ← Flows
+        <button type="button" className="btn btn-ghost" onClick={() => void closeFlow()}>
+          <Icon name="back" size={15} /> Playbooks
         </button>
         <span className="bp-flow-name">{bp.name}</span>
         <span className={`bp-save bp-save-${doc.saveState}`} title={doc.saveError}>
           {doc.saveState === 'error' ? `Save failed: ${doc.saveError}` : SAVE_LABEL[doc.saveState]}
         </span>
         <div className="bp-toolbar-right">
-          <button type="button" className="btn" disabled={!doc.canUndo} onClick={doc.undo} title="Undo (Ctrl+Z)">
-            ↶
+          <button type="button" className="btn btn-icon" disabled={!doc.canUndo} onClick={doc.undo} title="Undo (Ctrl+Z)" aria-label="Undo">
+            <Icon name="undo" size={15} />
           </button>
-          <button type="button" className="btn" disabled={!doc.canRedo} onClick={doc.redo} title="Redo (Ctrl+Shift+Z)">
-            ↷
+          <button type="button" className="btn btn-icon" disabled={!doc.canRedo} onClick={doc.redo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+            <Icon name="redo" size={15} />
           </button>
           <button
             type="button"
@@ -427,7 +430,7 @@ export function BlueprintEditor({ active }: { active: boolean }): JSX.Element {
               void doc.flush().then(() => nav.requestRun(projectId, doc.slug!))
             }}
           >
-            ▶ Run
+            <Icon name="play" size={12} /> Run
           </button>
         </div>
       </header>
@@ -476,10 +479,12 @@ export function BlueprintEditor({ active }: { active: boolean }): JSX.Element {
                 e.dataTransfer.effectAllowed = 'move'
               }}
               onClick={() => addNode(k.kind)}
-              title="Click to add, or drag onto the canvas"
+              title={`${k.blurb}. Click to add, or drag onto the canvas.`}
             >
+              <span className={`bp-palette-icon bp-k-${k.kind}`}>
+                <Icon name={KIND_ICON[k.kind]} size={14} />
+              </span>
               <strong>{k.title}</strong>
-              <span>{k.blurb}</span>
             </button>
           ))}
         </aside>
@@ -507,6 +512,7 @@ export function BlueprintEditor({ active }: { active: boolean }): JSX.Element {
               setSelectedId(null)
               setSelectedEdgeId(null)
             }}
+            colorMode={colorMode}
             deleteKeyCode={null}
             connectionRadius={40}
             minZoom={0.3}
@@ -515,7 +521,7 @@ export function BlueprintEditor({ active }: { active: boolean }): JSX.Element {
             fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
             proOptions={{ hideAttribution: true }}
           >
-            <Background variant={BackgroundVariant.Dots} gap={24} size={1.3} color="#DCD9CE" />
+            <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="var(--border-strong)" />
             <Controls showInteractive={false} />
           </ReactFlow>
         </div>
@@ -569,103 +575,6 @@ export function BlueprintEditor({ active }: { active: boolean }): JSX.Element {
           </ul>
         )}
       </footer>
-    </div>
-  )
-}
-
-interface LibraryProps {
-  options: { value: string; label: string }[]
-  projectId: string
-  onAddProject: () => Promise<void>
-  flows: FlowSummary[]
-  error: string
-  onProject: (id: string) => void
-  onOpen: (slug: string) => void
-  onDelete: (f: FlowSummary) => void
-  onCreate: (b: Blueprint) => void
-}
-
-function Library({ options, projectId, onAddProject, flows, error, onProject, onOpen, onDelete, onCreate }: LibraryProps): JSX.Element {
-  return (
-    <div className="bp-library">
-      <header className="bp-lib-head">
-        <div>
-          <h1>Blueprints</h1>
-          <p>
-            An orchestration is a file in your repo: <code>.agentship/flows/*.flow.json</code>. Design one here, then run it
-            from here or from the Floor.
-          </p>
-        </div>
-        <div className="bp-project-row">
-          <label className="bp-project">
-            Project
-            <select value={projectId} onChange={(e) => onProject(e.target.value)} disabled={!options.length}>
-              {!projectId && <option value="">Choose a project…</option>}
-              {options.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="button" className="btn" onClick={() => void onAddProject()}>
-            + Add project
-          </button>
-        </div>
-      </header>
-
-      {error && <div className="bp-error">{error}</div>}
-
-      {!projectId ? (
-        <div className="bp-empty">
-          {options.length
-            ? 'Choose a project above. Blueprints are saved inside that project’s repo.'
-            : 'No projects yet. Use “+ Add project” to pick a git repository, or run claude inside one and it will appear here.'}
-        </div>
-      ) : (
-        <>
-          <section>
-            <h2>Your flows</h2>
-            {flows.length === 0 ? (
-              <p className="bp-muted">Nothing here yet. Start from a pattern below.</p>
-            ) : (
-              <ul className="bp-cards">
-                {flows.map((f) => (
-                  <li key={f.slug} className="bp-card">
-                    <button type="button" className="bp-card-main" onClick={() => onOpen(f.slug)} disabled={Boolean(f.error)}>
-                      <strong>{f.name}</strong>
-                      <span>{f.error ? `Can't read this file: ${f.error}` : f.description || `${f.nodeCount} nodes`}</span>
-                    </button>
-                    <button type="button" className="btn" onClick={() => onDelete(f)} aria-label={`Delete ${f.name}`}>
-                      Delete
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section>
-            <h2>Start from a pattern</h2>
-            <ul className="bp-cards">
-              <li className="bp-card">
-                <button type="button" className="bp-card-main" onClick={() => onCreate(emptyBlueprint())}>
-                  <strong>Blank flow</strong>
-                  <span>A single Trigger. Build the rest yourself.</span>
-                </button>
-              </li>
-              {PATTERNS.map((p) => (
-                <li key={p.name} className="bp-card">
-                  <button type="button" className="bp-card-main" onClick={() => onCreate(fromPattern(p))}>
-                    <strong>{p.name}</strong>
-                    <span>{p.description}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </>
-      )}
     </div>
   )
 }

@@ -261,13 +261,20 @@ describe('run planning helpers', () => {
     const flow = bp.edges.map((e) => `${e.from}->${e.to}${e.condition === 'always' ? '' : `:${e.condition}`}`)
     expect(flow).toEqual(
       expect.arrayContaining([
-        'build->tests', 'tests->merge:pass', 'tests->build:fail', 'merge->verify',
+        'build->ask', 'ask->tests:pass', 'ask->build:fail', 'tests->review:pass', 'tests->build:fail',
+        'review->merge:pass', 'review->build:fail', 'merge->verify',
         'verify->land:pass', 'verify->build:fail', 'land->progress', 'progress->plancheck:pass',
         'progress->build:fail', 'plancheck->build:fail'
       ])
     )
-    // Nothing reaches land without passing the merged-result gate.
+    // Nothing reaches land without passing the merged-result gate, and nothing merges unreviewed.
     expect(bp.edges.filter((e) => e.to === 'land').map((e) => e.from)).toEqual(['verify'])
+    expect(bp.edges.filter((e) => e.to === 'merge').map((e) => e.from)).toEqual(['review'])
+    const review = bp.nodes.find((n) => n.id === 'review')!
+    expect(review.kind === 'gate' && review.config.check === 'agent' && review.config.repairOnFail).toBe(true)
+    expect(review.kind === 'gate' && review.config.agentTools.every((t) => /^Bash\(git (diff|log|show|status)\*\)$/.test(t))).toBe(true)
+    const ask = bp.nodes.find((n) => n.id === 'ask')!
+    expect(ask.kind === 'gate' && ask.config.check === 'human' && ask.config.askOnly).toBe(true)
     for (const id of ['tests', 'verify']) {
       const g = bp.nodes.find((n) => n.id === id)!
       expect(g.kind === 'gate' && g.config.requireTests).toBe(true)
@@ -275,9 +282,14 @@ describe('run planning helpers', () => {
     // The builder is told how it is checked, and not to tamper with the check.
     const build = bp.nodes.find((n) => n.id === 'build')!
     expect(build.kind === 'agent' && build.config.prompt).toMatch(/Never edit the test\s+script/)
-    expect(build.kind === 'agent' && build.config.prompt).toMatch(/Declare every\s+package you import in\s+package\.json/)
+    expect(build.kind === 'agent' && build.config.prompt).toMatch(/Declare every\s+package you import\s+in\s+package\.json/)
     // A long session with the means to run the project, not one small step with its hands tied.
-    expect(build.kind === 'agent' && build.config.prompt).toMatch(/FIRST item that is not ticked yet/)
+    expect(build.kind === 'agent' && build.config.prompt).toMatch(/FIRST task that is not ticked yet/)
+    // v8: the brain, current docs, a few tasks per session so the reviewer sees them often, and the way to ask.
+    expect(build.kind === 'agent' && build.config.brain).toBe(true)
+    expect(build.kind === 'agent' && build.config.mcp).toEqual(['docs'])
+    expect(build.kind === 'agent' && build.config.maxRounds).toBe(3)
+    expect(build.kind === 'agent' && build.config.prompt).toMatch(/QUESTION:/)
     expect(build.kind === 'agent' && build.config.prompt).toMatch(/npm view/)
     expect(build.kind === 'agent' && build.config.tools).toEqual(expect.arrayContaining(['Bash(npm *)', 'Bash(node *)', 'Bash({{test}})']))
     expect(build.kind === 'agent' && build.config.continuePlan).toBe('{{plan}}') // the engine keeps one session going item after item
@@ -290,12 +302,14 @@ describe('run planning helpers', () => {
     const current = fromPattern(PATTERNS[4])
     expect(isStaleShippedAutopilot(current)).toBe(false)
     // Earlier versions had a separate repair agent and wrote the literal command, not {{test}}.
-    const older = (version: number, shape: 'v1' | 'v2' | 'v3'): Blueprint => {
+    const older = (version: number, shape: 'v1' | 'v2' | 'v3' | 'v7'): Blueprint => {
       const bp = fromPattern(PATTERNS[4])
       bp.version = version
+      // v8 added the question gate and the reviewer.
+      bp.nodes = bp.nodes.filter((n) => !['ask', 'review'].includes(n.id))
       const t = bp.nodes.find((n) => n.id === 'tests')!
       if (t.kind === 'gate') t.config.command = 'npm test'
-      if (shape !== 'v1') bp.nodes.push({ id: 'repair', kind: 'agent', label: 'Repair the merged result', position: { x: 0, y: 0 }, config: { role: 'Repair', model: 'default', prompt: 'fix it', worktree: false, access: 'edit', tools: [], outputSchema: '' } })
+      if (shape !== 'v1' && shape !== 'v7') bp.nodes.push({ id: 'repair', kind: 'agent', label: 'Repair the merged result', position: { x: 0, y: 0 }, config: { role: 'Repair', model: 'default', prompt: 'fix it', worktree: false, access: 'edit', tools: [], outputSchema: '' } })
       if (shape === 'v1') bp.nodes = bp.nodes.filter((n) => !['verify', 'progress'].includes(n.id))
       if (shape === 'v2') bp.nodes = bp.nodes.filter((n) => n.id !== 'progress')
       return bp
@@ -314,6 +328,11 @@ describe('run planning helpers', () => {
     const tt = templated.nodes.find((n) => n.id === 'tests')!
     if (tt.kind === 'gate') tt.config.command = '{{test}}'
     expect(isStaleShippedAutopilot(templated)).toBe(true)
+    // v7: the shape just before the reviewer, untouched.
+    const v7 = older(7, 'v7')
+    const t7 = v7.nodes.find((n) => n.id === 'tests')!
+    if (t7.kind === 'gate') t7.config.command = '{{test}}'
+    expect(isStaleShippedAutopilot(v7)).toBe(true)
     expect(isStaleShippedAutopilot(current)).toBe(false) // this version
 
     // The person changed the test command: theirs, left alone.

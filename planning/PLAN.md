@@ -2,10 +2,85 @@
 
 This is the working plan Autopilot (the Floor switch) builds from. It is a
 distilled, actionable TODO list, not the project's full record — that lives
-in [`PLATFORM_PLAN.md`](PLATFORM_PLAN.md) (market analysis,
-architecture, every phase's design decisions, the honest evaluation) and
-[`FLOOR_DESIGN.md`](FLOOR_DESIGN.md) (the Floor UI). Read those for
+in [`STRATEGY.md`](STRATEGY.md) (the business: market, positioning, the SaaS
+model, what to stop doing; **read this first**), [`VISION.md`](VISION.md) (the critique of
+the board and Autopilot for teams, skills, the Live tab and the five-tab product),
+[`PLATFORM_PLAN.md`](PLATFORM_PLAN.md)
+(architecture, every phase's design decisions, the engineering evaluation) and
+[`FLOOR_DESIGN.md`](FLOOR_DESIGN.md) (the board UI). Read those for
 *why*; this file is *what's left*, in build order.
+
+## Now: from tool to product (2026-10-24, see STRATEGY.md §7)
+
+The positioning is **proof, price and landing for every agent task**: a board
+where each card is a receipt (what was asked, what it cost, what proved it,
+where it landed). Items in build order; the first two are done.
+
+- [x] **T1. A board worth screenshotting.** Cards are titled by what was asked
+  (not the playbook or `agentship/1a2b-build`), carry a wordless four-segment
+  Build/Test/Merge/Land track, one status line, the cost, and at most one
+  action; everything else is in the drawer, which opens on a receipt (cost,
+  proof, change, time). A **New task** dialog (Verified / Best of 3 / Quick)
+  hides playbooks from people who do not care about them. Filter box, and
+  keyboard triage (`j`/`k`/arrows, `h`/`l` across lanes, `n` new task, `/`
+  filter, `Esc`). A new palette with one colour per status, SVG icons, real dark
+  mode. *Done when:* typecheck, unit tests and `npm run smoke` pass on the new UI.
+- [x] **T2. Playbooks replace Blueprints as the front page.** Cards show the
+  steps as a chain of icons, what the playbook guarantees (read from its shape:
+  "Tests must pass", "3 in parallel", "Judge picks"...), its last run and cost,
+  and **Run** as the main action; the node editor is behind Edit/Customize.
+- [x] **L1. The Live tab: inside the agent's mind, and the wheel** (VISION.md §4). Every
+  agent at work (ad-hoc sessions and the engine's own steps) in one list; one up close as a
+  live stream read from its transcript (`src/shared/mind.ts`): what it was asked, what it
+  says, every tool call with its target and result, edits with +/− lines, thoughts where the
+  transcript kept the words, its own todo list, the files it touched. Controls through the
+  hook that already runs on every tool call (`src/main/control.ts`, `hooks/bridge.js`):
+  **send a note** (delivered after its current step), **pause** (the next tool call is held;
+  allow it and pause again, refuse it with a reason, or resume), **stop** (ends its turn,
+  session kept). A held pause stops the agent after 9 minutes rather than releasing it.
+  *Done when:* unit tests for the parser and the controller, the real bridge held and
+  answered over HTTP, and an opt-in live test where the real CLI acts on a note and a refused
+  call never runs (`AGENT_SHIP_LIVE=1 npx vitest run src/main/control.live.test.ts`, passed
+  2026-10-24 on claude 2.1.310, under $0.01).
+- [ ] **T3. Every card has a price.** Ad-hoc sessions get an estimated dollar
+  figure from their transcripts (input, output, cache-write and cache-read tokens
+  per model, times a small pricing table kept in one file). *Done when:* a session
+  card shows `~$1.20`, the drawer says it is an estimate and from which model
+  prices, and the calculation is unit-tested against a transcript fixture.
+- [ ] **T4. Cost per landed change.** A weekly summary on the board: changes
+  landed, share verified by a gate, total spend, and dollars per landed change,
+  computed from the run store and landing runs. *Done when:* the numbers are
+  derived by a pure, tested function and shown in the board header.
+- [ ] **T5. A second agent: Codex CLI.** An adapter behind `src/main/engine/adapter.ts`
+  so a playbook step can name its runtime. *Done when:* an opt-in live test runs a
+  one-agent flow on Codex, with cost recorded, and the board shows it like any run.
+- [ ] **T6. A dry-run estimate** in the run confirmation, from past runs of the
+  same playbook (old backlog 5). *Done when:* the dialog shows "usually $X–$Y"
+  once there are three or more finished runs, and nothing before that.
+- [ ] **T7. Notify for sessions too** (old backlog 10): an OS notification when an
+  ad-hoc session enters Needs you while the window is unfocused.
+- [ ] **T8. Reproducible installs** (old backlog 14): commit `package-lock.json`,
+  `npm ci` in both workflows.
+- [ ] **T9. Land through a pull request.** The Land dialog's default becomes "open a PR"
+  (`gh pr create`, the receipt in its body: cost, proof, the gate's output); moving the base
+  locally stays as the solo option. *Done when:* a real-git test lands a branch as a PR
+  against a stubbed `gh`, and the card shows the PR link and its state. (VISION.md §1, item 2:
+  without this a team repo will not accept the tool.)
+- [ ] **T10. Skills per playbook step.** A step can list skills; the engine stops passing
+  `--disable-slash-commands` for it and ships the named skills, vendored and pinned, into the
+  step's working copy. *Done when:* a step with a skill runs with it (fake-CLI test of the
+  args and files) and the run confirmation names the skills it loads.
+- [ ] **T11. Autopilot v8** (VISION.md §2): a separate Reviewer step per item that reads the
+  diff against the plan item before it lands; the builder gets test-driven-development and
+  verification-before-completion (T10); a stuck run parks in Needs you with its question
+  instead of stopping. *Done when:* the Autopilot live test passes with the reviewer, and its
+  timeline is compared with v7's for cost and time in `PLATFORM_PLAN.md`.
+- [ ] **T12. Steering, mirrored:** an OS notification when a paused agent is waiting on you,
+  and a Live badge per project on the board rail.
+
+Needs a person, not this loop: running the smoke tests on macOS (release
+blocker for a paid plan); ten design-partner teams (STRATEGY §7 step 4); the
+cloud control plane (needs decisions on hosting, auth and billing first).
 
 **Already built and working, for context (do not redo):** the blueprint
 editor and engine (Phases 0–2); resume-after-restart and the orphan-worktree
@@ -196,7 +271,13 @@ M. **Check it on the real project.** Re-run Autopilot on the Three.js example
    record what it costs and where it still goes wrong. Package managers other than
    npm (pnpm, yarn) fall back to the old behaviour for now.
 
-### Backlog
+### Backlog (engine depth; re-ranked 2026-10-24)
+
+Verdicts from STRATEGY.md §6: items 1, 2, 3, 6 and 7 are **deferred** (power-user
+depth nobody buys for); 8 is **cut** (it helps people leave); 4 comes back later as
+the Business plan's CI runner; 9 is kept as a distribution channel (a Claude Code
+plugin or MCP server that sends work to the board); 5, 10 and 14 moved up as T6, T7
+and T8; 11 and 12 are done (T1); 13 moved up as T3.
 
 1. **A multi-branch Merge.** Today's Merge node lands one branch at a time.
    When a `join: all` fan-out keeps several passing branches (`src/shared/blueprint.ts`'s
@@ -266,13 +347,11 @@ M. **Check it on the real project.** Re-run Autopilot on the Three.js example
     (started outside any flow) do not. Extend the same mechanism to a session
     entering "Needs you" on the Floor.
 
-11. **Keyboard triage on the Floor.** j/k to move between cards, enter to
-    open the selected one's drawer - faster review when several cards are
-    waiting across the four lanes.
+11. ~~**Keyboard triage on the Floor.**~~ Done in T1 (j/k/arrows, h/l across
+    lanes; selecting a card opens its drawer, Esc closes it).
 
-12. **Search across projects.** The Floor's project rail and lanes have no
-    search; find a run, branch, or session by name/branch/text without
-    scrolling.
+12. ~~**Search across projects.**~~ Done in T1: the board's filter box matches
+    title, branch, task, project and the reason a card needs you.
 
 13. **Per-session cost for ad-hoc work.** Engine runs already show exact
     dollars; a session started by hand only shows token counts from its
@@ -296,7 +375,6 @@ them alone even if it notices them:
   (`PLATFORM_PLAN.md` §11.1) - needs a human picking real tasks and
   judging the results, not something to automate here.
 - The competitor teardown (§11.2): Claude Code's own agent view/workflows,
-  Superset, Claude Squad, Vibe Kanban.
-- §10's open product decisions (audience, workflow scope, distribution,
-  single- vs. multi-vendor runtime, naming) - still unanswered, defaults
-  assumed throughout.
+  Cline Kanban, Superset, Conductor. A desk review is in STRATEGY.md §1;
+  installing and using them is still not done.
+- ~~§10's open product decisions~~ answered in STRATEGY.md §9.

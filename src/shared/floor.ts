@@ -133,7 +133,10 @@ const startOfDay = (t: number): number => {
 /** Did a gate in this run prove the work? Only a passed gate counts; a run
  *  with no gate at all is honestly "unverified". */
 /** A gate that checks the work (a command, a person). A gate that only decides whether to go round again (an agent asked "is the plan done?", the plan's tick-boxes) says nothing about whether the work is right, and its "failure" is progress, not a problem. */
-const isTestGate = (n: RunView['blueprint']['nodes'][number]): boolean => n.kind === 'gate' && (n.config.check === 'command' || n.config.check === 'human')
+/** A question gate (askOnly) only relays a question, and an independent reviewer (agent with repairOnFail) is a check of the work like a test is. */
+const isTestGate = (n: RunView['blueprint']['nodes'][number]): boolean =>
+  n.kind === 'gate' &&
+  (n.config.check === 'command' || (n.config.check === 'human' && !n.config.askOnly) || (n.config.check === 'agent' && Boolean(n.config.repairOnFail)))
 
 export function verificationOf(run: RunView): Verification {
   const gates = run.blueprint.nodes.filter(isTestGate)
@@ -152,6 +155,13 @@ export function verificationOf(run: RunView): Verification {
     return { state: 'verified', by: gates.map((g) => g.label || 'gate').join(', ') }
   }
   return { state: 'unverified' }
+}
+
+/** What a run was asked to do, in the person's own words (its first line), or
+ *  '' when it was given none. A card is titled by this, not by the playbook. */
+export function askedOf(run: RunView): string {
+  const asked = (run.inputs.task ?? run.inputs.brief ?? run.inputs.idea ?? '').trim().split(/\r?\n/)[0].trim()
+  return asked.length > 100 ? `${asked.slice(0, 99)}…` : asked
 }
 
 const stage = (id: StageId, state: StageState, note: string): PipelineStage => ({ id, label: STAGE_LABEL[id], state, note })
@@ -275,7 +285,7 @@ function runItem(run: RunView, acknowledged: ReadonlySet<string>): WorkItem {
     id: `run:${run.runId}`,
     kind: 'run' as const,
     projectId: run.projectId,
-    title: run.blueprint.name,
+    title: askedOf(run) || run.blueprint.name,
     updatedAt: run.endedAt ?? run.startedAt,
     run,
     pipeline: pipelineForRun(run),
@@ -286,7 +296,12 @@ function runItem(run: RunView, acknowledged: ReadonlySet<string>): WorkItem {
 
   if (run.status === 'awaiting') {
     const gate = run.blueprint.nodes.find((n) => n.id === run.currentNodeId)
-    return { ...base, lane: 'needs', subtitle: `Waiting at ${gate?.label || 'a gate'}`, reasons: [`Approval needed: ${run.nodes[run.currentNodeId ?? '']?.detail || 'review and approve to continue'}`], priority: 100 }
+    const detail = run.nodes[run.currentNodeId ?? '']?.detail
+    // A builder's question is not an approval: it needs an answer.
+    if (gate?.kind === 'gate' && gate.config.askOnly) {
+      return { ...base, lane: 'needs', subtitle: 'Has a question for you', reasons: [`Question: ${detail || 'the builder asked something'}`], priority: 100 }
+    }
+    return { ...base, lane: 'needs', subtitle: `Waiting at ${gate?.label || 'a gate'}`, reasons: [`Approval needed: ${detail || 'review and approve to continue'}`], priority: 100 }
   }
   if (run.status === 'running') {
     return { ...base, lane: 'running', subtitle: run.currentNodeId ? `Step: ${nameOf(run.currentNodeId)}` : 'Starting', reasons: [], priority: 50 }
@@ -395,7 +410,8 @@ export function deriveFloor(input: FloorInput): FloorModel {
       kind: 'branch',
       lane,
       projectId: b.projectId,
-      title: b.branch,
+      // The task a run built it for reads better than `agentship/1a2b3c4d-build`.
+      title: (run && askedOf(run)) || b.branch,
       subtitle,
       updatedAt: landRun && isActive(landRun.status) ? landRun.startedAt : b.lastCommitAt,
       reasons,

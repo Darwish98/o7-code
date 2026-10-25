@@ -7,15 +7,25 @@ each one works in its own git branch, its work is checked by real commands, and 
 limit you set.
 
 > Status: it works end to end on Windows. macOS and Linux have never been run (see Limitations).
-> The project's own plan and history are in [`planning/`](planning/).
+> The project's own plan and history are in [`planning/`](planning/); start with
+> [`planning/STRATEGY.md`](planning/STRATEGY.md) for where the product is going and why.
 
 ## What is in it
 
-- **The Floor** - mission control over every project, organised by what a person should do next: *Needs you*,
-  *Running*, *Ready to land*, *Done*. One task is one card, whether it began as a session, a flow run or a branch.
-  Each card carries a Build, Test, Merge, Land strip, whether its work was verified by a gate, and what it cost.
-- **Blueprints** - a node editor for orchestration flows (agents, gates, fan-out/join, merge, land), saved as plain
-  JSON in `<repo>/.agentship/flows/`. The same canvas lights up while a flow runs.
+- **The Board** - mission control over every project, organised by what a person should do next: *Needs you*,
+  *Running*, *Ready to land*, *Done*. One task is one card, whether it began as a session, a flow run or a branch,
+  and every card is a receipt: titled by what was asked, with a Build/Test/Merge/Land track, whether a gate
+  verified the work, what it cost, and at most one next action. **New task** (`N`) starts work as *Verified*
+  (gated pipeline), *Best of 3* (tournament) or *Quick* (plain session). `/` filters, `j`/`k` move between cards.
+  (In the code and older docs the Board is called the Floor.)
+- **Live** - every agent at work, and one up close: what it was asked, what it says, each tool call and its
+  result, its own todo list and the files it touched, read live from its transcript. You can **send it a note**
+  (it reads it after its current step), **pause** it before its next action and allow or refuse that action with a
+  reason, or **stop** it. This works for sessions you started yourself and for the engine's own steps, through the
+  same hook that feeds the board. Where Claude Code stored a thought without its text, Live says "not recorded".
+- **Playbooks** - repeatable orchestrations (agents, gates, fan-out/join, merge, land), saved as plain JSON in
+  `<repo>/.agentship/flows/` so a team shares them. Each card shows its steps, what it guarantees and its last run;
+  the node editor (formerly "Blueprints") opens from Edit or Customize and lights up while a playbook runs.
 - **Autopilot** - a switch on each project. It works through a plan file (`planning/PLAN.md`, tick-boxes): one
   builder session, with the project's own toolchain, goes item after item in its own branch; the tests run; the
   result is merged and landed on the base branch; it repeats until every item is ticked, then an agent checks the
@@ -45,6 +55,11 @@ limit you set.
   inherit Agent Ship's own `PATH` entries, `npm_*` variables or `NODE_ENV`.
 - **Money.** A run's ceiling is the lower of the flow's own worst case and the limit you type in the run dialog.
   The CLI checks a step's cap after each model call, so a step can overshoot by at most one call.
+
+- **Steering.** The hook is also how the Live tab steers: the app's answer to an event is printed back to
+  Claude Code (`additionalContext` for a note, `permissionDecision: deny` for a refused call, `continue: false`
+  to stop). A paused session's hook is held open, for at most 9 minutes, after which the agent is stopped. When
+  the app is not running, or nobody is steering a session, the bridge prints nothing and costs one local request.
 
 ## Safety model, plainly
 
@@ -77,6 +92,7 @@ npm run smoke:packaged -- <dir>     # an unpacked installer
 npm run e2e:autopilot               # the real app and the REAL claude CLI on a scratch project (spends usage)
 npm run e2e:autopilot -- --plan python|vite --node-env production
 AGENT_SHIP_LIVE=1 npx vitest run   # opt-in tests against the real CLI (spends usage)
+AGENT_SHIP_LIVE=1 npx vitest run src/main/control.live.test.ts   # the real CLI acts on a note and a refusal (~$0.01)
 ```
 
 ## Building the installers

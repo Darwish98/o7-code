@@ -36,6 +36,10 @@
       {
         "from": "hooks",
         "to": "hooks"
+      },
+      {
+        "from": "brain",
+        "to": "brain"
       }
     ],
     "afterSign": false,

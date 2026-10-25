@@ -11,6 +11,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { parallelSection, renderTemplate, unrunnableReasons, usdCeiling } from '../../shared/blueprint'
+import { brainTools, mcpConfigJson } from '../../shared/brain'
 import { ranNoTests, repairFeedback } from '../../shared/gateParse'
 import { planProgress, type PlanProgress } from '../../shared/planProgress'
 import { RESOLVER_PROMPT } from '../../shared/patterns'
@@ -33,6 +34,8 @@ export interface EngineDeps {
   depsRoot?: string
   /** Test seam: how a manifest is installed. Defaults to npm. */
   install?: Installer
+  /** Agent Ship's brain, a Claude Code plugin directory loaded into steps that ask for it (`brain: true`). */
+  brainDir?: string
 }
 
 export interface StartArgs {
@@ -89,6 +92,12 @@ const AGENT_GATE_SCHEMA = JSON.stringify({
 const clip = (s: string, n = OUTPUT_CAP): string => (s.length > n ? `${s.slice(0, n)}\n…(truncated)` : s)
 const tail = (s: string, n = 6_000): string => (s.length > n ? `…(truncated)\n${s.slice(-n)}` : s)
 
+/** A builder that needs a person ends its reply with a line `QUESTION: ...`; this finds it. */
+export function questionIn(text: string): string | null {
+  const m = /^\s*QUESTION:\s*(.+(?:\n(?!\s*$).+)*)/im.exec(text ?? '')
+  return m ? m[1].trim().slice(0, 2_000) : null
+}
+
 /** The state one walker carries: the run itself, or one parallel copy of it. */
 interface Ctx {
   cwd: string
@@ -111,6 +120,8 @@ interface Ctx {
   planStalls?: number
   /** The agent a "go round again" gate just sent the walker back to: its next step is a fresh pass, not a first attempt. */
   loopBack?: string
+  /** How a resumed step is told why it is back, when it is not a failed check (a reviewer, an answer). */
+  feedbackLead?: string
   /** Set inside a parallel copy (1-based). */
   copy?: { index: number; total: number }
   /** What this copy's nodes returned, shadowing the run-wide results in prompts. */
@@ -402,8 +413,10 @@ export class RunEngine {
       if (c.copy) Object.assign(extra, { copy: String(c.copy.index), copies: String(c.copy.total) })
       const vars = promptVars(viewFor(c), c.upstream, extra)
       const base = renderTemplate(node.config.prompt, vars)
+      const lead = c.feedbackLead ?? 'The check after your last change failed. Fix the problems, then reply with a short summary.'
+      c.feedbackLead = undefined
       const prompt = resume
-        ? `The check after your last change failed. Fix the problems, then reply with a short summary.\n\n${c.feedback}`
+        ? `${lead}\n\n${c.feedback}`
         : c.feedback
           ? `${base}\n\nA previous check failed:\n${c.feedback}`
           : base
@@ -411,6 +424,9 @@ export class RunEngine {
 
       const capUsd = Math.min(node.budget?.maxUsd ?? bp.defaultBudget.maxUsd ?? remaining, remaining)
       emit({ type: 'node.started', at: this.now(), runId, nodeId: node.id, attempt, cwd: stepCwd, branch: stepBranch, sessionId, ...copyFields(c) })
+      // What the step was given beyond its prompt. A brain that is not installed is simply not loaded.
+      const brainOn = Boolean(node.config.brain && this.deps.brainDir)
+      const mcp = node.config.mcp ?? []
 
       const callAgent = async (callPrompt: string, callResume: boolean, cap: number): Promise<StepResult> => {
         reserved += cap
@@ -422,9 +438,11 @@ export class RunEngine {
             resume: callResume,
             model: node.config.model,
             access: node.config.access,
-            tools: node.config.tools.map((t) => renderTemplate(t, vars)),
+            tools: [...node.config.tools.map((t) => renderTemplate(t, vars)), ...brainTools(brainOn, mcp)],
             maxUsd: cap,
             jsonSchema: node.config.outputSchema,
+            pluginDirs: brainOn ? [this.deps.brainDir!] : undefined,
+            mcpConfig: mcp.length ? mcpConfigJson(mcp, process.platform) : undefined,
             env: {
               AGENT_SHIP_NAME: node.label || node.config.role,
               AGENT_SHIP_ROLE: node.config.role,
@@ -600,14 +618,28 @@ export class RunEngine {
 
       if (node.config.check === 'human') {
         by = 'human'
-        emit({ type: 'gate.awaiting', at: this.now(), runId, nodeId: node.id, attempt, instructions: node.config.instructions || 'Approve to continue.' })
-        const decision = await new Promise<{ approve: boolean; note: string }>((resolve) => {
-          live.decide = resolve
-          live.abort.signal.addEventListener('abort', () => resolve({ approve: false, note: 'Run cancelled.' }), { once: true })
-        })
-        live.decide = undefined
-        pass = decision.approve
-        detail = decision.note || (pass ? 'Approved.' : 'Rejected.')
+        // A question gate only stops when the step before asked something.
+        const question = node.config.askOnly ? questionIn(c.upstream) : null
+        if (node.config.askOnly && !question) {
+          pass = true
+          detail = 'No question: it carried on.'
+        } else {
+          emit({ type: 'gate.awaiting', at: this.now(), runId, nodeId: node.id, attempt, instructions: question ?? (node.config.instructions || 'Approve to continue.') })
+          const decision = await new Promise<{ approve: boolean; note: string }>((resolve) => {
+            live.decide = resolve
+            live.abort.signal.addEventListener('abort', () => resolve({ approve: false, note: 'Run cancelled.' }), { once: true })
+          })
+          live.decide = undefined
+          if (question) {
+            // Any answer goes back to the agent that asked; "approve" with nothing said means "your call".
+            pass = false
+            const answer = decision.note.trim() || 'No answer: use your best judgement, say in your reply what you assumed, and carry on.'
+            detail = `Q: ${question}\nA: ${answer}`
+          } else {
+            pass = decision.approve
+            detail = decision.note || (pass ? 'Approved.' : 'Rejected.')
+          }
+        }
       } else if (node.config.check === 'agent') {
         // The loop primitive: an agent judges pass/fail instead of a shell
         // command, reusing the gate's own retry cap as the loop's iteration
@@ -734,6 +766,12 @@ ${hint}`
       const maxRetries = node.budget?.maxRetries ?? 0
       if (!repair) return { stop: { status: 'failed', reason: `Gate "${node.label || 'gate'}" failed.` } }
       if (failCount > maxRetries) {
+        if (node.config.askOnly) {
+          return { stop: { status: 'failed', reason: `It has asked ${failCount} questions in this run, so it stopped for a person to look at the plan. Last: ${clip(detail, 300)}` } }
+        }
+        if (node.config.check === 'agent' && node.config.repairOnFail) {
+          return { stop: { status: 'failed', reason: `The reviewer still did not accept the work after ${failCount} rounds. Its last word: ${clip(detail, 400)}` } }
+        }
         if (node.config.check === 'plan') {
           return { stop: { status: 'failed', reason: `Stopped after ${failCount} passes with the plan unfinished (the cap is ${maxRetries}). ${detail}` } }
         }
@@ -745,6 +783,17 @@ ${hint}`
       // "Go round again" (the plan has more items, or an agent says it is not done) is
       // the NEXT piece of work, not a repair of the last one: start the builder fresh
       // instead of resuming one ever-growing conversation, and tell it what is left.
+      // A reviewer's verdict and a person's answer go back to the session that did the work.
+      if (node.config.check === 'agent' && node.config.repairOnFail) {
+        c.feedbackLead = 'An independent reviewer read your changes against the task and did not accept them yet. Fix what it found, run the tests again, then reply with a short summary.'
+        c.feedback = detail
+        return { next: repair }
+      }
+      if (node.config.askOnly) {
+        c.feedbackLead = 'You asked a question, and the person supervising this run answered. Carry on with the work, using their answer.'
+        c.feedback = detail
+        return { next: repair }
+      }
       if (node.config.check === 'agent' || node.config.check === 'plan') {
         if (repair.kind === 'agent') {
           c.sessions.delete(repair.id)

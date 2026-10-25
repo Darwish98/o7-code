@@ -11,6 +11,7 @@ import type {
 } from '../../../preload'
 import { slugify, usdCeiling } from '../../../shared/blueprint'
 import { applyTurn, compilePackage, editSection, emptySections, readinessOf, type InterviewState } from '../../../shared/interview'
+import { parseMind, type SessionControlState } from '../../../shared/mind'
 import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
 import { buildLandBlueprint, buildPlanBlueprint, fromPattern, LAND_FLOW, PATTERNS, PLAN_FLOW } from '../../../shared/patterns'
 import type { RunEvent } from '../../../shared/runs'
@@ -164,6 +165,70 @@ const mockInterview = {
   }
 }
 
+// --- the Live tab: a transcript that grows while you watch -----------------------
+
+type Step =
+  | { say: string }
+  | { think: string }
+  | { todos: [string, 'pending' | 'in_progress' | 'completed'][] }
+  | { tool: string; input: Record<string, unknown>; fail?: string; diff?: [number, number] }
+
+const NOVA_SCRIPT: Step[] = [
+  { think: '' },
+  { say: "I'll start by reading the current dashboard and the design tokens." },
+  { todos: [['Read the dashboard and the tokens', 'in_progress'], ['Restyle the Card component', 'pending'], ['Update the Dashboard grid', 'pending'], ['Test the new layout', 'pending']] },
+  { tool: 'Read', input: { file_path: 'C:/dev/frontend-app/src/components/Dashboard.tsx' } },
+  { tool: 'Read', input: { file_path: 'C:/dev/frontend-app/src/styles/tokens.css' } },
+  { think: 'The cards hard-code their colours. Switching them to the token variables keeps dark mode working without a second stylesheet.' },
+  { tool: 'Edit', input: { file_path: 'C:/dev/frontend-app/src/components/Card.tsx' }, diff: [18, 7] },
+  { todos: [['Read the dashboard and the tokens', 'completed'], ['Restyle the Card component', 'completed'], ['Update the Dashboard grid', 'in_progress'], ['Test the new layout', 'pending']] },
+  { tool: 'Edit', input: { file_path: 'C:/dev/frontend-app/src/components/Dashboard.tsx' }, diff: [9, 3] },
+  { tool: 'Bash', input: { command: 'npm test' }, fail: 'FAIL src/components/Dashboard.test.tsx: expected 3 columns, received 2' },
+  { think: '' },
+  { say: 'One test still expects the old three-column grid. The new design uses two columns below 900px, so the test is out of date, not the code.' },
+  { tool: 'Edit', input: { file_path: 'C:/dev/frontend-app/src/components/Dashboard.test.tsx' }, diff: [4, 2] },
+  { tool: 'Bash', input: { command: 'npm test' } },
+  { todos: [['Read the dashboard and the tokens', 'completed'], ['Restyle the Card component', 'completed'], ['Update the Dashboard grid', 'completed'], ['Test the new layout', 'completed']] },
+  { say: 'Done: the cards use the design tokens, the grid is two columns on narrow screens, and all 42 tests pass.' }
+]
+
+const shortScript = (task: string): Step[] => [
+  { say: `Looking at what "${task}" needs first.` },
+  { tool: 'Grep', input: { pattern: task.split(' ').slice(-1)[0] ?? 'TODO' } },
+  { tool: 'Read', input: { file_path: 'src/index.ts' } },
+  { think: '' },
+  { tool: 'Edit', input: { file_path: 'src/index.ts' }, diff: [6, 1] },
+  { tool: 'Bash', input: { command: 'npm test' } }
+]
+
+/** Transcript lines for the first `n` steps of a script, shaped like Claude Code's own. */
+function transcriptOf(prompt: string, script: Step[], n: number, t0: number): string[] {
+  const lines: string[] = [JSON.stringify({ type: 'user', uuid: 'u0', timestamp: new Date(t0).toISOString(), message: { role: 'user', content: prompt } })]
+  script.slice(0, n).forEach((s, i) => {
+    const at = new Date(t0 + (i + 1) * 3000).toISOString()
+    const uuid = `a${i}`
+    const usage = { input_tokens: 40, cache_read_input_tokens: 60_000 + i * 4_000, output_tokens: 300 }
+    const assistant = (content: unknown[]): string => JSON.stringify({ type: 'assistant', uuid, timestamp: at, message: { model: 'claude-opus-5', role: 'assistant', content, usage } })
+    if ('say' in s) lines.push(assistant([{ type: 'text', text: s.say }]))
+    else if ('think' in s) lines.push(assistant([{ type: 'thinking', thinking: s.think }]))
+    else if ('todos' in s) lines.push(assistant([{ type: 'tool_use', id: `t${i}`, name: 'TodoWrite', input: { todos: s.todos.map(([content, status]) => ({ content, status })) } }]))
+    else {
+      lines.push(assistant([{ type: 'tool_use', id: `t${i}`, name: s.tool, input: s.input }]))
+      const patch = s.diff ? [{ lines: [...Array(s.diff[0]).fill('+x'), ...Array(s.diff[1]).fill('-y')] }] : undefined
+      lines.push(
+        JSON.stringify({
+          type: 'user',
+          uuid: `r${i}`,
+          timestamp: at,
+          message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, is_error: Boolean(s.fail), content: s.fail ?? 'ok' }] },
+          toolUseResult: patch ? { structuredPatch: patch } : {}
+        })
+      )
+    }
+  })
+  return lines
+}
+
 let settings: Settings = { weeklyTokenBudget: 50_000_000 }
 let hiddenIds: string[] = []
 let hiddenProjectPaths: string[] = []
@@ -181,6 +246,7 @@ export function installDevMock(): void {
       projectPath: 'C:/dev/frontend-app',
       hookEvent: 'PreToolUse',
       toolName: 'Edit',
+      toolTarget: '',
       status: '',
       subagentDoneId: '',
       timestamp: Date.now(),
@@ -259,7 +325,104 @@ export function installDevMock(): void {
     return runId
   }
 
+  const prs: { projectId: string; branch: string; url: string; number: number; at: number }[] = []
+
+  // Live: nova takes a step every few seconds, unless it is paused before a tool call.
+  const t0 = Date.now() - 20_000
+  let novaStep = 4
+  // Its own copy: a refused step is taken out, as it never ran.
+  const nova = [...NOVA_SCRIPT]
+  const control = new Map<string, SessionControlState>()
+  const controlListeners: ((s: SessionControlState[]) => void)[] = []
+  const pushControl = (): void => {
+    const list = [...control.values()].map((s) => ({ ...s, queued: [...s.queued], pending: [...s.pending] }))
+    for (const l of controlListeners) l(list)
+  }
+  const ctl = (id: string): SessionControlState => {
+    let s = control.get(id)
+    if (!s) control.set(id, (s = { sessionId: id, paused: false, queued: [], stopping: false, pending: [] }))
+    return s
+  }
+  const tidy = (id: string): void => {
+    const s = control.get(id)
+    if (s && !s.paused && !s.queued.length && !s.stopping && !s.pending.length) control.delete(id)
+  }
+  setInterval(() => {
+    // Other sessions "take" a step too, which is when their notes are delivered.
+    for (const [id, s] of control) if (id !== 's-nova' && s.queued.length) (s.queued = [], tidy(id), pushControl())
+    if (novaStep >= nova.length) return
+    const s = control.get('s-nova')
+    const next = nova[novaStep]
+    if (s?.stopping) {
+      s.stopping = false
+      novaStep = nova.length
+      tidy('s-nova')
+      pushControl()
+      return
+    }
+    if (s?.paused && 'tool' in next) {
+      if (!s.pending.length) {
+        s.pending = [{ tool: next.tool, target: String(next.input.file_path ?? next.input.command ?? ''), since: Date.now() }]
+        pushControl()
+      }
+      return
+    }
+    if (s?.queued.length) {
+      s.queued = []
+      tidy('s-nova')
+      pushControl()
+    }
+    novaStep++
+    emit({ sessionId: 's-nova', agentName: 'nova', toolName: 'tool' in next ? next.tool : '', toolTarget: 'tool' in next ? String(next.input.file_path ?? next.input.command ?? '') : '', hookEvent: 'PostToolUse' })
+  }, 3500)
+
   const api: AgentShipApi = {
+    readMind: async (sessionId) => {
+      if (sessionId === 's-nova') return parseMind(transcriptOf('Restyle the dashboard cards to match the new design system, with tests.', nova, novaStep, t0), sessionId)
+      const s = sessions.find((x) => x.sessionId === sessionId)
+      if (s) return parseMind(transcriptOf(s.lastPrompt, shortScript(s.lastPrompt), 6, s.updatedAt - 60_000), sessionId)
+      if (sessionId.startsWith('sim-')) return parseMind(transcriptOf('Build the change and run the tests.', shortScript('the change'), 4, Date.now() - 30_000), sessionId)
+      return parseMind([], sessionId)
+    },
+    controlState: async () => [...control.values()],
+    controlSession: async (id, action) => {
+      const s = ctl(id)
+      switch (action.kind) {
+        case 'note':
+          s.queued.push(action.text)
+          break
+        case 'pause':
+          s.paused = true
+          break
+        case 'resume':
+          s.paused = false
+          s.pending = []
+          if (action.note) s.queued.push(action.note)
+          break
+        case 'allow':
+        case 'deny':
+          if (!s.pending.length) return false
+          s.pending = []
+          // Allowed, it runs; refused, it never happens. Either way the next step comes up.
+          if (id === 's-nova') {
+            if (action.kind === 'allow') novaStep++
+            else nova.splice(novaStep, 1)
+          }
+          break
+        case 'stop':
+          s.paused = false
+          s.pending = []
+          s.stopping = true
+          break
+      }
+      tidy(id)
+      pushControl()
+      return true
+    },
+    onControlState: (cb) => {
+      controlListeners.push(cb)
+      return () => controlListeners.splice(controlListeners.indexOf(cb), 1)
+    },
     onAgentEvent: (cb) => {
       listeners.push(cb)
       return () => listeners.splice(listeners.indexOf(cb), 1)
@@ -351,6 +514,13 @@ export function installDevMock(): void {
       return { ok: true, runId: simulateLand(project, buildLandBlueprint({ branch, base, testCommand, resolveConflicts }), branch) }
     },
     runDefaults: async () => ({ base: 'main', test: 'npm test', testSource: 'package.json "test" script' }),
+    prReady: async () => ({ ok: true, remote: 'git@github.com:acme/frontend-app.git' }),
+    openPr: async (projectId, branch) => {
+      const pr = { projectId, branch, url: `https://github.com/acme/frontend-app/pull/${41 + prs.length}`, number: 41 + prs.length, at: Date.now() }
+      prs.push(pr)
+      return { ok: true, url: pr.url, number: pr.number, existed: false }
+    },
+    listPrs: async () => [...prs],
     checkPlan: async () => ({ exists: false, file: null }),
     savePlan: async () => ({ ok: true }),
     generatePlan: async (projectId, idea) => {

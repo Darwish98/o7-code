@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 
-export type Mode = 'floor' | 'blueprint'
+export type Mode = 'floor' | 'live' | 'blueprint'
 
 export interface FlowFocus {
   projectId: string
@@ -10,7 +10,7 @@ export interface FlowFocus {
   nonce: number
 }
 
-/** How the Floor and the Blueprint editor reach each other. */
+/** How the Floor, the Live tab and the Blueprint editor reach each other. */
 export interface Nav {
   mode: Mode
   setMode: (m: Mode) => void
@@ -22,6 +22,10 @@ export interface Nav {
   requestRun: (projectId: string, slug: string, initialInputs?: Record<string, string>) => void
   focus: FlowFocus | null
   clearFocus: () => void
+  /** Watch one session in the Live tab. */
+  openLive: (sessionId: string) => void
+  liveFocus: { sessionId: string; nonce: number } | null
+  clearLiveFocus: () => void
 }
 
 export const NavContext = createContext<Nav | null>(null)

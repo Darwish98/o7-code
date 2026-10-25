@@ -199,10 +199,13 @@ const markerCount = () => fs.readdirSync(markers).length
 /** Launch the tournament from the Floor's launchpad. */
 async function startTournament(ui, task) {
   check(await ui.waitFor(() => ui.count('.fl-lanes'), 30000), 'the Floor renders')
-  check(await ui.clickText('.fl-proj-actions .fl-link', 'Run a flow'), 'opened the project launchpad')
-  const picked = await ui.waitFor(() => ui.clickText('.fl-launch button', 'Tournament'), 10000)
+  // Clicking a picked project un-picks it, so only pick it when it is not already.
+  const picking = !(await ui.evalJs(`(document.querySelector('.fl-projbar')?.textContent ?? '').includes('demo-project')`))
+  if (picking) check(await ui.waitFor(() => ui.clickText('.fl-proj-row .fl-proj', 'demo-project'), 10000), 'picked the project in the rail')
+  check(await ui.waitFor(() => ui.clickText('.fl-projbar button', 'Run playbook'), 10000), 'opened its playbook menu')
+  const picked = await ui.waitFor(() => ui.clickText('.fl-menu button', 'Tournament'), 10000)
   check(picked, 'picked the tournament flow')
-  if (!picked) console.log('    launchpad says: ' + (await ui.evalJs(`document.querySelector('.fl-launch')?.innerText ?? '(no launchpad)'`)))
+  if (!picked) console.log('    the menu says: ' + (await ui.evalJs(`document.querySelector('.fl-menu')?.innerText ?? '(no menu)'`)))
   check(await ui.waitFor(() => ui.count('.rdlg')), 'the confirmation dialog opened')
   const plan = await ui.evalJs(`document.querySelector('.rdlg-plan')?.textContent ?? ''`)
   check(/2 copies/.test(plan) && /at most 4 at a\s*time/.test(plan), 'it says how many copies will run, and the limit')
@@ -235,14 +238,25 @@ try {
   check(worktreeCount() === 1 && scratchDirs().length === 0, 'no scratch worktree is left behind')
   check(git('rev-parse', 'main') === git('rev-parse', 'HEAD') && !git('ls-tree', '-r', '--name-only', 'main').includes('attempt-'), 'main is untouched')
   // A passed run folds into its branch card on the Floor; its per-copy steps are in the editor's run drawer.
-  check(await ui.clickText('.rail-btn', 'Blueprints'), 'opened Blueprints')
-  check(await ui.waitFor(() => ui.clickText('.bp-card-main', 'Tournament'), 10000), 'opened the tournament flow')
+  check(await ui.clickText('.rail-btn', 'Playbooks'), 'opened Playbooks')
+  check(
+    await ui.waitFor(
+      () =>
+        ui.evalJs(`(() => {
+          const card = [...document.querySelectorAll('.pb-card')].find(c => c.querySelector('.pb-card-title strong')?.textContent === 'Tournament');
+          const b = card && [...card.querySelectorAll('button')].find(b => b.textContent.includes('Edit'));
+          if (!b) return false; b.click(); return true;
+        })()`),
+      10000
+    ),
+    'opened the tournament flow'
+  )
   check(await ui.waitFor(() => ui.count('.bp-editor .bp-run-passed'), 10000), 'its nodes are lit by the run')
   check(await ui.clickText('.bp-runbar button', 'Show run'), 'opened the run drawer')
   check(await ui.waitFor(() => ui.evalJs(`/copy 1/.test(document.querySelector('.rd-steps')?.textContent ?? '') && /copy 2/.test(document.querySelector('.rd-steps')?.textContent ?? '')`), 8000), 'the run drawer lists "copy 1" and "copy 2" as separate steps')
   await ui.evalJs(`[...document.querySelectorAll('.rd-step-head')].forEach((b) => b.click())`) // expand every step
   check(await ui.waitFor(() => ui.evalJs(`/Picked copy 2 of 2/.test(document.querySelector('.rd-steps')?.textContent ?? '')`), 5000), 'and the join’s step says which copy the judge picked, and why')
-  check(await ui.waitFor(() => ui.clickText('.rail-btn', 'Floor'), 5000), 'back to the Floor')
+  check(await ui.waitFor(() => ui.clickText('.rail-btn', 'Board'), 5000), 'back to the Board')
 
   // ===== 2. Close the window mid-run, then resume ========================================
   console.log('Close the window mid-run, then Resume')

@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { parseMind, type MindView } from '../shared/mind'
 
 export interface SessionSummary {
   sessionId: string
@@ -218,6 +219,53 @@ export function listSessions(limit = 60): SessionSummary[] {
   }
 
   return sessions.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
+}
+
+const transcriptPaths = new Map<string, string>()
+
+/** The transcript file of one session, wherever Claude Code filed it (by project folder). */
+export function findTranscript(sessionId: string): string | null {
+  // Ids come from the renderer: only a plain id may become part of a path.
+  if (!/^[\w-]{1,100}$/.test(sessionId)) return null
+  const cached = transcriptPaths.get(sessionId)
+  if (cached && fs.existsSync(cached)) return cached
+  const root = projectsDir()
+  if (!fs.existsSync(root)) return null
+  for (const dir of fs.readdirSync(root)) {
+    const file = path.join(root, dir, `${sessionId}.jsonl`)
+    if (fs.existsSync(file)) {
+      transcriptPaths.set(sessionId, file)
+      return file
+    }
+  }
+  return null
+}
+
+/**
+ * The Live tab's view of one session. Only the tail is read: a long session's
+ * transcript is tens of MB, and the view keeps the latest steps anyway (its
+ * plan and files are read from that same window, so very old ones drop off).
+ */
+export function readMind(sessionId: string, maxBytes = 2 * 1024 * 1024): MindView {
+  const file = findTranscript(sessionId)
+  if (!file) return parseMind([], sessionId)
+  try {
+    const size = fs.statSync(file).size
+    const from = Math.max(0, size - maxBytes)
+    const fd = fs.openSync(file, 'r')
+    try {
+      const buf = Buffer.alloc(size - from)
+      const n = fs.readSync(fd, buf, 0, buf.length, from)
+      const lines = buf.subarray(0, n).toString('utf8').split('\n')
+      // Started mid-file: the first line is a fragment.
+      if (from > 0) lines.shift()
+      return parseMind(lines.filter(Boolean), sessionId)
+    } finally {
+      fs.closeSync(fd)
+    }
+  } catch {
+    return parseMind([], sessionId)
+  }
 }
 
 /** What one transcript has already been read for. Transcripts are append-only,

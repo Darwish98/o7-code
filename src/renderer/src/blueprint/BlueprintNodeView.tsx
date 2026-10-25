@@ -2,6 +2,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react'
 import type { JSX } from 'react'
 import type { NodeRun } from '../../../shared/runs'
 import type { BlueprintNode } from '../../../shared/schema'
+import { Icon, type IconName } from '../components/Icon'
 
 export interface BpNodeData extends Record<string, unknown> {
   node: BlueprintNode
@@ -11,14 +12,14 @@ export interface BpNodeData extends Record<string, unknown> {
   run?: NodeRun
 }
 
-const ICON: Record<BlueprintNode['kind'], string> = {
-  trigger: '▶',
-  agent: '◉',
-  fanout: '⑂',
-  join: '⑃',
-  gate: '◇',
-  merge: '⤳',
-  land: '⚑'
+export const KIND_ICON: Record<BlueprintNode['kind'], IconName> = {
+  trigger: 'play',
+  agent: 'bot',
+  fanout: 'split',
+  join: 'merge',
+  gate: 'shield',
+  merge: 'merge',
+  land: 'flag'
 }
 
 const TITLE: Record<BlueprintNode['kind'], string> = {
@@ -68,8 +69,8 @@ export function BlueprintNodeView({ data, selected }: NodeProps): JSX.Element {
       {node.kind !== 'trigger' && <Handle type="target" position={Position.Bottom} id="retry" className="bp-handle bp-handle-retry" />}
 
       <div className="bp-head">
-        <span className="bp-icon" aria-hidden>
-          {ICON[node.kind]}
+        <span className={`bp-icon bp-k-${node.kind}`}>
+          <Icon name={KIND_ICON[node.kind]} size={13} />
         </span>
         <span className="bp-kind">{TITLE[node.kind]}</span>
         {errors > 0 && (

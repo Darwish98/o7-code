@@ -193,6 +193,13 @@ try {
       if (!el) return false; el.click(); return true;
     })()`)
   const count = (selector) => evalJs(`document.querySelectorAll(${JSON.stringify(selector)}).length`)
+  /** Opens a playbook in the editor from its card on the Playbooks page. */
+  const editPlaybook = (name) =>
+    evalJs(`(() => {
+      const card = [...document.querySelectorAll('.pb-card')].find(c => c.querySelector('.pb-card-title strong')?.textContent === ${JSON.stringify(name)});
+      const b = card && [...card.querySelectorAll('button')].find(b => /Edit|Customize/.test(b.textContent));
+      if (!b) return false; b.click(); return true;
+    })()`)
   const shot = async (name) => {
     if (!SHOTS) return
     fs.mkdirSync(SHOTS, { recursive: true })
@@ -231,7 +238,7 @@ try {
   }
   check(!crashed, 'no error screen appeared')
   check(sawCards > 0 && !dropped, `cards appeared and never vanished (max ${sawCards})`)
-  check((await count('.fl-proj')) >= 1, 'the registered project is listed even before it has any work')
+  check((await count('.fl-proj-row')) >= 1, 'the registered project is listed even before it has any work')
   await shot('1-floor')
 
   // --- 1b. A session that finished its turn is no longer "building" ---------------
@@ -244,13 +251,13 @@ try {
     `[...document.querySelectorAll('.fc.fc-k-session.fc-lane-${lane}')].find(e => e.querySelector('.fc-title')?.textContent === 'crew0')`
   const inLane = (lane) => evalJs(`Boolean(${crew0(lane)})`)
   check(await waitFor(() => inLane('running'), 15000), 'while Claude Code reports it busy, crew0 is in Running')
-  check(await evalJs(`(${crew0('running')}?.querySelector('.pl-stage.pl-running')?.textContent ?? '').includes('Build')`), 'and Build is lit')
+  check(await evalJs(`${crew0('running')}?.querySelector('.trk-seg')?.classList.contains('trk-running') ?? false`), 'and Build is lit')
   setAgents('idle') // it finished its response; the process is still open
   check(await waitFor(() => inLane('ready'), 40000), 'once it reports idle it leaves Running for Ready (finished, not landed)')
   check(!(await inLane('running')), 'and is no longer counted as building')
   check(await evalJs(`(${crew0('ready')}?.textContent ?? '').includes('uncommitted file')`), 'its card says it left uncommitted files behind')
   check(
-    (await evalJs(`[...(${crew0('ready')}?.querySelectorAll('.pl-stage') ?? [])].map(e => e.className.match(/pl-(passed|idle|running|skipped|failed)/)?.[1]).join()`)) === 'passed,idle,idle,idle',
+    (await evalJs(`[...(${crew0('ready')}?.querySelectorAll('.trk-seg') ?? [])].map(e => e.className.match(/trk-(passed|idle|running|skipped|failed)/)?.[1]).join()`)) === 'passed,idle,idle,idle',
     'the pipeline reads Build done, then Test, Merge and Land waiting'
   )
   // Waiting on a person: the CLI says so, and the card says what for.
@@ -268,8 +275,9 @@ try {
 
   // --- 2. A whole run, launched from the Floor ----------------------------------
   console.log('Run a flow from the Floor')
-  check(await clickText('.fl-proj-actions .fl-link', 'Run a flow'), 'opened the project launchpad')
-  check(await clickText('.fl-launch button', 'E2E build'), 'picked the hand-written flow')
+  check(await clickText('.fl-proj-row .fl-proj', 'demo-project'), 'picked the project in the rail')
+  check(await waitFor(() => clickText('.fl-projbar button', 'Run playbook')), 'opened its playbook menu')
+  check(await waitFor(() => clickText('.fl-menu button', 'E2E build')), 'picked the hand-written flow')
   check(await waitFor(() => count('.rdlg')), 'the confirmation dialog opened')
   const plan = await evalJs(`document.querySelector('.rdlg-plan')?.textContent ?? ''`)
   check(/Builder.*can modify files.*own git branch/.test(plan), 'it says the builder edits, in its own branch')
@@ -283,8 +291,8 @@ try {
   await shot('3-running')
 
   // The branch shows up in "Ready to land" once the run passes, verified by its gate.
-  const verified = await waitFor(() => count('.fc-lane-ready .vb-ok'), 60000)
-  check(verified, 'the finished branch is in Ready to land, marked ✓ tests passed')
+  const verified = await waitFor(() => count('.fc-lane-ready .fc-tone-ok'), 60000)
+  check(verified, 'the finished branch is in Ready to land, marked Verified')
   await shot('4-verified')
 
   const branches = git('branch', '--list', 'agentship/*')
@@ -303,14 +311,16 @@ try {
   check(Math.abs(cost - 0.15) < 1e-6, `the ledger summed the three agent calls (builder, repair, reviewer) ($${cost.toFixed(2)})`)
 
   // Open the branch card's drawer.
-  check(await clickText('.fc.fc-lane-ready', 'agentship/'), 'opened the branch details')
-  check(await waitFor(() => evalJs(`(document.querySelector('.fl-drawer')?.textContent ?? '').includes('tests passed')`)), 'the drawer shows the branch as verified')
+  // The card is titled by what was asked of the run, not by its branch name.
+  check(await clickText('.fc.fc-lane-ready.fc-k-branch', 'add a file'), 'opened the branch details')
+  check(await waitFor(() => evalJs(`(document.querySelector('.fl-drawer')?.textContent ?? '').includes('Verified')`)), 'the drawer shows the branch as verified')
+  check(await evalJs(`(document.querySelector('.fl-drawer')?.textContent ?? '').includes('agentship/')`), 'and names its branch')
   await shot('5-drawer')
 
   // --- 2b. Pipeline inside every card, and landing it -------------------------------
   console.log('Landing')
   const cards = await count('.fc')
-  const withStrip = await count('.fc .pl')
+  const withStrip = await count('.fc .trk')
   check(cards > 0 && cards === withStrip, `every card carries a pipeline strip (${withStrip}/${cards})`)
   const stageText = await evalJs(`(document.querySelector('.fl-drawer .pp')?.innerText ?? '').replace(/\\s+/g, ' ')`)
   check(/Build.*Test.*Merge.*Land/.test(stageText), 'the drawer shows the pipeline')
@@ -342,7 +352,7 @@ try {
   // --- 2c. Commit & land a session's uncommitted work -------------------------------
   console.log('Commit & land')
   const stripOf = (lane) =>
-    evalJs(`[...(${crew0(lane)}?.querySelectorAll('.pl-stage') ?? [])].map(e => e.className.match(/pl-(passed|idle|running|skipped|failed|manual|awaiting)/)?.[1]).join()`)
+    evalJs(`[...(${crew0(lane)}?.querySelectorAll('.trk-seg') ?? [])].map(e => e.className.match(/trk-(passed|idle|running|skipped|failed|manual|awaiting)/)?.[1]).join()`)
   check(await waitFor(() => inLane('ready'), 60000), 'crew0 rests in Ready with the files it left uncommitted')
   check(await evalJs(`(${crew0('ready')}?.textContent ?? '').includes('Commit & land')`), 'and its card has a Commit & land button (the step that was missing)')
   await evalJs(`${crew0('ready')}?.querySelector('.btn-primary')?.click()`)
@@ -364,7 +374,7 @@ try {
   check(!git('status', '--porcelain').split('\n').some((l) => l.includes('wip-')), 'git now sees them as committed')
   check(await waitFor(() => inLane('done'), 60000), 'crew0 rests in Done')
   check((await stripOf('done')) === 'passed,passed,passed,passed', "and its card shows the real pipeline Agent Ship ran: built, tested, merged, landed")
-  check(await evalJs(`(${crew0('done')}?.textContent ?? '').includes('landed by Agent Ship')`), 'labelled as landed by Agent Ship')
+  check(await evalJs(`/landed by Agent Ship/i.test(${crew0('done')}?.textContent ?? '')`), 'labelled as landed by Agent Ship')
   await shot('5e-committed-landed')
 
   // --- 2d. Work you commit yourself is not shown as nothing --------------------------
@@ -375,31 +385,31 @@ try {
   git('commit', '-q', '-m', 'committed by hand')
   check(await waitFor(() => inLane('done'), 60000), 'after you commit it yourself, it rests in Done')
   check((await stripOf('done')) === 'passed,skipped,manual,manual', 'the pipeline says so: Build done, no test through Agent Ship, Merge and Land done BY HAND')
-  check(await evalJs(`(${crew0('done')}?.querySelector('.pl-manual')?.title ?? '').includes('by hand')`), 'and the by-hand stages explain themselves')
+  check(await evalJs(`(${crew0('done')}?.querySelector('.trk-manual')?.title ?? '').includes('by hand')`), 'and the by-hand stages explain themselves')
   await shot('5f-by-hand')
 
   // --- 3. Blueprint editor ------------------------------------------------------
-  console.log('Blueprint editor')
-  check(await clickText('.rail-btn', 'Blueprints'), 'switched to the Blueprints view')
-  check(await waitFor(() => count('.bp-library')), 'library is shown')
-  check(await waitFor(() => evalJs(`document.querySelectorAll('.bp-project select option').length >= 1`)), 'the project dropdown is not empty')
+  console.log('Playbooks and the editor')
+  check(await clickText('.rail-btn', 'Playbooks'), 'switched to the Playbooks view')
+  check(await waitFor(() => count('.pb')), 'library is shown')
+  check(await waitFor(() => evalJs(`document.querySelectorAll('.pb-project select option').length >= 1`)), 'the project dropdown is not empty')
   // A folder that was only discovered from a session is offered, and registered when chosen.
   await postEvent({ sessionId: 'other-1', agentName: 'wanderer', role: 'Dev', projectPath: other, project: 'other-project', hookEvent: 'PreToolUse', toolName: 'Read' })
-  check(await waitFor(() => evalJs(`[...document.querySelectorAll('.bp-project select option')].some(o => o.textContent.includes('other-project') && o.textContent.includes('not added yet'))`), 10000), 'a discovered project is offered as "not added yet"')
-  await evalJs(`(() => { const s = document.querySelector('.bp-project select'); const o = [...s.options].find(o => o.textContent.includes('other-project')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  check(await waitFor(() => evalJs(`[...document.querySelectorAll('.pb-project select option')].some(o => o.textContent.includes('other-project') && o.textContent.includes('not added yet'))`), 10000), 'a discovered project is offered as "not added yet"')
+  await evalJs(`(() => { const s = document.querySelector('.pb-project select'); const o = [...s.options].find(o => o.textContent.includes('other-project')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
   check(await waitFor(() => fs.readFileSync(path.join(userData, 'shipyard.json'), 'utf8').includes('other-project'), 8000), 'choosing it registered the project')
-  check(await waitFor(() => evalJs(`document.querySelector('.bp-project select')?.selectedOptions[0]?.textContent === 'other-project'`), 8000), 'and selected it')
+  check(await waitFor(() => evalJs(`document.querySelector('.pb-project select')?.selectedOptions[0]?.textContent === 'other-project'`), 8000), 'and selected it')
   // Back to the project the rest of the test uses.
-  await evalJs(`(() => { const s = document.querySelector('.bp-project select'); const o = [...s.options].find(o => o.textContent === 'demo-project'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  await evalJs(`(() => { const s = document.querySelector('.pb-project select'); const o = [...s.options].find(o => o.textContent === 'demo-project'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
   await sleep(600)
   await shot('6-library')
   // The library shows at once; its flow list arrives a moment later.
-  check(await waitFor(() => clickText('.bp-card-main', 'E2E build')), 'opened the flow that was just run')
+  check(await waitFor(() => editPlaybook('E2E build')), 'opened the flow that was just run')
   check(await waitFor(() => count('.bp-runbar')), 'the editor shows that flow’s latest run')
   check(await waitFor(() => count('.bp-editor .bp-run-passed')), 'its nodes are lit by the run')
   await shot('7-editor-run')
-  check(await waitFor(() => clickText('.bp-toolbar .btn', 'Flows')), 'went back to the library')
-  check(await waitFor(() => clickText('.bp-card-main', 'Plan')), 'created a flow from the Pipeline pattern')
+  check(await waitFor(() => clickText('.bp-toolbar .btn', 'Playbooks')), 'went back to the library')
+  check(await waitFor(() => editPlaybook('Plan → build → test → review')), 'created a flow from the Pipeline pattern')
   check(await waitFor(() => evalJs(`document.querySelectorAll('.bp-editor .react-flow__node').length === 5`)), 'editor shows all 5 nodes')
   const file = path.join(flowsDir, 'plan-build-test-review.flow.json')
   check(await waitFor(() => fs.existsSync(file)), 'flow file written into the project repo')
@@ -414,7 +424,7 @@ try {
   check(await waitFor(() => evalJs(`document.querySelector('.bp-flow-name')?.textContent === 'Changed by git'`), 8000), 'an outside edit to the open file was picked up, not overwritten')
 
   // --- 4. Back to the Floor -----------------------------------------------------
-  check(await clickText('.rail-btn', 'Floor'), 'switched back to the Floor')
+  check(await clickText('.rail-btn', 'Board'), 'switched back to the Board')
   await sleep(1000)
   check((await count('.fl-lanes')) === 1 && (await count('.crash')) === 0, 'Floor intact after the round trip')
   const logs = path.join(userData, 'logs', 'main.log')

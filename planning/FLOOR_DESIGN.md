@@ -159,3 +159,32 @@ A finished session that left files behind sits in **Ready to land** with "✎ N 
 **Work you finish by hand.** If you commit and merge yourself, the card is not left blank: Build ✓, Test dashed (no test ran through Agent Ship), and Merge and Land a distinct dashed-green ✓ meaning *done by hand, outside Agent Ship*. That state is deliberately not "passed": it never claims Agent Ship verified anything.
 
 **Why a session on `main` is special.** Landing normally moves the base branch. When the work is *already in the base branch's checkout*, committing it straight to `main` would put untested work there. So the files are snapshotted to a new branch, tested and merged in scratch copies, and `main` is advanced last; the working files are then simply *adopted* into that commit, allowed only if they are identical to what was tested.
+
+## 10. The board, redesigned for a glance (2026-10-24)
+
+The rules above did not change; how a card *says* them did. In use the Floor read as an
+internal tool: every card explained itself in sentences, part tags (SESSION, BRANCH) and a
+spelled-out Build/Test/Merge/Land strip sat on every card, there were up to three buttons
+per card, and a flow run was titled by its playbook ("Plan → build → test → review") instead
+of by what it was asked to do. Business context and the reasons are in
+[STRATEGY.md](STRATEGY.md); what changed:
+
+| Before | After |
+|---|---|
+| Title: the playbook name, or `agentship/1a2b3c4d-build` | Title: what was asked (`askedOf` in `shared/floor.ts`); the playbook name moves to the avatar's tooltip and the meta line |
+| Labelled pill strip on every card | A wordless four-segment track: green ✓ passed, red ✕ failed, orange ⏸ waiting for you, moving blue while it runs; each segment's tooltip says the rest |
+| Reasons, subtitles, branch line, context bar, part tags | **One status line** (`signalOf`), the most useful fact for the card's lane, coloured by tone |
+| Two or three buttons | **At most one action** (`primaryAction`): Review, Resume, Run again, Open, Commit & land, Land, Try again. Dismiss is a small ×. Everything else is in the drawer |
+| Spend meter on some cards | The cost as a chip on every card that has one, orange past 80% of its limit |
+| Drawer opened on a dense run log | Drawer opens on the **receipt**: Cost, Proof, Change, Time; then the clickable stages, then the detail |
+| Launchpad, Autopilot switch and actions on every rail row | The rail lists projects only (live dot, needs-you badge, a ⚡ when Autopilot is on); picking one shows a project bar with the Autopilot switch, Run playbook and Session |
+| "Run a flow" as the way to start work | **New task** (`N`): Verified (the gated pipeline), Best of 3 (the tournament) or Quick (a plain session). Playbooks stay underneath and still go through the run confirmation |
+| No search, mouse only | A filter box (`/`), and `j`/`k`, `h`/`l`, `Esc` |
+
+Not changed, on purpose: the four lanes, one task = one card, and verified vs unverified as the
+organising idea. The pixel sprites stay as each agent's avatar: a stable, recognisable identity
+is worth more than another icon.
+
+**Known limits of this pass.** No renderer component tests (as before; the smoke tests drive
+the real UI). The drawer floats over the last lane below 1700px of width rather than squeezing
+four lanes into a scroll. Ad-hoc sessions still have no price (PLAN T3).

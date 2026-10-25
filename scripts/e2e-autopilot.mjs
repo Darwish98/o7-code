@@ -181,10 +181,11 @@ try {
 
   // 1. flip the Autopilot switch on the project's row
   const name = path.basename(project)
-  const row = `[...document.querySelectorAll('.fl-proj')].find(e => e.textContent.includes(${JSON.stringify(name)}))`
+  const row = `[...document.querySelectorAll('.fl-proj-row')].find(e => e.textContent.includes(${JSON.stringify(name)}))`
   check(await waitFor(() => evalJs(`Boolean(${row})`), 15000), `the project "${name}" is listed in the rail`)
-  check(await evalJs(`Boolean(${row}?.querySelector('.fl-autopilot'))`), 'it has an Autopilot switch')
-  await evalJs(`${row}.querySelector('.fl-autopilot').click()`)
+  await evalJs(`${row}.querySelector('.fl-proj').click()`)
+  check(await waitFor(() => evalJs(`Boolean(document.querySelector('.fl-projbar .fl-switch'))`), 5000), 'picking it shows its Autopilot switch')
+  await evalJs(`document.querySelector('.fl-projbar .fl-switch').click()`)
 
   // 2. a plan exists, so the run confirmation opens straight away, pre-filled
   check(await waitFor(() => evalJs(`Boolean(document.querySelector('.rdlg'))`), 15000), 'flipping it opens the run confirmation (the plan already exists)')

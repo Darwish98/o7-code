@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { RunEvent } from '../shared/runs'
 import type { InterviewState, PackageFile } from '../shared/interview'
+import type { ControlAction, MindView, SessionControlState } from '../shared/mind'
 import type { Blueprint } from '../shared/schema'
 
 export interface Project {
@@ -65,6 +66,8 @@ export interface AgentEvent {
   projectPath: string
   hookEvent: string
   toolName: string
+  /** What the tool call acts on (a file, a command), summarised by the bridge. */
+  toolTarget: string
   status: string
   subagentDoneId: string
   timestamp: number
@@ -148,6 +151,17 @@ const api = {
   getHidden: (): Promise<string[]> => ipcRenderer.invoke('sessions:hidden'),
   setHidden: (ids: string[]): Promise<string[]> => ipcRenderer.invoke('sessions:setHidden', ids),
 
+  /** The Live tab: a session's latest steps, plan and files, read from its transcript. */
+  readMind: (sessionId: string): Promise<MindView> => ipcRenderer.invoke('mind:read', sessionId),
+  /** Notes, pauses and stops waiting for a session's next step. */
+  controlState: (): Promise<SessionControlState[]> => ipcRenderer.invoke('control:state'),
+  controlSession: (sessionId: string, action: ControlAction): Promise<boolean> => ipcRenderer.invoke('control:act', { sessionId, action }),
+  onControlState: (cb: (state: SessionControlState[]) => void): (() => void) => {
+    const listener = (_e: unknown, state: SessionControlState[]): void => cb(state)
+    ipcRenderer.on('control-state', listener)
+    return () => ipcRenderer.removeListener('control-state', listener)
+  },
+
   openSession: (sessionId: string): Promise<SpawnResult> =>
     ipcRenderer.invoke('agent:open', sessionId),
   stopAgent: (pid: number): Promise<SpawnResult> => ipcRenderer.invoke('agent:stop', pid),
@@ -200,6 +214,13 @@ const api = {
   ): Promise<StartRunResult> =>
     ipcRenderer.invoke('runs:land', { projectId, branch, baseBranch, testCommand, resolveConflicts }),
   /** The base branch and test command a flow's `base` / `test` inputs should start with, found in the project itself. */
+  /** Whether a pull request can be opened for this project (an origin remote, gh installed and signed in). */
+  prReady: (projectId: string): Promise<{ ok: true; remote: string } | { ok: false; reason: string }> => ipcRenderer.invoke('land:prReady', projectId),
+  /** Push the branch and open a pull request into `base` (or return the one already open). */
+  openPr: (projectId: string, branch: string, base: string, title: string, body: string): Promise<{ ok: true; url: string; number: number | null; existed: boolean } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('land:openPr', { projectId, branch, base, title, body }),
+  /** Branches that have a pull request opened from Agent Ship. */
+  listPrs: (): Promise<{ projectId: string; branch: string; url: string; number: number | null; at: number }[]> => ipcRenderer.invoke('prs:list'),
   runDefaults: (projectId: string): Promise<{ base: string; test: string; testSource: string } | null> => ipcRenderer.invoke('runs:defaults', projectId),
   /** Whether the project already has a plan file for Autopilot to read. */
   checkPlan: (projectId: string): Promise<{ exists: boolean; file: string | null }> => ipcRenderer.invoke('plan:check', projectId),

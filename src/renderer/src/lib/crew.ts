@@ -1,5 +1,5 @@
 // Crew identity: a stable per-agent colour and a role-derived hat + badge.
-// Claude-inspired palette - warm, muted hues.
+// Distinct enough to tell six agents apart at 28px, on light or dark.
 
 export interface CrewColor {
   body: string
@@ -7,12 +7,14 @@ export interface CrewColor {
 }
 
 export const CREW_COLORS: CrewColor[] = [
-  { body: '#C15F3C', dark: '#8B4028' }, // terracotta
-  { body: '#6B8F71', dark: '#47614C' }, // sage
-  { body: '#5B7C99', dark: '#3E5871' }, // slate
-  { body: '#8B6BA8', dark: '#5F4977' }, // plum
-  { body: '#B08B5C', dark: '#7A5E3B' }, // sand
-  { body: '#B5697A', dark: '#7D4553' } // rose
+  // Earthy tones that sit beside Pip's cream and graphite. None is orange:
+  // that is the colour of needs-you.
+  { body: '#8E86C9', dark: '#5D5596' }, // heather
+  { body: '#6FA88F', dark: '#467560' }, // sage
+  { body: '#6E95C2', dark: '#46668E' }, // slate
+  { body: '#C98593', dark: '#93566A' }, // rose clay
+  { body: '#C9A55A', dark: '#8E722F' }, // ochre
+  { body: '#5FA3A6', dark: '#3C7174' } // teal
 ]
 
 export type HatKind = 'antenna' | 'visor' | 'beret' | 'cap' | 'headset' | 'crown'

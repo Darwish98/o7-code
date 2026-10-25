@@ -38,15 +38,22 @@ const ok = (over: Partial<StepResult> = {}): StepResult => ({
   ok: true, result: 'done', costUsd: 0.05, tokens: 100, sessionId: 's', budgetExhausted: false, timedOut: false, cancelled: false, ...over
 })
 
+/** v8's independent reviewer. Unless a test says otherwise, it accepts: these tests are about what the gates around it do. */
+const isReviewer = (r: StepRequest): boolean => r.prompt.startsWith('You are the reviewer')
+
 class Fake implements AgentAdapter {
   reqs: StepRequest[] = []
-  constructor(private readonly handler: (req: StepRequest) => StepResult) {}
+  constructor(
+    private readonly handler: (req: StepRequest) => StepResult,
+    private readonly reviewer?: (req: StepRequest) => StepResult
+  ) {}
   async run(req: StepRequest): Promise<StepResult> {
     this.reqs.push(req)
+    if (isReviewer(req)) return this.reviewer ? this.reviewer(req) : ok({ structured: { done: true, reason: 'No blockers.' } })
     return this.handler(req)
   }
 }
-const isPlanCheck = (r: StepRequest): boolean => r.jsonSchema.includes('"done"')
+const isPlanCheck = (r: StepRequest): boolean => r.jsonSchema.includes('"done"') && !isReviewer(r)
 const isBuilder = (r: StepRequest): boolean => r.access === 'edit' && r.cwd.includes(`${path.sep}wt${path.sep}`) && !r.cwd.endsWith('-merge')
 
 /** A gate command that passes, printing a test summary, when `file` exists in the directory it runs in. */
@@ -74,7 +81,9 @@ async function run(
   return { events, v: foldRun(events)! }
 }
 
-const order = (events: RunEvent[]): string[] => events.filter((e) => e.type === 'node.started').map((e) => (e as { nodeId: string }).nodeId)
+/** The steps that ran, in order. v8's question gate is left out: it is free and instant when the builder asked nothing, which it never does here. */
+const order = (events: RunEvent[]): string[] =>
+  events.filter((e) => e.type === 'node.started').map((e) => (e as { nodeId: string }).nodeId).filter((id) => id !== 'ask')
 
 describe('autopilot pipeline', () => {
   it('builds, tests, merges, tests the MERGED result, lands, then asks whether the plan is done', async () => {
@@ -85,7 +94,7 @@ describe('autopilot pipeline', () => {
     })
     const { events, v } = await run(fake, autopilot(needs('built.txt')))
     expect(v.status).toBe('passed')
-    expect(order(events)).toEqual(['build', 'tests', 'merge', 'verify', 'land', 'progress', 'plancheck'])
+    expect(order(events)).toEqual(['build', 'tests', 'review', 'merge', 'verify', 'land', 'progress', 'plancheck'])
     expect(onMain('built.txt')).toBe(true)
     // The second test ran on the merge's scratch copy, not on the builder's branch.
     const verify = events.find((e) => e.type === 'node.started' && e.nodeId === 'verify') as { cwd?: string }
@@ -119,9 +128,35 @@ describe('autopilot pipeline', () => {
     // The branch is fine on its own; the merged result needs a file only the builder's second go adds.
     const { events, v } = await run(fake, autopilot(needs('built.txt'), needs('fixed.txt')))
     expect(v.status).toBe('passed')
-    expect(order(events)).toEqual(['build', 'tests', 'merge', 'verify', 'build', 'tests', 'merge', 'verify', 'land', 'progress', 'plancheck'])
+    expect(order(events)).toEqual(['build', 'tests', 'review', 'merge', 'verify', 'build', 'tests', 'review', 'merge', 'verify', 'land', 'progress', 'plancheck'])
     expect(fake.reqs.filter(isBuilder)[1].resume).toBe(true) // the same session fixes it
     expect(onMain('fixed.txt')).toBe(true)
+  })
+
+  it('v8: the reviewer’s "no" sends the SAME builder session back, and nothing lands until it says yes', async () => {
+    let reviews = 0
+    const fake = new Fake(
+      (req) => {
+        if (isPlanCheck(req)) return ok({ structured: { done: true, reason: '' } })
+        if (isBuilder(req)) fs.writeFileSync(path.join(req.cwd, req.resume ? 'built.test.txt' : 'built.txt'), 'x')
+        return ok({ sessionId: req.sessionId })
+      },
+      (req) => {
+        // Reads the branch, read-only, before anything merges.
+        expect(req.access).toBe('read')
+        expect(onMain('built.txt')).toBe(false)
+        return ++reviews === 1 ? ok({ structured: { done: false, reason: 'BLOCKER: built.txt has no test.' } }) : ok({ structured: { done: true, reason: 'No blockers.' } })
+      }
+    )
+    const { events, v } = await run(fake, autopilot(needs('built.txt')))
+    expect(v.status).toBe('passed')
+    expect(order(events)).toEqual(['build', 'tests', 'review', 'build', 'tests', 'review', 'merge', 'verify', 'land', 'progress', 'plancheck'])
+    const repair = fake.reqs.filter(isBuilder)[1]
+    expect(repair.resume).toBe(true)
+    expect(repair.prompt).toMatch(/independent reviewer[\s\S]*built\.txt has no test/)
+    expect(onMain('built.test.txt')).toBe(true)
+    // The builder ran with the brain and current docs; the reviewer without.
+    expect(fake.reqs.find(isBuilder)!.mcpConfig).toContain('context7')
   })
 
   it('never lands a merged result that stays red: main is left exactly as it was', async () => {
@@ -151,7 +186,7 @@ describe('a builder that changes nothing when sent back', () => {
     })
     const { events, v } = await run(fake, autopilot(needs('built.txt'), flaky()))
     expect(v.status).toBe('passed')
-    expect(order(events)).toEqual(['build', 'tests', 'merge', 'verify', 'build', 'tests', 'merge', 'verify', 'land', 'progress', 'plancheck'])
+    expect(order(events)).toEqual(['build', 'tests', 'review', 'merge', 'verify', 'build', 'tests', 'review', 'merge', 'verify', 'land', 'progress', 'plancheck'])
   })
 
   it('twice in a row ends the run with what the agent said, instead of spending the remaining attempts', async () => {
@@ -210,7 +245,7 @@ describe('dependencies a branch adds', () => {
     const { events, v } = await run(fake, autopilot(usesDep), installer(calls))
     expect(v.status).toBe('passed')
     expect(calls).toHaveLength(1) // same manifest in the worktree and the merged copy
-    expect(order(events)).toEqual(['build', 'tests', 'merge', 'verify', 'land', 'progress', 'plancheck'])
+    expect(order(events)).toEqual(['build', 'tests', 'review', 'merge', 'verify', 'land', 'progress', 'plancheck'])
     expect(onMain('package.json')).toBe(true)
     expect(git('ls-tree', '-r', '--name-only', 'main')).not.toContain('node_modules')
   })
@@ -263,7 +298,7 @@ describe('dependencies a branch adds', () => {
     for (const n of bp.nodes) if (n.kind === 'gate' && n.id === 'tests') n.budget = { maxRetries: 0 }
     const { events, v } = await run(fake, bp, bad)
     expect(v.status).toBe('failed')
-    const g = events.find((e) => e.type === 'gate.result') as { detail: string }
+    const g = events.find((e) => e.type === 'gate.result' && e.nodeId === 'tests') as { detail: string }
     expect(g.detail).toMatch(/Installing the project's dependencies failed/)
     expect(g.detail).toMatch(/404 Not Found/)
   })

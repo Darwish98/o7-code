@@ -31,8 +31,13 @@ function statusFor(event: AgentEvent): string {
   if (event.status) return event.status
   if (event.hookEvent === 'UserPromptSubmit') return 'reading the prompt'
   if (event.hookEvent === 'Stop') return 'idle'
-  if (event.toolName) return `using ${event.toolName}`
-  return event.hookEvent || 'working'
+  if (event.toolName) {
+    // The file or command it is acting on says far more than the tool's name.
+    const raw = (event.toolTarget ?? '').trim()
+    const target = /\s/.test(raw) ? raw : (raw.split(/[\\/]/).filter(Boolean).pop() ?? '')
+    return target ? `${event.toolName} ${target.slice(0, 60)}` : `using ${event.toolName}`
+  }
+  return /ToolUse/.test(event.hookEvent) || !event.hookEvent ? 'working' : event.hookEvent
 }
 
 function crewKey(event: AgentEvent): string {

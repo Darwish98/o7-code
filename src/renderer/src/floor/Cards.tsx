@@ -1,10 +1,11 @@
-import type { JSX, ReactNode, SyntheticEvent } from 'react'
+import { useEffect, useRef, useState, type JSX, type SyntheticEvent } from 'react'
 import { pendingWork, type TaskPart, type Verification, type WorkItem } from '../../../shared/floor'
 import { LAND_FLOW, PLAN_FLOW } from '../../../shared/patterns'
-import { isActive } from '../../../shared/runs'
-import { AgentSprite } from '../components/AgentSprite'
-import { badgeFor, formatAgo, formatTokens, truncate } from '../lib/crew'
-import { ResumeButton, SpendMeter } from '../runs/RunDetail'
+import { formatUsd, isActive } from '../../../shared/runs'
+import { Icon, type IconName } from '../components/Icon'
+import { PipBadge, type PipState, type PipTone } from '../components/Pip'
+import { colorFor, formatAgo } from '../lib/crew'
+import { ResumeButton } from '../runs/RunDetail'
 import { PipelineStrip } from './PipelineStrip'
 
 /** Everything a card can ask the Floor to do. Cards stay dumb; the Floor owns
@@ -13,6 +14,8 @@ export interface FloorActions {
   select: (id: string) => void
   dismiss: (runId: string) => void
   editFlow: (item: WorkItem) => void
+  /** Start the same flow again with the same inputs (through the run confirmation). */
+  rerun: (item: WorkItem) => void
   openSession: (sessionId: string) => void
   stopOrRemove: (item: WorkItem) => void
   /** Opens the "land this branch" dialog. */
@@ -20,6 +23,16 @@ export interface FloorActions {
   /** Commit a session's uncommitted files and land them. */
   landWork: (item: WorkItem) => void
   stopRun: (runId: string) => void
+  /** Open the Live tab on a session: watch it, steer it. */
+  watch: (sessionId: string) => void
+}
+
+/** The session to watch for this card: its own while open, or the step a running flow is on. */
+export function liveSessionOf(item: WorkItem): string | undefined {
+  if (item.session && (item.session.live || item.session.working)) return item.session.sessionId
+  const run = item.landRun && isActive(item.landRun.status) ? item.landRun : item.run
+  if (run && isActive(run.status) && run.currentNodeId) return run.nodes[run.currentNodeId]?.sessionId
+  return undefined
 }
 
 interface CardProps {
@@ -27,31 +40,33 @@ interface CardProps {
   selected: boolean
   projectName: string | null
   actions: FloorActions
+  /** A pull request opened for this card's branch. */
+  pr?: { url: string; number: number | null }
 }
 
 export function VerifyBadge({ v }: { v: Verification }): JSX.Element {
   if (v.state === 'verified') {
     return (
       <span className="vb vb-ok" title={`A gate proved this: ${v.by}`}>
-        ✓ tests passed
+        <Icon name="shield" size={12} /> Verified
       </span>
     )
   }
   if (v.state === 'failed') {
     return (
       <span className="vb vb-bad" title={`The gate "${v.by}" failed on this branch`}>
-        ⚠ gate failed
+        <Icon name="alert" size={12} /> Gate failed
       </span>
     )
   }
   return (
     <span className="vb vb-none" title="No gate has checked this work. It may be fine; nothing has shown that it is.">
-      unverified
+      Unverified
     </span>
   )
 }
 
-/** What a task is made of, as the small tags shown on its card and in its drawer. */
+/** What a task is made of, as the small tags shown in its drawer. */
 export const PART_LABEL: Record<TaskPart['kind'], string> = { session: 'Session', flow: 'Flow', branch: 'Branch', landing: 'Landing' }
 
 export function PartTags({ parts }: { parts: TaskPart[] }): JSX.Element {
@@ -66,14 +81,165 @@ export function PartTags({ parts }: { parts: TaskPart[] }): JSX.Element {
   )
 }
 
-function Shell({ item, selected, projectName, actions, children }: CardProps & { children: ReactNode }): JSX.Element {
+/** A finished session that left uncommitted files behind: the one case where the next step is "commit, then land". */
+export function canCommitAndLand(item: WorkItem): boolean {
+  const s = item.session
+  return Boolean(s && !s.working && !s.needsInput && s.dirtyFiles > 0)
+}
+
+/** How long Pip celebrates a landing on the board. */
+const CELEBRATE_MS = 15 * 60 * 1000
+
+/** Which animation Pip plays for a card, and the colour of its ring. */
+export function pipOf(item: WorkItem, now = Date.now()): { state: PipState; tone: PipTone } {
+  const run = item.run ?? item.landRun
+  if (item.lane === 'needs') {
+    const broke = [item.run, item.landRun].some((r) => r && (r.status === 'failed' || r.status === 'budget'))
+    return broke ? { state: 'failed', tone: 'failed' } : { state: 'waiting', tone: 'needs' }
+  }
+  if (item.lane === 'running') {
+    // Past building: a gate, the reviewer, a merge or a landing is looking the work over.
+    const at = run?.blueprint.nodes.find((n) => n.id === run.currentNodeId)
+    const checking = at && at.kind !== 'agent' && at.kind !== 'trigger'
+    return { state: checking ? 'review' : 'working', tone: 'running' }
+  }
+  if (item.lane === 'ready') return { state: 'review', tone: 'ready' }
+  const landing = item.landRun ?? (item.run?.flowSlug === LAND_FLOW ? item.run : undefined)
+  if (landing?.status === 'passed' && now - (landing.endedAt ?? 0) < CELEBRATE_MS) return { state: 'jumping', tone: 'ready' }
+  return { state: 'idle', tone: 'done' }
+}
+
+/** Who the card is: Pip, the agent, doing what the card is doing. A resting Pip waves when you hover it. */
+export function Avatar({ item, size = 34, hovered }: { item: WorkItem; size?: number; hovered?: boolean }): JSX.Element {
+  const { state, tone } = pipOf(item)
+  const key = item.session?.sessionId ?? item.run?.runId ?? item.branch?.branch ?? item.id
+  const resting = state === 'idle' || state === 'review'
+  return <PipBadge state={hovered && resting ? 'waving' : state} tone={tone} size={size} crew={colorFor(key).body} dim={item.lane === 'done' && state === 'idle'} />
+}
+
+export type Tone = 'needs' | 'bad' | 'run' | 'ok' | 'muted'
+
+/** The one line a card says about itself: the most useful fact for its lane. */
+export function signalOf(item: WorkItem): { tone: Tone; icon: IconName; text: string } {
+  const run = item.run
+  const s = item.session
+  if (item.lane === 'needs') {
+    const text = item.reasons[0] ?? item.subtitle
+    if (text.startsWith('Question: ')) return { tone: 'needs', icon: 'user', text: `Asks: ${text.slice('Question: '.length)}` }
+    if (run?.status === 'awaiting' || item.landRun?.status === 'awaiting') return { tone: 'needs', icon: 'pause', text: text.replace(/^Approval needed[^:]*:\s*/, 'Approve: ') }
+    if (s?.needsInput) return { tone: 'needs', icon: 'user', text: s.waitingFor ? `Waiting for you: ${s.waitingFor}` : 'Waiting for your input' }
+    if (run?.status === 'interrupted') return { tone: 'needs', icon: 'pause', text: 'Interrupted. Resume to pick up where it stopped.' }
+    return { tone: 'bad', icon: 'alert', text: text.replace(/^(Failed|Hit its budget|Landing stopped):\s*/, '') }
+  }
+  if (item.lane === 'running') {
+    if (s?.working && !item.landRun) return { tone: 'run', icon: 'code', text: s.status || 'Working' }
+    return { tone: 'run', icon: 'clock', text: item.subtitle.replace(/^Step:\s*/, '') }
+  }
+  if (item.lane === 'ready') {
+    if (canCommitAndLand(item) || (s && pendingWork(s) && !item.branch)) return { tone: 'muted', icon: 'file', text: pendingWork(s!) }
+    const v = item.verification ?? { state: 'unverified' as const }
+    const commits = item.branch ? `${item.branch.ahead} commit${item.branch.ahead === 1 ? '' : 's'}` : ''
+    if (v.state === 'verified') return { tone: 'ok', icon: 'shield', text: ['Verified', commits].filter(Boolean).join(' · ') }
+    if (v.state === 'failed') return { tone: 'bad', icon: 'alert', text: [`Failed at ${v.by}`, commits].filter(Boolean).join(' · ') }
+    return { tone: 'muted', icon: 'branch', text: ['Unverified', commits].filter(Boolean).join(' · ') }
+  }
+  const landing = item.landRun ?? (run?.flowSlug === LAND_FLOW ? run : undefined)
+  if (landing?.status === 'passed') return { tone: 'ok', icon: 'flag', text: 'Landed by Agent Ship' }
+  return { tone: 'muted', icon: 'check', text: s && !run ? s.task || 'Finished' : item.subtitle }
+}
+
+/** Dollars the task has cost through Agent Ship, and the limit it was held to. */
+function spendOf(item: WorkItem): { spent: number; ceiling: number } | null {
+  const runs = [item.run, item.landRun].filter((r): r is NonNullable<typeof r> => Boolean(r))
+  const spent = runs.reduce((sum, r) => sum + r.spentUsd, 0)
+  if (spent <= 0) return null
+  return { spent, ceiling: runs.reduce((sum, r) => sum + r.ceilingUsd, 0) }
+}
+
+const stop = (e: SyntheticEvent): void => e.stopPropagation()
+
+/** The single next step a card offers, if any. Everything else lives in the drawer. */
+function primaryAction(item: WorkItem, actions: FloorActions): JSX.Element | null {
+  const run = item.run
+  const s = item.session
+  const land = item.landRun
+  // Nothing to decide yet, but something to watch.
+  const watching = item.lane === 'running' ? liveSessionOf(item) : undefined
+  const watch = watching ? <Btn icon="eye" label="Watch" onClick={() => actions.watch(watching)} /> : null
+  if (item.kind === 'run' && run) {
+    if (run.status === 'awaiting') return <Btn primary label={item.reasons[0]?.startsWith('Question: ') ? 'Answer' : 'Review'} onClick={() => actions.select(item.id)} />
+    if (item.lane !== 'needs') return watch
+    if (run.status === 'interrupted') return <ResumeButton runId={run.runId} className="btn btn-primary btn-sm" />
+    if (run.flowSlug !== LAND_FLOW && run.flowSlug !== PLAN_FLOW) return <Btn primary icon="retry" label="Run again" onClick={() => actions.rerun(item)} />
+    return null
+  }
+  if (item.kind === 'session' && s) {
+    if (s.needsInput) return <Btn primary icon="terminal" label="Open" onClick={() => actions.openSession(s.sessionId)} />
+    if (canCommitAndLand(item)) return <Btn primary icon="flag" label="Commit & land" onClick={() => actions.landWork(item)} />
+    return watch
+  }
+  if (item.kind === 'branch' && item.branch) {
+    if (land && isActive(land.status) && land.status !== 'awaiting') return <Btn icon="stop" label="Stop landing" onClick={() => actions.stopRun(land.runId)} />
+    if (land?.status === 'awaiting') return <Btn primary label="Review" onClick={() => actions.select(item.id)} />
+    if (item.lane === 'needs' && land) return <Btn primary icon="retry" label="Try again" onClick={() => actions.land(item)} />
+    if (item.lane === 'ready') return <Btn primary icon="flag" label={item.verification?.state === 'failed' ? 'Land anyway' : 'Land'} onClick={() => actions.land(item)} />
+  }
+  return watch
+}
+
+function Btn({ label, icon, primary, onClick }: { label: string; icon?: IconName; primary?: boolean; onClick: () => void }): JSX.Element {
+  return (
+    <button type="button" className={`btn btn-sm${primary ? ' btn-primary' : ''}`} onClick={onClick}>
+      {icon && <Icon name={icon} size={13} />}
+      {label}
+    </button>
+  )
+}
+
+/** The run (flow or landing) a "dismiss" on this card would acknowledge. */
+function dismissable(item: WorkItem): string | null {
+  if (item.lane !== 'needs') return null
+  const r = item.kind === 'run' ? item.run : item.landRun
+  return r && (r.status === 'failed' || r.status === 'budget' || r.status === 'interrupted') ? r.runId : null
+}
+
+export function WorkCard({ item, selected, projectName, actions, pr }: CardProps): JSX.Element {
+  const ref = useRef<HTMLDivElement>(null)
+  const [hovered, setHovered] = useState(false)
+  // Keep a card picked from the keyboard in view, scrolling only its own lane:
+  // scrollIntoView would also scroll the window, which is never meant to move.
+  useEffect(() => {
+    const card = ref.current
+    const lane = card?.closest('.fl-cards')
+    if (!selected || !card || !lane) return
+    const c = card.getBoundingClientRect()
+    const l = lane.getBoundingClientRect()
+    if (c.top < l.top) lane.scrollBy({ top: c.top - l.top - 8, behavior: 'smooth' })
+    else if (c.bottom > l.bottom) lane.scrollBy({ top: c.bottom - l.bottom + 8, behavior: 'smooth' })
+  }, [selected])
+
+  // A branch that is up for review says so, and its next step is the review.
+  const inReview = Boolean(pr && item.lane === 'ready')
+  const signal = inReview ? { tone: 'run' as Tone, icon: 'external' as IconName, text: `Pull request${pr!.number ? ` #${pr!.number}` : ''} open for review` } : signalOf(item)
+  const spend = spendOf(item)
+  const pressure = spend && spend.ceiling > 0 ? spend.spent / spend.ceiling : 0
+  const dismiss = dismissable(item)
+  const action = inReview ? <Btn primary icon="external" label="View PR" onClick={() => void window.open(pr!.url, '_blank')} /> : primaryAction(item, actions)
+  // The playbook that did the work, when the title is what was asked of it.
+  const playbook = item.run && item.run.flowSlug !== LAND_FLOW && item.title !== item.run.blueprint.name ? item.run.blueprint.name : null
+
   return (
     <div
-      // `fc-k-*` (not `fc-session` / `fc-branch`, which are inner elements' classes:
-      // sharing the name once restyled whole cards as if they were that inner row).
+      ref={ref}
+      // `fc-k-*` (not `fc-session` / `fc-branch`, which were once inner elements'
+      // classes: sharing the name restyled whole cards as if they were that row).
       className={`fc fc-k-${item.kind} fc-lane-${item.lane}${selected ? ' fc-selected' : ''}`}
       role="button"
       tabIndex={0}
+      aria-pressed={selected}
+      data-card-id={item.id}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
       onClick={() => actions.select(item.id)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -83,177 +249,53 @@ function Shell({ item, selected, projectName, actions, children }: CardProps & {
       }}
     >
       <div className="fc-head">
-        <strong className="fc-title" title={item.title}>
-          {item.title}
-        </strong>
-        {projectName && <span className="fc-proj">{projectName}</span>}
+        <Avatar item={item} hovered={hovered} />
+        <div className="fc-heading">
+          <strong className="fc-title" title={item.title}>
+            {item.title}
+          </strong>
+          <span className="fc-meta">
+            {projectName && <span className="fc-proj">{projectName}</span>}
+            {playbook && !projectName && <span className="fc-playbook">{playbook}</span>}
+            <span>{formatAgo(item.updatedAt)}</span>
+          </span>
+        </div>
+        {spend && (
+          <span
+            className={`fc-cost${pressure > 0.8 ? ' fc-cost-hot' : ''}`}
+            title={`${formatUsd(spend.spent)} spent of a ${formatUsd(spend.ceiling)} limit`}
+          >
+            {formatUsd(spend.spent)}
+          </span>
+        )}
+        {dismiss && (
+          <button
+            type="button"
+            className="fc-dismiss"
+            title="Dismiss: you have seen it"
+            aria-label="Dismiss"
+            onClick={(e) => {
+              stop(e)
+              actions.dismiss(dismiss)
+            }}
+          >
+            <Icon name="x" size={13} />
+          </button>
+        )}
       </div>
-      {/* One card per task: the session, flow, branch and landing it is made of. */}
-      <PartTags parts={item.parts} />
-      {/* The same four-stage story on every card, whatever it is made of. */}
+
       <PipelineStrip stages={item.pipeline} compact />
-      {children}
+
+      <p className={`fc-signal fc-tone-${signal.tone}`} title={signal.text}>
+        <Icon name={signal.icon} size={13} />
+        <span>{signal.text}</span>
+      </p>
+
+      {action && (
+        <div className="fc-actions" onClick={stop}>
+          {action}
+        </div>
+      )}
     </div>
   )
-}
-
-const stop = (e: SyntheticEvent): void => e.stopPropagation()
-
-export function RunCard(props: CardProps): JSX.Element {
-  const { item, actions } = props
-  const run = item.run!
-  return (
-    <Shell {...props}>
-      <SpendMeter spent={run.spentUsd} ceiling={run.ceilingUsd} />
-      {item.reasons.length > 0 ? (
-        <p className="fc-reason">{truncate(item.reasons[0], 140)}</p>
-      ) : (
-        <p className="fc-sub">
-          {item.subtitle} · {formatAgo(item.updatedAt)}
-        </p>
-      )}
-      {item.branch && (
-        <p className="fc-branch" title="The work this flow left on a branch">
-          {item.branch.branch} · {item.branch.ahead} commit{item.branch.ahead === 1 ? '' : 's'}
-        </p>
-      )}
-      <div className="fc-actions" onClick={stop}>
-        {run.status === 'awaiting' && (
-          <button type="button" className="btn btn-primary fc-btn" onClick={() => actions.select(item.id)}>
-            Review & approve
-          </button>
-        )}
-        {(run.status === 'failed' || run.status === 'budget' || run.status === 'interrupted') && item.lane === 'needs' && (
-          <>
-            {run.status === 'interrupted' && <ResumeButton runId={run.runId} className="btn btn-primary fc-btn" />}
-            {run.flowSlug !== LAND_FLOW && run.flowSlug !== PLAN_FLOW && (
-              <button type="button" className="btn fc-btn" onClick={() => actions.editFlow(item)}>
-                Edit flow
-              </button>
-            )}
-            <button type="button" className="btn fc-btn" onClick={() => actions.dismiss(run.runId)}>
-              Dismiss
-            </button>
-          </>
-        )}
-      </div>
-    </Shell>
-  )
-}
-
-/** A finished session that left uncommitted files behind: the one case where the next step is "commit, then land". */
-export function canCommitAndLand(item: WorkItem): boolean {
-  const s = item.session
-  return Boolean(s && !s.working && !s.needsInput && s.dirtyFiles > 0)
-}
-
-export function SessionCard(props: CardProps): JSX.Element {
-  const { item, actions } = props
-  const s = item.session!
-  const badge = badgeFor(s.role, /orchestrat/i.test(s.name))
-  const left = s.contextLimit ? Math.max(0, Math.min(1, 1 - s.contextTokens / s.contextLimit)) : 1
-  const tone = left > 0.4 ? 'ok' : left > 0.15 ? 'warn' : 'low'
-  return (
-    <Shell {...props}>
-      <div className="fc-session">
-        <div className={`fc-sprite${s.live ? ' is-live' : ''}`}>
-          <AgentSprite agentKey={s.sessionId} role={s.role} isOrchestrator={/orchestrat/i.test(s.name)} size={30} dimmed={!s.live} />
-        </div>
-        <div className="fc-session-body">
-          <span className="role-chip" style={{ background: badge.color }}>
-            {badge.code}
-          </span>{' '}
-          <span className="fc-status">
-            {s.live && s.working ? truncate(s.status, 30) : s.live ? 'open · waiting for you' : formatAgo(s.lastActive)}
-          </span>
-          <div className={`fc-ctx fc-ctx-${tone}`} title={`${Math.round(left * 100)}% of context left (${formatTokens(s.contextTokens)} used)`}>
-            <div style={{ width: `${Math.max(3, left * 100)}%` }} />
-          </div>
-        </div>
-      </div>
-      {item.reasons.length > 0 ? (
-        <p className="fc-reason">{item.reasons[0]}</p>
-      ) : item.landRun ? (
-        <p className="fc-sub fc-landed">✓ {item.subtitle}</p>
-      ) : (
-        s.task && <p className="fc-sub">{truncate(s.task, 90)}</p>
-      )}
-      {pendingWork(s) && !s.working && (
-        <p className="fc-pending" title="Work this session left in its checkout. Commit it to a branch to test and land it.">
-          ✎ {pendingWork(s)}
-        </p>
-      )}
-      {s.branch && <p className="fc-branch">{s.branch}</p>}
-      <div className="fc-actions" onClick={stop}>
-        {canCommitAndLand(item) && (
-          <button type="button" className="btn btn-primary fc-btn" onClick={() => actions.landWork(item)}>
-            Commit &amp; land…
-          </button>
-        )}
-        <button type="button" className="btn fc-btn" onClick={() => actions.openSession(s.sessionId)}>
-          Open
-        </button>
-        <button type="button" className="btn fc-btn" onClick={() => actions.stopOrRemove(item)}>
-          {s.live && s.pid ? 'Stop' : 'Remove'}
-        </button>
-      </div>
-    </Shell>
-  )
-}
-
-export function BranchCard(props: CardProps): JSX.Element {
-  const { item, actions } = props
-  const b = item.branch!
-  const landing = item.landRun && isActive(item.landRun.status)
-  const failedLanding = item.lane === 'needs' && item.landRun
-  return (
-    <Shell {...props}>
-      {item.reasons.length > 0 ? (
-        <p className="fc-reason">{truncate(item.reasons[0], 150)}</p>
-      ) : (
-        <p className="fc-sub fc-subject" title={item.subtitle}>
-          {truncate(item.subtitle, 80)}
-        </p>
-      )}
-      <div className="fc-row">
-        <VerifyBadge v={item.verification ?? { state: 'unverified' }} />
-        <span className="fc-meta">
-          {b.ahead} commit{b.ahead === 1 ? '' : 's'} · {formatAgo(b.lastCommitAt)}
-        </span>
-      </div>
-      {item.authors.length > 0 && <p className="fc-branch">by {truncate(item.authors.join(', '), 50)}</p>}
-      {landing && item.landRun && item.landRun.spentUsd > 0 && <SpendMeter spent={item.landRun.spentUsd} ceiling={item.landRun.ceilingUsd} />}
-      <div className="fc-actions" onClick={stop}>
-        {landing ? (
-          <button type="button" className="btn fc-btn" onClick={() => actions.stopRun(item.landRun!.runId)}>
-            Stop landing
-          </button>
-        ) : failedLanding ? (
-          <>
-            <button type="button" className="btn btn-primary fc-btn" onClick={() => actions.land(item)}>
-              Try again…
-            </button>
-            <button type="button" className="btn fc-btn" onClick={() => actions.dismiss(item.landRun!.runId)}>
-              Dismiss
-            </button>
-          </>
-        ) : (
-          <button type="button" className="btn btn-primary fc-btn" onClick={() => actions.land(item)}>
-            {item.verification?.state === 'failed' ? 'Land anyway…' : 'Land…'}
-          </button>
-        )}
-      </div>
-    </Shell>
-  )
-}
-
-export function WorkCard(props: CardProps): JSX.Element {
-  switch (props.item.kind) {
-    case 'run':
-      return <RunCard {...props} />
-    case 'session':
-      return <SessionCard {...props} />
-    case 'branch':
-      return <BranchCard {...props} />
-  }
 }

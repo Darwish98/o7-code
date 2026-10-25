@@ -1,0 +1,99 @@
+/* Pip, the agent (components/Pip.tsx): a sprite sheet stepped one frame at a time. */
+
+.pip {
+  display: inline-block;
+  flex: 0 0 auto;
+  background-repeat: no-repeat;
+  image-rendering: auto;
+}
+
+@keyframes pip-play {
+  from {
+    background-position-x: 0;
+  }
+  to {
+    background-position-x: var(--pip-end);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pip {
+    animation: none !important;
+  }
+}
+
+/* Pip in a status circle: the circle's ring is the card's lane colour,
+   its fill the agent's own colour, so several agents stay apart. */
+.pipb {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--crew, var(--accent)) 26%, var(--surface)) 0%, color-mix(in srgb, var(--crew, var(--accent)) 12%, var(--surface)) 70%);
+  box-shadow: inset 0 0 0 2px var(--ring, var(--border-strong));
+}
+
+.pipb .pip {
+  margin-bottom: -6%;
+}
+
+.pipb-needs { --ring: var(--needs); }
+.pipb-failed { --ring: var(--bad); }
+.pipb-running { --ring: var(--run); }
+.pipb-ready { --ring: var(--ok); }
+.pipb-done { --ring: var(--border-strong); }
+
+.pipb-running::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--run);
+  animation: pipb-glow 2s ease-in-out infinite;
+}
+
+.pipb-needs::after,
+.pipb-failed::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ring);
+  animation: pipb-glow 1.2s ease-in-out infinite;
+}
+
+@keyframes pipb-glow {
+  50% {
+    box-shadow: 0 0 0 3px var(--ring, var(--run)), 0 0 10px 1px var(--ring, var(--run));
+  }
+}
+
+.pipb-dim .pip {
+  filter: saturate(0.4);
+  opacity: 0.7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pipb::after {
+    animation: none !important;
+  }
+}
+
+.fl-welcome-pip {
+  display: block;
+  margin: -10px 0 8px -8px;
+}
+
+.nt-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.nt-head .modal-subtitle {
+  margin-bottom: 0;
+}

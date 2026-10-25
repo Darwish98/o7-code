@@ -5,23 +5,48 @@ export interface LandTarget {
   projectId: string
   projectName: string
   branch: string
+  /** The task's receipt, as a pull request's title and body. */
+  draft?: { title: string; body: string }
 }
 
+type Mode = 'pr' | 'here'
+
 /** Shows exactly what landing will do, in the order it does it, before it
- *  does anything. Nothing here touches your files until the last step. */
+ *  does anything. Nothing here touches your files until the last step.
+ *  A team lands through a pull request; landing here is the solo option. */
 export function LandDialog({ target, onClose }: { target: LandTarget; onClose: () => void }): JSX.Element {
   const [plan, setPlan] = useState<LandPlan | null>(null)
   const [testCommand, setTestCommand] = useState('')
   const [resolve, setResolve] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [mode, setMode] = useState<Mode | null>(null)
+  const [prReady, setPrReady] = useState<{ ok: true; remote: string } | { ok: false; reason: string } | null>(null)
+  const [title, setTitle] = useState(target.draft?.title ?? target.branch)
+  const [body, setBody] = useState(target.draft?.body ?? '')
+  const [opened, setOpened] = useState<string | null>(null)
 
   useEffect(() => {
     void window.agentShip.landPlan(target.projectId, target.branch).then((p) => {
       setPlan(p)
       if (p.ok) setTestCommand(p.testCommand)
     })
+    void window.agentShip.prReady(target.projectId).then((r) => {
+      setPrReady(r)
+      // A repository on GitHub lands through review by default.
+      setMode((m) => m ?? (r.ok ? 'pr' : 'here'))
+    })
   }, [target])
+
+  async function openPr(): Promise<void> {
+    if (!plan?.ok) return
+    setBusy(true)
+    setError('')
+    const r = await window.agentShip.openPr(target.projectId, target.branch, plan.baseBranch, title, body)
+    setBusy(false)
+    if (r.ok) setOpened(r.url)
+    else setError(r.error)
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -55,6 +80,57 @@ export function LandDialog({ target, onClose }: { target: LandTarget; onClose: (
         {plan && !plan.ok && <div className="modal-error">{plan.error}</div>}
 
         {plan?.ok && (
+          <div className="ld-modes" role="tablist" aria-label="How to land">
+            <button type="button" role="tab" aria-selected={mode === 'pr'} className={`ld-mode${mode === 'pr' ? ' ld-mode-on' : ''}`} onClick={() => setMode('pr')}>
+              <strong>Pull request</strong>
+              <span>Push it and open a PR. Your team’s review and CI decide.</span>
+            </button>
+            <button type="button" role="tab" aria-selected={mode === 'here'} className={`ld-mode${mode === 'here' ? ' ld-mode-on' : ''}`} onClick={() => setMode('here')}>
+              <strong>Merge here</strong>
+              <span>Test the merged result, then move {plan.baseBranch} on this machine.</span>
+            </button>
+          </div>
+        )}
+
+        {plan?.ok && mode === 'pr' && (
+          <>
+            {prReady && !prReady.ok && <div className="modal-warning">{prReady.reason}</div>}
+            {opened ? (
+              <div className="ld-opened">
+                <strong>Pull request open</strong>
+                <a href={opened} target="_blank" rel="noreferrer">
+                  {opened}
+                </a>
+              </div>
+            ) : (
+              <>
+                <div className="rdlg-plan">
+                  <h4>What happens</h4>
+                  <ol className="ld-steps">
+                    <li>
+                      <strong>Push</strong> <code>{target.branch}</code> to <code>{prReady?.ok ? prReady.remote : 'origin'}</code>.
+                    </li>
+                    <li>
+                      <strong>Open a pull request</strong> into <code>{plan.baseBranch}</code> with the title and receipt below. Your branch protection, CI and
+                      reviewers take it from there.
+                    </li>
+                  </ol>
+                  <p className="rd-note">Nothing local changes: no checkout, no merge. If a pull request is already open for this branch, you get that one.</p>
+                </div>
+                <label className="modal-field">
+                  Title
+                  <input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+                </label>
+                <label className="modal-field">
+                  Description (the receipt)
+                  <textarea rows={8} className="ld-body" value={body} onChange={(e) => setBody(e.target.value)} />
+                </label>
+              </>
+            )}
+          </>
+        )}
+
+        {plan?.ok && mode === 'here' && (
           <>
             <div className="rdlg-plan">
               <h4>What happens, in order</h4>
@@ -114,11 +190,19 @@ export function LandDialog({ target, onClose }: { target: LandTarget; onClose: (
 
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose}>
-            Cancel
+            {opened ? 'Done' : 'Cancel'}
           </button>
-          <button type="button" className="btn btn-primary" disabled={busy || !plan?.ok} onClick={() => void go()}>
-            {busy ? 'Starting…' : 'Land it'}
-          </button>
+          {mode === 'pr' ? (
+            !opened && (
+              <button type="button" className="btn btn-primary" disabled={busy || !plan?.ok || !prReady?.ok || !title.trim()} onClick={() => void openPr()}>
+                {busy ? 'Pushing…' : 'Open pull request'}
+              </button>
+            )
+          ) : (
+            <button type="button" className="btn btn-primary" disabled={busy || !plan?.ok || mode === null} onClick={() => void go()}>
+              {busy ? 'Starting…' : 'Land it'}
+            </button>
+          )}
         </div>
       </div>
     </div>

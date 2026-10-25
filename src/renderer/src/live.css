@@ -1,0 +1,753 @@
+/* The Live tab: every agent at work, and one of them up close.
+   Tokens come from styles.css; avatars (.av) and lane dots from floor.css. */
+
+.lv {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.lv-top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 18px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.lv-top h1 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+
+.lv-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.lv-count-needs {
+  padding: 3px 9px;
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+  border-radius: 999px;
+}
+
+.lv-explain {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.lv-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.lv-list {
+  flex: 0 0 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 8px;
+  overflow-y: auto;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+
+.lv-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 9px;
+  text-align: left;
+  font-family: inherit;
+  color: var(--text);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.lv-item:hover {
+  background: var(--surface-alt);
+}
+
+.lv-item-on,
+.lv-item-on:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-soft-border);
+}
+
+.lv-item-text {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.lv-item-text strong {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lv-item-sub,
+.lv-item-status {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lv-working {
+  color: var(--run-ink);
+}
+
+.lv-needs,
+.lv-paused {
+  color: var(--needs-ink);
+  font-weight: 600;
+}
+
+.lv-queued {
+  flex: 0 0 auto;
+  min-width: 18px;
+  padding: 0 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  color: var(--on-accent);
+  background: var(--accent-solid);
+  border-radius: 9px;
+}
+
+.lv-none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 24px 10px;
+  padding: 22px 14px;
+  text-align: center;
+  color: var(--text-muted);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 12px;
+}
+
+.lv-none span {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.lv-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+
+/* --- inside one agent --------------------------------------------------- */
+
+.mind {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mind-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px 10px;
+}
+
+.mind-title {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mind-title strong {
+  font-size: 16px;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mind-title span {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.mind-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.mind-tone-run {
+  color: var(--run-ink);
+  background: var(--run-soft);
+}
+
+.mind-tone-needs {
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+}
+
+.mind-tone-muted {
+  color: var(--text-muted);
+  background: var(--surface-alt);
+}
+
+.mind-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--run);
+  animation: fl-pulse 1.2s ease-in-out infinite;
+}
+
+.mind-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 18px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mind-controls-hint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+/* The call a paused agent is holding: the moment a person decides. */
+.mind-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 18px 0;
+  padding: 12px 14px;
+  background: var(--needs-soft);
+  border: 1px solid var(--needs-border);
+  border-radius: 12px;
+}
+
+.mind-pending-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--needs-ink);
+}
+
+.mind-pending-since {
+  margin-left: auto;
+  font-size: 11.5px;
+  opacity: 0.8;
+}
+
+.mind-pending-target {
+  padding: 7px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--needs-border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.mind-pending-actions,
+.mind-deny {
+  display: flex;
+  gap: 6px;
+}
+
+.mind-deny input {
+  flex: 1 1 auto;
+  padding: 6px 9px;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--needs-border);
+  border-radius: 7px;
+  outline: none;
+}
+
+.mind-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+}
+
+.mind-compact .mind-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.mind-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+}
+
+.mind-empty {
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--text-faint);
+}
+
+/* One step in the stream. */
+.ms {
+  max-width: 760px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ms p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ms-who {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.ms-prompt {
+  padding: 9px 12px;
+  background: var(--surface-alt);
+  border-radius: 12px;
+}
+
+.ms-say {
+  padding: 2px 2px 2px 12px;
+  color: var(--text);
+  border-left: 2px solid var(--accent-soft-border);
+  cursor: default;
+}
+
+.ms-say p {
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ms-say.ms-open p {
+  display: block;
+}
+
+.ms-thought {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 2px 2px 2px 12px;
+  text-align: left;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-style: italic;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  border-left: 2px dashed var(--border-strong);
+  cursor: pointer;
+}
+
+.ms-thought-hidden {
+  cursor: default;
+  color: var(--text-faint);
+}
+
+.ms-thought-label {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.ms-thought-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ms-thought.ms-open .ms-thought-text {
+  display: block;
+}
+
+.ms-tool {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 5px 9px;
+  font-size: 12.5px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.ms-tool-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-radius: 6px;
+}
+
+.ms-verb {
+  font-weight: 600;
+}
+
+.ms-target {
+  min-width: 0;
+  max-width: 460px;
+  padding: 1px 6px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  background: var(--surface-alt);
+  border-radius: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-diff {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-tool-state {
+  margin-left: auto;
+  display: inline-flex;
+  color: var(--ok);
+}
+
+.ms-tool-failed {
+  border-color: var(--bad-border);
+}
+
+.ms-tool-failed .ms-tool-icon {
+  color: var(--bad-ink);
+  background: var(--bad-soft);
+}
+
+.ms-tool-failed .ms-tool-state {
+  color: var(--bad);
+}
+
+.ms-tool-running {
+  border-color: var(--run-border);
+}
+
+.ms-tool-running .ms-tool-icon {
+  color: var(--run-ink);
+  background: var(--run-soft);
+}
+
+.ms-error {
+  flex-basis: 100%;
+  padding-left: 30px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--bad-ink);
+  overflow-wrap: anywhere;
+}
+
+.ms-spin {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--run-border);
+  border-top-color: var(--run);
+  border-radius: 50%;
+  animation: ms-spin 0.8s linear infinite;
+}
+
+@keyframes ms-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ms-sent {
+  align-self: flex-end;
+  max-width: 520px;
+  padding: 9px 12px;
+  color: var(--on-accent);
+  background: var(--accent-solid);
+  border-radius: 12px 12px 4px 12px;
+}
+
+.ms-sent .ms-who,
+.ms-delivery {
+  color: color-mix(in srgb, var(--on-accent) 72%, transparent);
+}
+
+.ms-delivery {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  text-align: right;
+}
+
+.ms-typing {
+  display: flex;
+  gap: 4px;
+  padding: 6px 2px 2px 12px;
+}
+
+.ms-typing span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--run);
+  animation: ms-dot 1.2s ease-in-out infinite;
+}
+
+.ms-typing span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.ms-typing span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes ms-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+/* What it planned and what it touched. */
+.mind-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px 14px 18px;
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+}
+
+.mind-card h4 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.mind-none {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.mind-todos,
+.mind-files {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mind-todo {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.mind-todo-box {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 4px;
+}
+
+.mind-todo-completed {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+
+.mind-todo-completed .mind-todo-box {
+  color: var(--on-fill);
+  background: var(--ok);
+  border-color: var(--ok);
+}
+
+.mind-todo-in_progress {
+  font-weight: 600;
+}
+
+.mind-todo-in_progress .mind-todo-box {
+  border-color: var(--run);
+  box-shadow: inset 0 0 0 3px var(--run-soft);
+}
+
+.mind-files li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.mind-file-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mind-file-n {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.mind-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: auto;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.mind-ctx {
+  height: 5px;
+  background: var(--surface-alt);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.mind-ctx span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+  border-radius: 3px;
+}
+
+.mind-ctx .mind-ctx-hot {
+  background: var(--needs);
+}
+
+.mind-composer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 12px 18px 14px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.mind-composer textarea {
+  flex: 1 1 auto;
+  min-height: 38px;
+  max-height: 140px;
+  padding: 9px 11px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  resize: vertical;
+  outline: none;
+}
+
+.mind-composer textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+@media (max-width: 1100px) {
+  .lv-list {
+    flex-basis: 240px;
+  }
+
+  .mind-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mind-side {
+    display: none;
+  }
+
+  .lv-explain {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mind-pulse,
+  .ms-spin,
+  .ms-typing span {
+    animation: none;
+  }
+}

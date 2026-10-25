@@ -1,8 +1,12 @@
-import { useCallback, useMemo, useState, type JSX } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { LANES, type Lane, type WorkItem } from '../../../shared/floor'
 import { slugify } from '../../../shared/blueprint'
-import { fromPattern, isStaleShippedAutopilot, PATTERNS, PLAN_FILE } from '../../../shared/patterns'
+import { fromPattern, isStaleShippedAutopilot, LAND_FLOW, PATTERNS, PLAN_FILE, PLAN_FLOW } from '../../../shared/patterns'
+import { prDraft } from '../../../shared/receipt'
 import { formatUsd, isActive } from '../../../shared/runs'
+import { Icon } from '../components/Icon'
+import { Pip } from '../components/Pip'
+import type { BoardStats } from '../components/RailPip'
 import { UsageGauge } from '../components/UsageGauge'
 import { TaskDialog, type TaskDialogSpec } from '../components/TaskDialog'
 import { useNav } from '../nav'
@@ -13,14 +17,15 @@ import { CommitLandDialog, type CommitLandTarget } from './CommitLandDialog'
 import { Drawer } from './Drawer'
 import { LandAllDialog, type LandAllItem } from './LandAllDialog'
 import { LandDialog, type LandTarget } from './LandDialog'
+import { NewTaskDialog } from './NewTaskDialog'
 import { PlanSetupDialog, type PlanSetupTarget } from './PlanSetupDialog'
 import { useFloorData } from './useFloorData'
 
 const LANE_META: Record<Lane, { title: string; blurb: string; empty: string }> = {
-  needs: { title: 'Needs you', blurb: 'Blocked on a person, or failed', empty: 'Nothing is waiting on you.' },
-  running: { title: 'Running', blurb: 'In progress, no action needed', empty: 'Nothing is running.' },
-  ready: { title: 'Ready to land', blurb: 'Finished work on a branch', empty: 'No finished branches.' },
-  done: { title: 'Done', blurb: 'Recently finished', empty: 'Nothing finished in the last day.' }
+  needs: { title: 'Needs you', blurb: 'Blocked on a person, or failed', empty: 'All clear' },
+  running: { title: 'Running', blurb: 'In progress, no action needed', empty: 'Nothing running' },
+  ready: { title: 'Ready to land', blurb: 'Finished work on a branch', empty: 'No finished work' },
+  done: { title: 'Done', blurb: 'Finished in the last day', empty: 'Nothing yet today' }
 }
 
 /** The starter flows offered to a project that has none: a general supervisor
@@ -30,7 +35,16 @@ const STARTERS = [PATTERNS[0], PATTERNS[2]]
 const AUTOPILOT_PATTERN = PATTERNS[4]
 const AUTOPILOT_SLUG = slugify(AUTOPILOT_PATTERN.name)
 
-export function Floor({ active }: { active: boolean }): JSX.Element {
+const norm = (p: string): string => p.replace(/[\\/]+/g, '/').toLowerCase()
+
+/** Typing in a field, or a dialog is open: the board's shortcuts stay out of the way. */
+function typingOrModal(e: KeyboardEvent): boolean {
+  const t = e.target as HTMLElement | null
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return true
+  return Boolean(document.querySelector('.modal'))
+}
+
+export function Floor({ active, onStats }: { active: boolean; /** The lane counts, for the rail's Pip. */ onStats?: (s: BoardStats) => void }): JSX.Element {
   const data = useFloorData(active)
   const { world, model, rooms, gitByRoom, flowsByRoom, refreshRoom } = data
   const nav = useNav()
@@ -38,22 +52,40 @@ export function Floor({ active }: { active: boolean }): JSX.Element {
 
   const [project, setProject] = useState<'all' | string>('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
   const [dialog, setDialog] = useState<TaskDialogSpec | null>(null)
+  const [newTask, setNewTask] = useState(false)
   const [showStale, setShowStale] = useState(false)
-  const [launchOpen, setLaunchOpen] = useState<string | null>(null)
+  const [launchOpen, setLaunchOpen] = useState(false)
   const [landing, setLanding] = useState<LandTarget | null>(null)
   const [committing, setCommitting] = useState<CommitLandTarget | null>(null)
   const [landingAll, setLandingAll] = useState<LandAllItem[] | null>(null)
   const [planSetup, setPlanSetup] = useState<PlanSetupTarget | null>(null)
+  const search = useRef<HTMLInputElement>(null)
 
   const roomById = useMemo(() => new Map(rooms.map((r) => [r.id, r])), [rooms])
-  const visible = useCallback((it: WorkItem): boolean => project === 'all' || it.projectId === project, [project])
+
+  const visible = useCallback(
+    (it: WorkItem): boolean => {
+      if (project !== 'all' && it.projectId !== project) return false
+      const q = query.trim().toLowerCase()
+      if (!q) return true
+      const hay = [it.title, it.subtitle, it.branch?.branch, it.session?.branch, it.session?.task, roomById.get(it.projectId)?.name, ...it.reasons]
+      return hay.some((h) => h?.toLowerCase().includes(q))
+    },
+    [project, query, roomById]
+  )
 
   const lanes = useMemo(() => {
     const out = {} as Record<Lane, WorkItem[]>
-    for (const l of LANES) out[l] = model.byLane[l].filter(visible)
+    for (const l of LANES) {
+      const all = model.byLane[l].filter(visible)
+      out[l] = l === 'ready' && !showStale ? all.filter((i) => !i.stale) : all
+    }
     return out
-  }, [model, visible])
+  }, [model, visible, showStale])
+
+  const staleCount = useMemo(() => model.byLane.ready.filter(visible).filter((i) => i.stale).length, [model, visible])
 
   const selected = useMemo(() => model.items.find((i) => i.id === selectedId) ?? null, [model, selectedId])
 
@@ -87,6 +119,29 @@ export function Floor({ active }: { active: boolean }): JSX.Element {
     [roomById]
   )
 
+  /** A folder only discovered from Claude sessions becomes a project before it
+   *  can run anything; that needs a real git repository. */
+  const registered = useCallback(
+    async (room: Room, what: string): Promise<string | null> => {
+      if (!room.ephemeral) return room.id
+      const added = (await window.agentShip.addProjectPath(room.path)).find((p) => norm(p.path) === norm(room.path))
+      if (!added) {
+        setDialog({
+          title: `Cannot ${what} here`,
+          subtitle: room.name,
+          warning: [`${room.path} is not a git repository Agent Ship can register.`],
+          taskField: false,
+          submitLabel: 'Close',
+          onSubmit: async () => null
+        })
+        return null
+      }
+      await world.refreshProjects()
+      return added.id
+    },
+    [world]
+  )
+
   // --- actions -----------------------------------------------------------------
 
   const actions = useMemo<FloorActions>(
@@ -98,6 +153,12 @@ export function Floor({ active }: { active: boolean }): JSX.Element {
         if (!run) return
         const failed = Object.entries(run.nodes).find(([, n]) => n.state === 'failed')?.[0]
         nav.openFlow(run.projectId, run.flowSlug, failed)
+      },
+      rerun: (item) => {
+        const run = item.run
+        if (!run || run.flowSlug === LAND_FLOW || run.flowSlug === PLAN_FLOW) return
+        acknowledge(run.runId)
+        nav.requestRun(run.projectId, run.flowSlug, run.inputs)
       },
       openSession: (sessionId) => void window.agentShip.openSession(sessionId),
       stopOrRemove: (item) => {
@@ -121,7 +182,7 @@ export function Floor({ active }: { active: boolean }): JSX.Element {
         }
         setDialog({
           title: `Remove ${s.name}?`,
-          subtitle: 'Takes this finished session off the floor.',
+          subtitle: 'Takes this finished session off the board.',
           warning: ["Its transcript is untouched. You can bring it back from the project's list."],
           taskField: false,
           submitLabel: 'Remove',
@@ -132,51 +193,42 @@ export function Floor({ active }: { active: boolean }): JSX.Element {
         })
       },
       stopRun: (runId) => void cancel(runId),
+      watch: (sessionId) => nav.openLive(sessionId),
       landWork: async (item) => {
         const s = item.session
         const room = roomById.get(item.projectId)
         if (!s || !room) return
-        let projectId = room.id
-        if (room.ephemeral) {
-          const norm = (p: string): string => p.replace(/[\\/]+/g, '/').toLowerCase()
-          const list = await window.agentShip.addProjectPath(room.path)
-          const added = list.find((p) => norm(p.path) === norm(room.path))
-          if (!added) return
-          await world.refreshProjects()
-          projectId = added.id
-        }
-        setCommitting({ projectId, projectName: room.name, cwd: s.cwd, sessionId: s.sessionId, sessionName: s.name })
+        const projectId = await registered(room, 'land')
+        if (projectId) setCommitting({ projectId, projectName: room.name, cwd: s.cwd, sessionId: s.sessionId, sessionName: s.name })
       },
       land: async (item) => {
         const b = item.branch
         const room = roomById.get(item.projectId)
         if (!b || !room) return
-        let projectId = room.id
-        // A folder that was only discovered has to be part of Agent Ship before
-        // it can run anything. That needs to be a real git repository.
-        if (room.ephemeral) {
-          const norm = (p: string): string => p.replace(/[\\/]+/g, '/').toLowerCase()
-          const list = await window.agentShip.addProjectPath(room.path)
-          const added = list.find((p) => norm(p.path) === norm(room.path))
-          if (!added) {
-            setDialog({
-              title: 'Cannot land here',
-              subtitle: room.name,
-              warning: [`${room.path} is not a git repository Agent Ship can register.`],
-              taskField: false,
-              submitLabel: 'Close',
-              onSubmit: async () => null
-            })
-            return
-          }
-          await world.refreshProjects()
-          projectId = added.id
-        }
-        setLanding({ projectId, projectName: room.name, branch: b.branch })
+        const projectId = await registered(room, 'land')
+        if (!projectId) return
+        // The receipt goes into the pull request; the diff size makes it concrete.
+        const base = gitByRoom.get(room.id)?.baseBranch
+        const change = base ? await window.agentShip.branchSummary(room.path, base, b.branch).catch(() => undefined) : undefined
+        setLanding({ projectId, projectName: room.name, branch: b.branch, draft: prDraft(item, change) })
       }
     }),
-    [acknowledge, nav, roomById, gitByRoom, world]
+    [acknowledge, cancel, nav, roomById, registered, world, gitByRoom]
   )
+
+  // Branches that have a pull request opened from here, so their cards say so.
+  const [prs, setPrs] = useState<Map<string, { url: string; number: number | null }>>(new Map())
+  useEffect(() => {
+    if (!active) return
+    const load = (): void =>
+      void window.agentShip
+        .listPrs()
+        .then((list) => setPrs(new Map(list.map((p) => [`${p.projectId}:${p.branch}`, { url: p.url, number: p.number }]))))
+        .catch(() => undefined)
+    load()
+    const t = setInterval(load, 30_000)
+    return () => clearInterval(t)
+  }, [active, landing])
 
   const spawn = (room: Room): void =>
     setDialog({
@@ -225,25 +277,8 @@ export function Floor({ active }: { active: boolean }): JSX.Element {
       void cancel(live.runId)
       return
     }
-    let projectId = room.id
-    if (room.ephemeral) {
-      const norm = (p: string): string => p.replace(/[\\/]+/g, '/').toLowerCase()
-      const list = await window.agentShip.addProjectPath(room.path)
-      const added = list.find((p) => norm(p.path) === norm(room.path))
-      if (!added) {
-        setDialog({
-          title: 'Cannot start Autopilot here',
-          subtitle: room.name,
-          warning: [`${room.path} is not a git repository Agent Ship can register.`],
-          taskField: false,
-          submitLabel: 'Close',
-          onSubmit: async () => null
-        })
-        return
-      }
-      await world.refreshProjects()
-      projectId = added.id
-    }
+    const projectId = await registered(room, 'start Autopilot')
+    if (!projectId) return
     // Ensure the project has the flow saved; a copy already there (maybe
     // user-edited) is left alone - null means "only if it doesn't exist yet".
     // A copy saved by an earlier version, still exactly as shipped, is brought up
@@ -259,6 +294,53 @@ export function Floor({ active }: { active: boolean }): JSX.Element {
     else setPlanSetup({ projectId, projectName: room.name })
   }
 
+  // --- keyboard triage -------------------------------------------------------
+
+  /** Every visible card in reading order: lane by lane, top to bottom. */
+  const order = useMemo(() => LANES.flatMap((l) => lanes[l]), [lanes])
+
+  useEffect(() => {
+    if (!active) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && !document.querySelector('.modal')) {
+        if (document.activeElement === search.current) search.current?.blur()
+        else setSelectedId(null)
+        return
+      }
+      if (typingOrModal(e) || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key === '/') {
+        e.preventDefault()
+        search.current?.focus()
+      } else if (e.key === 'n') {
+        e.preventDefault()
+        setNewTask(true)
+      } else if (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!order.length) return
+        e.preventDefault()
+        const at = order.findIndex((i) => i.id === selectedId)
+        const step = e.key === 'j' || e.key === 'ArrowDown' ? 1 : -1
+        const next = at < 0 ? (step > 0 ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, at + step))
+        setSelectedId(order[next].id)
+      } else if (e.key === 'h' || e.key === 'l' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        // Jump to the same row of the neighbouring lane that has cards.
+        const cur = order.find((i) => i.id === selectedId)
+        const from = cur ? LANES.indexOf(cur.lane) : -1
+        const row = cur ? lanes[cur.lane].indexOf(cur) : 0
+        const dir = e.key === 'l' || e.key === 'ArrowRight' ? 1 : -1
+        for (let l = from + dir; l >= 0 && l < LANES.length; l += dir) {
+          const list = lanes[LANES[l]]
+          if (list.length) {
+            e.preventDefault()
+            setSelectedId(list[Math.min(row, list.length - 1)].id)
+            return
+          }
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active, order, lanes, selectedId])
+
   // --- derived numbers ---------------------------------------------------------
 
   const counts = {
@@ -267,6 +349,12 @@ export function Floor({ active }: { active: boolean }): JSX.Element {
     ready: model.byLane.ready.length,
     verified: model.byLane.ready.filter((i) => i.verification?.state === 'verified').length
   }
+
+  useEffect(() => {
+    onStats?.({ needs: counts.needs, running: counts.running, ready: counts.ready })
+  }, [onStats, counts.needs, counts.running, counts.ready])
+
+  const runningIn = (roomId: string): number => model.items.filter((i) => i.projectId === roomId && i.lane === 'running').length
 
   const railRooms = useMemo(
     () =>
@@ -281,203 +369,268 @@ export function Floor({ active }: { active: boolean }): JSX.Element {
   )
 
   const selectedRoom = selected ? roomById.get(selected.projectId) : undefined
+  const focusRoom = project === 'all' ? undefined : roomById.get(project)
 
   return (
     <div className="fl">
       <header className="fl-top">
-        <div className="fl-title">
-          <span className="brand-mark" />
-          Floor
-        </div>
-        <div className="fl-chips">
-          <span className={`fl-chip${counts.needs ? ' fl-chip-alert' : ''}`}>
-            <strong>{counts.needs}</strong> need you
-          </span>
-          <span className="fl-chip">
-            <strong>{counts.running}</strong> running
-          </span>
-          <span className="fl-chip" title="Branches with commits the base branch does not have">
-            <strong>{counts.ready}</strong> to land
-            {counts.verified > 0 && <span className="fl-chip-sub"> · {counts.verified} verified</span>}
-          </span>
-          <span className="fl-chip" title="Dollars spent by flow runs today. Sessions started outside a flow are not priced.">
-            <strong>{formatUsd(model.spendTodayUsd)}</strong> flows today
+        <div className="fl-stats" role="list">
+          <Stat lane="needs" n={counts.needs} label="need you" alert={counts.needs > 0} />
+          <Stat lane="running" n={counts.running} label="running" />
+          <Stat lane="ready" n={counts.ready} label="to land" sub={counts.verified ? `${counts.verified} verified` : undefined} />
+          <span className="fl-stat fl-stat-money" role="listitem" title="Dollars spent by flow runs today. Sessions started outside a flow are not priced yet.">
+            <strong>{formatUsd(model.spendTodayUsd)}</strong>
+            <span>spent today</span>
           </span>
         </div>
+
+        <label className="fl-search">
+          <Icon name="search" size={14} />
+          <input ref={search} value={query} placeholder="Filter cards" onChange={(e) => setQuery(e.target.value)} aria-label="Filter cards" />
+          {query ? (
+            <button type="button" className="fl-search-clear" onClick={() => setQuery('')} aria-label="Clear filter">
+              <Icon name="x" size={12} />
+            </button>
+          ) : (
+            <span className="kbd">/</span>
+          )}
+        </label>
+
         <UsageGauge weeklyTokens={world.weeklyTokens} budget={world.settings.weeklyTokenBudget} onBudgetChange={(b) => void world.setBudget(b)} />
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={async () => {
-            await window.agentShip.addProject()
-            await world.refreshProjects()
-          }}
-        >
-          + Add project
+
+        <button type="button" className="btn btn-primary" onClick={() => setNewTask(true)} disabled={!rooms.length} title="New task (N)">
+          <Icon name="plus" size={15} />
+          New task
         </button>
       </header>
 
       <div className="fl-body">
         <nav className="fl-rail" aria-label="Projects">
-          <button type="button" className={`fl-proj-btn${project === 'all' ? ' fl-proj-on' : ''}`} onClick={() => setProject('all')}>
-            <strong>All projects</strong>
-            <span className="fl-proj-sub">{rooms.length} on the floor</span>
+          <div className="fl-rail-head">
+            <span>Projects</span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              title="Add a project (any git repository)"
+              aria-label="Add project"
+              onClick={async () => {
+                await window.agentShip.addProject()
+                await world.refreshProjects()
+              }}
+            >
+              <Icon name="plus" size={15} />
+            </button>
+          </div>
+
+          <button type="button" className={`fl-proj${project === 'all' ? ' fl-proj-on' : ''}`} onClick={() => setProject('all')}>
+            <span className="fl-proj-name">
+              <Icon name="layers" size={14} />
+              <strong>All projects</strong>
+              <span className="fl-proj-count">{rooms.length}</span>
+            </span>
           </button>
 
           {railRooms.map((room) => {
             const git = gitByRoom.get(room.id)
             const attention = model.attentionByProject.get(room.id) ?? 0
-            const running = model.items.filter((i) => i.projectId === room.id && i.lane === 'running').length
-            const flows = flowsByRoom.get(room.id) ?? []
-            const open = launchOpen === room.id
+            const running = runningIn(room.id)
+            const pilot = Boolean(autopilotRunFor(room.id))
             return (
-              <div key={room.id} className={`fl-proj${project === room.id ? ' fl-proj-on' : ''}`}>
-                <button type="button" className="fl-proj-btn" onClick={() => setProject((cur) => (cur === room.id ? 'all' : room.id))}>
+              <div key={room.id} className={`fl-proj-row${project === room.id ? ' fl-proj-on' : ''}${room.ephemeral ? ' fl-proj-ghost' : ''}`}>
+                <button type="button" className="fl-proj" onClick={() => setProject((cur) => (cur === room.id ? 'all' : room.id))}>
                   <span className="fl-proj-name">
-                    {running > 0 && <span className="fl-live" title={`${running} running`} />}
+                    <span className={`fl-dot${running > 0 ? ' fl-dot-live' : ''}`} title={running ? `${running} running` : 'Idle'} />
                     <strong>{room.name}</strong>
-                    {attention > 0 && <span className="fl-badge" title={`${attention} need you`}>{attention}</span>}
+                    {pilot && (
+                      <span className="fl-pilot-mark" title="Autopilot is on">
+                        <Icon name="zap" size={12} />
+                      </span>
+                    )}
+                    {attention > 0 && (
+                      <span className="fl-badge" title={`${attention} need you`}>
+                        {attention}
+                      </span>
+                    )}
                   </span>
                   <span className="fl-proj-sub">
-                    {git?.isRepo ? `${git.branch}${git.dirtyFiles ? ` · ${git.dirtyFiles} changed` : ''}` : 'not a git repo'}
+                    {room.ephemeral ? 'not added yet' : git?.isRepo ? `${git.branch}${git.dirtyFiles ? ` · ${git.dirtyFiles} changed` : ''}` : 'not a git repo'}
                   </span>
                 </button>
-
                 <button type="button" className="fl-proj-remove" onClick={() => void removeProject(room)} title="Remove from Agent Ship (nothing on disk is deleted)" aria-label={`Remove ${room.name}`}>
-                  ×
+                  <Icon name="x" size={12} />
                 </button>
-
-                <div className="fl-proj-actions">
-                  {room.ephemeral ? (
-                    <button type="button" className="fl-link" onClick={() => void register(room)} title="Register this folder so flows can run here">
-                      + Add to Agent Ship
-                    </button>
-                  ) : (
-                    <>
-                      <button type="button" className="fl-link" onClick={() => setLaunchOpen(open ? null : room.id)} aria-expanded={open}>
-                        ▶ Run a flow {open ? '▴' : '▾'}
-                      </button>
-                      <button type="button" className="fl-link" onClick={() => spawn(room)}>
-                        New agent
-                      </button>
-                    </>
-                  )}
-                </div>
-
-                {!room.ephemeral && (
-                  <button
-                    type="button"
-                    className={`fl-autopilot${autopilotRunFor(room.id) ? ' fl-autopilot-on' : ''}`}
-                    onClick={() => void toggleAutopilot(room)}
-                    title={
-                      autopilotRunFor(room.id)
-                        ? 'Autopilot is running: build, test, land, repeat, until the plan is done. Click to stop.'
-                        : `Autopilot: works ${PLAN_FILE} one item at a time - build, test, land, repeat - until an agent judges it done.`
-                    }
-                  >
-                    <span className="fl-autopilot-dot" />
-                    Autopilot{autopilotRunFor(room.id) ? ': on' : ''}
-                  </button>
-                )}
-
-                {open && (
-                  <ul className="fl-launch">
-                    {flows.filter((f) => !f.error).map((f) => (
-                      <li key={f.slug}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setLaunchOpen(null)
-                            nav.requestRun(room.id, f.slug)
-                          }}
-                        >
-                          <strong>{f.name}</strong>
-                          <span>{f.description || `${f.nodeCount} nodes`}</span>
-                        </button>
-                      </li>
-                    ))}
-                    {flows.length === 0 && (
-                      <li>
-                        <button type="button" onClick={() => void addStarters(room)}>
-                          <strong>Add starter flows</strong>
-                          <span>Supervisor and a gated build pipeline, saved into this repo.</span>
-                        </button>
-                      </li>
-                    )}
-                    <li>
-                      <button type="button" onClick={() => nav.setMode('blueprint')}>
-                        <strong>Design flows…</strong>
-                        <span>Open the blueprint editor.</span>
-                      </button>
-                    </li>
-                  </ul>
-                )}
               </div>
             )
           })}
 
           {rooms.length === 0 && <p className="fl-rail-empty">No projects yet.</p>}
+
+          <div className="fl-keys" aria-label="Keyboard shortcuts">
+            <span>
+              <span className="kbd">J</span>
+              <span className="kbd">K</span> move
+            </span>
+            <span>
+              <span className="kbd">N</span> new task
+            </span>
+          </div>
         </nav>
 
         <main className="fl-board">
+          {focusRoom && (
+            <div className="fl-projbar">
+              <div className="fl-projbar-name">
+                <Icon name="folder" size={16} />
+                <strong>{focusRoom.name}</strong>
+                {gitByRoom.get(focusRoom.id)?.isRepo && (
+                  <span className="fl-projbar-git">
+                    <Icon name="branch" size={12} /> {gitByRoom.get(focusRoom.id)?.branch}
+                  </span>
+                )}
+              </div>
+              {focusRoom.ephemeral ? (
+                <button type="button" className="btn btn-sm" onClick={() => void register(focusRoom)} title="Register this folder so flows can run here">
+                  <Icon name="plus" size={13} /> Add to Agent Ship
+                </button>
+              ) : (
+                <div className="fl-projbar-actions">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(autopilotRunFor(focusRoom.id))}
+                    className={`fl-switch${autopilotRunFor(focusRoom.id) ? ' fl-switch-on' : ''}`}
+                    onClick={() => void toggleAutopilot(focusRoom)}
+                    title={
+                      autopilotRunFor(focusRoom.id)
+                        ? 'Autopilot is running: build, test, land, repeat, until the plan is done. Click to stop.'
+                        : `Works through ${PLAN_FILE} one item at a time - build, test, land, repeat - until an agent judges it done.`
+                    }
+                  >
+                    <span className="fl-switch-track">
+                      <span className="fl-switch-knob" />
+                    </span>
+                    <Icon name="zap" size={13} /> Autopilot
+                  </button>
+                  <div className="fl-menu-wrap">
+                    <button type="button" className="btn btn-sm" onClick={() => setLaunchOpen((v) => !v)} aria-expanded={launchOpen}>
+                      <Icon name="play" size={12} /> Run playbook <Icon name="chevron" size={13} />
+                    </button>
+                    {launchOpen && (
+                      <ul className="fl-menu" onMouseLeave={() => setLaunchOpen(false)}>
+                        {(flowsByRoom.get(focusRoom.id) ?? [])
+                          .filter((f) => !f.error)
+                          .map((f) => (
+                            <li key={f.slug}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLaunchOpen(false)
+                                  nav.requestRun(focusRoom.id, f.slug)
+                                }}
+                              >
+                                <strong>{f.name}</strong>
+                                <span>{f.description || `${f.nodeCount} steps`}</span>
+                              </button>
+                            </li>
+                          ))}
+                        {(flowsByRoom.get(focusRoom.id) ?? []).length === 0 && (
+                          <li>
+                            <button type="button" onClick={() => void addStarters(focusRoom)}>
+                              <strong>Add starter playbooks</strong>
+                              <span>Supervisor and the verified build, saved into this repo.</span>
+                            </button>
+                          </li>
+                        )}
+                        <li>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLaunchOpen(false)
+                              nav.setMode('blueprint')
+                            }}
+                          >
+                            <strong>All playbooks…</strong>
+                          </button>
+                        </li>
+                      </ul>
+                    )}
+                  </div>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => spawn(focusRoom)} title="A plain Claude Code session with a role">
+                    <Icon name="terminal" size={13} /> Session
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {rooms.length === 0 ? (
             <div className="fl-welcome">
-              <h2>Nothing on the floor yet</h2>
-              <p>The Floor is where you run and supervise agent work across your projects.</p>
+              <Pip state="waving" size={120} className="fl-welcome-pip" title="Pip says hello" />
+              <h2>Put your agents to work</h2>
+              <p>Every task becomes a card: you see what it is doing, what proved it works, and what it cost.</p>
               <ol>
                 <li>
-                  <strong>Add a project</strong> (any git repo), or just run <code>claude</code> in one and it appears here.
+                  <strong>Add a project</strong>: any git repository. Running <code>claude</code> in one also brings it here.
                 </li>
                 <li>
-                  <strong>Run a flow</strong> on it: a Pipeline builds in its own branch, tests it, and stops at a dollar cap.
+                  <strong>Start a task</strong>: it works in its own branch and stops at your spending limit.
                 </li>
                 <li>
-                  <strong>Land what passed.</strong> Verified branches are ranked first; nothing is merged without you.
+                  <strong>Land what passed</strong>: merged and tested in a scratch copy before your branch moves.
                 </li>
               </ol>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={async () => {
+                  await window.agentShip.addProject()
+                  await world.refreshProjects()
+                }}
+              >
+                <Icon name="plus" size={15} /> Add a project
+              </button>
             </div>
           ) : (
-            <div className="fl-lanes">
+            <div className={`fl-lanes${selected ? ' fl-lanes-narrow' : ''}`}>
               {LANES.map((lane) => {
                 const meta = LANE_META[lane]
-                const all = lanes[lane]
-                const list = lane === 'ready' && !showStale ? all.filter((i) => !i.stale) : all
-                const staleCount = all.length - list.length
+                const list = lanes[lane]
                 return (
-                  <section key={lane} className={`fl-lane fl-lane-${lane}${lane === 'needs' && all.length ? ' fl-lane-alert' : ''}`} aria-label={meta.title}>
-                    <header className="fl-lane-head">
+                  <section key={lane} className={`fl-lane fl-lane-${lane}`} aria-label={meta.title}>
+                    <header className="fl-lane-head" title={meta.blurb}>
+                      <span className={`fl-lane-dot fl-lane-dot-${lane}`} />
                       <h2>{meta.title}</h2>
-                      <span className="fl-count">{all.length}</span>
+                      <span className="fl-count">{list.length}</span>
                       {lane === 'ready' && list.length >= 2 && (
-                        <button type="button" className="btn btn-primary fl-land-all" onClick={() => setLandingAll(landAllTargets(list))}>
-                          Land all {list.length}
+                        <button type="button" className="btn btn-sm fl-land-all" onClick={() => setLandingAll(landAllTargets(list))}>
+                          <Icon name="flag" size={12} /> Land all
                         </button>
                       )}
-                      <span className="fl-lane-blurb">{meta.blurb}</span>
                     </header>
                     <div className="fl-cards">
                       {list.map((item) => (
                         <WorkCard
                           key={item.id}
                           item={item}
+                          pr={item.branch ? prs.get(`${item.projectId}:${item.branch.branch}`) : undefined}
                           selected={item.id === selectedId}
                           projectName={project === 'all' ? (roomById.get(item.projectId)?.name ?? null) : null}
                           actions={actions}
                         />
                       ))}
-                      {all.length === 0 && <p className={`fl-empty${lane === 'needs' ? ' fl-empty-ok' : ''}`}>{lane === 'needs' ? '✓ ' : ''}{meta.empty}</p>}
+                      {list.length === 0 && (
+                        <p className={`fl-empty${lane === 'needs' ? ' fl-empty-ok' : ''}`}>
+                          {lane === 'needs' && <Icon name="check" size={14} />}
+                          {query ? 'No matches' : meta.empty}
+                        </p>
+                      )}
                       {lane === 'ready' && staleCount > 0 && (
-                        <button type="button" className="fl-link fl-more" onClick={() => setShowStale(true)}>
-                          Show {staleCount} stale branch{staleCount === 1 ? '' : 'es'} (older than 2 weeks)
+                        <button type="button" className="fl-more" onClick={() => setShowStale((v) => !v)}>
+                          {showStale ? 'Hide stale branches' : `${staleCount} stale branch${staleCount === 1 ? '' : 'es'} hidden`}
                         </button>
                       )}
-                      {lane === 'ready' && showStale && all.some((i) => i.stale) && (
-                        <button type="button" className="fl-link fl-more" onClick={() => setShowStale(false)}>
-                          Hide stale branches
-                        </button>
-                      )}
-                      {lane === 'done' && model.hiddenOlder > 0 && project === 'all' && (
-                        <p className="fl-empty">{model.hiddenOlder} older session{model.hiddenOlder === 1 ? '' : 's'} not shown.</p>
+                      {lane === 'done' && model.hiddenOlder > 0 && project === 'all' && !query && (
+                        <p className="fl-more-note">{model.hiddenOlder} older not shown</p>
                       )}
                     </div>
                   </section>
@@ -503,6 +656,7 @@ export function Floor({ active }: { active: boolean }): JSX.Element {
         )}
       </div>
 
+      {newTask && <NewTaskDialog rooms={rooms} projectId={focusRoom?.id ?? null} onClose={() => setNewTask(false)} />}
       {dialog && <TaskDialog spec={dialog} onClose={() => setDialog(null)} />}
       {landing && <LandDialog target={landing} onClose={() => setLanding(null)} />}
       {committing && <CommitLandDialog target={committing} onClose={() => setCommitting(null)} />}
@@ -519,5 +673,16 @@ export function Floor({ active }: { active: boolean }): JSX.Element {
         />
       )}
     </div>
+  )
+}
+
+function Stat({ lane, n, label, sub, alert }: { lane: Lane; n: number; label: string; sub?: string; alert?: boolean }): JSX.Element {
+  return (
+    <span className={`fl-stat${alert ? ' fl-stat-alert' : ''}`} role="listitem">
+      <span className={`fl-lane-dot fl-lane-dot-${lane}`} />
+      <strong>{n}</strong>
+      <span>{label}</span>
+      {sub && <span className="fl-stat-sub">{sub}</span>}
+    </span>
   )
 }

@@ -30,7 +30,10 @@ export function SpendMeter({ spent, ceiling }: { spent: number; ceiling: number 
   const pct = ceiling > 0 ? Math.min(100, (spent / ceiling) * 100) : 0
   const tone = pct > 85 ? 'low' : pct > 60 ? 'warn' : 'ok'
   return (
-    <div className="spend" title={`${formatUsd(spent)} spent of a ${formatUsd(ceiling)} ceiling`}>
+    <div
+      className="spend"
+      title={`${formatUsd(spent)} spent of a ${formatUsd(ceiling)} limit. A hard stop: the CLI checks it after each model call, so a step can go over by at most one call.`}
+    >
       <div className="spend-track">
         <div className={`spend-fill spend-${tone}`} style={{ width: `${Math.max(pct, spent > 0 ? 3 : 0)}%` }} />
       </div>
@@ -76,12 +79,14 @@ interface Props {
   onSelectNode?: (nodeId: string) => void
   /** Hide the "open in flow" affordances when already inside the editor. */
   inEditor?: boolean
+  /** The board's drawer already shows status, reason and spend above this. */
+  summarized?: boolean
 }
 
 /** One run, in full: where it is, what each step did and cost, and the
  *  actions that make sense right now. Used by the Floor's drawer and by the
  *  editor, so both show the same truth. */
-export function RunDetail({ run, onSelectNode, inEditor }: Props): JSX.Element {
+export function RunDetail({ run, onSelectNode, inEditor, summarized }: Props): JSX.Element {
   const { cancel, decide, acknowledge, acknowledged } = useRuns()
   const nav = useNav()
   const [note, setNote] = useState('')
@@ -94,23 +99,26 @@ export function RunDetail({ run, onSelectNode, inEditor }: Props): JSX.Element {
   }
   const active = isActive(run.status)
   const trouble = run.status === 'failed' || run.status === 'budget' || run.status === 'interrupted'
+  // Waiting at a question gate: the builder asked something, and needs an answer, not an approval.
+  const waitingAt = run.blueprint.nodes.find((n) => n.id === run.currentNodeId)
+  const asking = waitingAt?.kind === 'gate' && Boolean(waitingAt.config.askOnly)
   const steps = run.steps.filter((s) => !focus || s.nodeId === focus)
 
   return (
     <div className="rd">
-      <div className={`rd-status rd-status-${run.status}`}>
-        <strong>{STATUS_LABEL[run.status]}</strong>
-        <span>
-          {run.projectName} · started {formatAgo(run.startedAt)}
-          {run.endedAt ? ` · took ${formatDuration(run.endedAt - run.startedAt)}` : ''}
-        </span>
-      </div>
-      {run.reason && run.status !== 'passed' && <p className="rd-reason">{run.reason}</p>}
-
-      <SpendMeter spent={run.spentUsd} ceiling={run.ceilingUsd} />
-      <p className="rd-note">
-        Held to a hard ceiling. The CLI checks it after each model call, so a step can overshoot by at most one call.
-      </p>
+      {!summarized && (
+        <>
+          <div className={`rd-status rd-status-${run.status}`}>
+            <strong>{STATUS_LABEL[run.status]}</strong>
+            <span>
+              {run.projectName} · started {formatAgo(run.startedAt)}
+              {run.endedAt ? ` · took ${formatDuration(run.endedAt - run.startedAt)}` : ''}
+            </span>
+          </div>
+          {run.reason && run.status !== 'passed' && <p className="rd-reason">{run.reason}</p>}
+          <SpendMeter spent={run.spentUsd} ceiling={run.ceilingUsd} />
+        </>
+      )}
 
       <MiniFlow
         blueprint={run.blueprint}
@@ -123,7 +131,23 @@ export function RunDetail({ run, onSelectNode, inEditor }: Props): JSX.Element {
         }}
       />
 
-      {run.status === 'awaiting' && (
+      {run.status === 'awaiting' && asking && (
+        <div className="rd-approve rd-question">
+          <strong>The builder asks</strong>
+          <p>{run.nodes[run.currentNodeId ?? '']?.detail}</p>
+          <textarea rows={3} autoFocus placeholder="Your answer. It goes back to the same session, which carries on with it." value={note} onChange={(e) => setNote(e.target.value)} />
+          <div className="rd-actions">
+            <button type="button" className="btn btn-primary" disabled={!note.trim()} onClick={() => void decide(run.runId, true, note)}>
+              Send answer
+            </button>
+            <button type="button" className="btn" onClick={() => void decide(run.runId, true, '')} title="It uses its own judgement and says what it assumed">
+              Your call
+            </button>
+          </div>
+        </div>
+      )}
+
+      {run.status === 'awaiting' && !asking && (
         <div className="rd-approve">
           <strong>Approval needed</strong>
           <p>{run.nodes[run.currentNodeId ?? '']?.detail}</p>
@@ -146,7 +170,7 @@ export function RunDetail({ run, onSelectNode, inEditor }: Props): JSX.Element {
 
       {run.branch && (
         <p className="rd-branch">
-          Result on branch <code>{run.branch}</code>. Nothing was merged.
+          Result on <code>{run.branch}</code>
         </p>
       )}
 
