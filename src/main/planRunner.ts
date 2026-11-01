@@ -60,6 +60,7 @@ export class PlanRunner {
   private readonly runs = new Map<string, PlanRunState>()
   private readonly queue = new Map<string, Promise<void>>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly checking = new Set<string>()
   private readonly exec: Exec
 
   constructor(private readonly deps: PlanRunnerDeps) {
@@ -328,7 +329,7 @@ export class PlanRunner {
       return false
     }
     this.deps.recordPr?.({ projectId: project.id, branch: task.branch!, url: opened.url, number: opened.number, at: this.now() })
-    this.update(project.id, task.key, { prUrl: opened.url, prNumber: opened.number, reason: undefined })
+    this.update(project.id, task.key, { prUrl: opened.url, prNumber: opened.number, reason: undefined, provenBase: await prs.remoteTip(project.path, run.base, this.exec) })
     return true
   }
 
@@ -345,7 +346,15 @@ export class PlanRunner {
 
   /** Where a pull request stands, and the next thing it can do. Safe to call repeatedly. */
   async prCheck(projectId: string, key: string): Promise<void> {
-    await this.checkPr(projectId, key)
+    // The poll and a finishing proof can both get here: one look at a time, or it merges twice.
+    const id = `${projectId}:${key}`
+    if (this.checking.has(id)) return
+    this.checking.add(id)
+    try {
+      await this.checkPr(projectId, key)
+    } finally {
+      this.checking.delete(id)
+    }
     // Whatever it found, something still waiting on GitHub gets looked at again.
     if (this.runs.get(projectId)?.tasks.some(awaitsGitHub)) this.later(projectId, this.deps.pollMs ?? CHECK_POLL_MS, true)
   }
@@ -374,8 +383,15 @@ export class PlanRunner {
       await prs.commentOnPr(project.path, number, `**Independent review (Agent Ship):** ${task.review}`, this.exec)
       set({ review: undefined })
     }
+    // Another task merged since this one's result was tested: that combination has not been.
+    const prove = (): void => {
+      set({ status: 'landing', landRunId: undefined, provenSha: undefined, provenBase: undefined, reason: 'Testing again: the base branch moved' })
+      void this.pump(projectId)
+    }
+    if ((await prs.remoteTip(project.path, run.base, this.exec)) !== (task.provenBase ?? '')) return prove()
     const merged = await prs.mergePr(project.path, number, status.headSha, run.mergeMethods ?? [], this.exec)
     if (merged.ok) return this.afterMerge(project, projectId, key, task, merged.method)
+    if (/base branch was modified/i.test(merged.error)) return prove()
     set({ status: 'attention', landRunId: undefined, reason: prs.mergeBlockedReason(status, merged.error) })
   }
 

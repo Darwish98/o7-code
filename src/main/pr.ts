@@ -212,6 +212,12 @@ export function mergeBlockedReason(status: PrStatus | null, raw: string): string
   return `GitHub would not merge it: ${raw}`
 }
 
+/** Where GitHub's base branch is right now, without touching anything local. */
+export async function remoteTip(cwd: string, base: string, exec: Exec = realExec): Promise<string> {
+  const r = await exec('git', ['ls-remote', 'origin', `refs/heads/${base}`], cwd)
+  return r.code === 0 ? (r.stdout.trim().split(/\s+/)[0] ?? '') : ''
+}
+
 /** Brings the local base branch up to the remote's. Never moves it over uncommitted work. */
 export async function syncBase(cwd: string, base: string, exec: Exec = realExec): Promise<{ ok: true } | { ok: false; error: string }> {
   const fetch = await exec('git', ['fetch', 'origin', `refs/heads/${base}:refs/remotes/origin/${base}`], cwd)

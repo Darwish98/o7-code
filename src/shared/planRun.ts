@@ -32,6 +32,8 @@ export interface TaskRun {
   prNumber?: number | null
   /** The commit whose merged result passed its tests. A pull request merges only at exactly this commit. */
   provenSha?: string
+  /** GitHub's base branch when that proof started. Once it moves, the proof no longer says anything about the merge. */
+  provenBase?: string
   /** Why it failed, is blocked, or what it waits for. */
   reason?: string
   /** What its builder said it did: the handoff to the tasks after it. */
@@ -170,7 +172,7 @@ export function retryTask(run: PlanRunState, tasks: readonly PlanTask[], key: st
   const list = run.tasks.map((t) =>
     t.key === key && (t.status === 'failed' || t.status === 'attention')
       ? // A branch that passed its checks only needs landing again, not rebuilding.
-        { ...t, status: t.branch ? ('landing' as const) : ('waiting' as const), reason: undefined, runId: t.branch ? t.runId : undefined, landRunId: undefined, prNumber: undefined, prUrl: undefined, provenSha: undefined, landAttempts: 0 }
+        { ...t, status: t.branch ? ('landing' as const) : ('waiting' as const), reason: undefined, runId: t.branch ? t.runId : undefined, landRunId: undefined, prNumber: undefined, prUrl: undefined, provenSha: undefined, provenBase: undefined, landAttempts: 0 }
       : t
   )
   return settle({ ...run, status: 'running', note: undefined, tasks: list }, tasks)

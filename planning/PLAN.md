@@ -104,8 +104,7 @@ of these are in `PLATFORM_PLAN.md` §7 and §13.
       Done when: cost per landed task falls on the sample plan, with the same verified rate.
 
 - [x] **P9. Squash-only repositories and other default branches.** Local commits replay onto GitHub's, and a conflict is undone rather than guessed at. Checked on a real squash-only repository whose default is `trunk`.
-- [ ] **P10. Branch protection on real GitHub.** Scripted only: GitHub offers it only on public repositories or with Pro. `npm run e2e:plan -- --journey protect` is ready.
-      Done when: on a protected repository, a plan stops at "Needs you", nothing merges, and it picks up by itself once allowed.
+- [x] **P10. Branch protection on real GitHub.** With a required review, a plan stops at "Needs you", nothing merges, and it picks up by itself once allowed. A pull request tested before another merged is tested again first. `npm run e2e:plan -- --journey protect`.
 
 ## Items
 

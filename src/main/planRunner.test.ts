@@ -219,7 +219,7 @@ describe('PlanRunner', () => {
 
   describe('through a pull request', () => {
     /** A scripted gh and git: records every command, so what it never runs can be asserted too. */
-    const github = (state: { pr: Record<string, unknown>; merge?: { code: number; stderr: string }; tested?: string }): Exec & { calls: string[] } => {
+    const github = (state: { pr: Record<string, unknown>; merge?: { code: number; stderr: string }; tested?: string; tip?: string }): Exec & { calls: string[] } => {
       const calls: string[] = []
       const exec = (async (cmd: string, args: string[]) => {
         const line = `${cmd} ${args.join(' ')}`
@@ -228,6 +228,7 @@ describe('PlanRunner', () => {
         if (line.startsWith('git rev-parse --abbrev-ref')) return ok('main\n')
         if (line.startsWith('git rev-parse refs/heads/b1')) return ok(`${state.tested ?? 'abc'}\n`)
         if (line.startsWith('git remote get-url')) return ok('https://github.com/o/r.git\n')
+        if (line.startsWith('git ls-remote')) return ok(`${state.tip ?? 'tip-1'}\trefs/heads/main\n`)
         if (line.startsWith('git add') || line.startsWith('git commit') || line.startsWith('git config')) return ok('x')
         if (line.startsWith('git diff --cached')) return { code: 0, stdout: '', stderr: '' }
         if (line.startsWith('gh repo view')) return ok(JSON.stringify({ viewerPermission: 'WRITE', defaultBranchRef: { name: 'main' }, mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false }))
@@ -310,6 +311,28 @@ describe('PlanRunner', () => {
       for (let i = 0; i < 100 && statusOf('1') !== 'landed'; i++) await settled()
       expect(statusOf('1')).toBe('landed')
       expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
+    })
+
+    it('tests again when the base moved after the proof, and only then merges', async () => {
+      const state = { pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } as Record<string, unknown>, tip: 'tip-1' }
+      const exec = github(state)
+      const first = await reachPr(exec)
+      state.tip = 'tip-2'
+      runner.onEvent(finish(first, 'passed'))
+      for (let i = 0; i < 100 && (!runner.get('p')!.tasks[0].landRunId || runner.get('p')!.tasks[0].landRunId === first); i++) await settled()
+      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
+      runner.onEvent(finish(runner.get('p')!.tasks[0].landRunId!, 'passed'))
+      for (let i = 0; i < 100 && statusOf('1') !== 'landed'; i++) await settled()
+      expect(exec.calls.filter((c) => c.startsWith('gh pr merge'))).toHaveLength(1)
+    })
+
+    it('tests again when GitHub says the base changed during the merge', async () => {
+      const state = { pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } as Record<string, unknown>, merge: { code: 1, stderr: 'GraphQL: Base branch was modified. Review and try the merge again.' } as { code: number; stderr: string } | undefined }
+      const exec = github(state)
+      const first = await reachPr(exec)
+      runner.onEvent(finish(first, 'passed'))
+      for (let i = 0; i < 100 && (!runner.get('p')!.tasks[0].landRunId || runner.get('p')!.tasks[0].landRunId === first); i++) await settled()
+      expect(statusOf('1')).toBe('landing')
     })
 
     it('never forces a merge or a push', async () => {

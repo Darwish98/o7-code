@@ -12,7 +12,9 @@
 //           map, tasks on the board, an edit during the run, then merged PRs
 //   pr      an existing repo with no remote, ending in merged PRs
 //   squash  the same on a squash-only repository whose default branch is not main
-//   protect the same on a repository that requires a review: it stops, and picks up once allowed
+//   protect the same on a repository that requires a review: it stops, and picks up once allowed.
+//           Free accounts can only protect public repositories, so it is PUBLIC during the test
+//           (it holds only this sample code) and goes back to private straight after.
 // empty, pr, squash and protect each create a NEW PRIVATE GITHUB REPOSITORY on your account, and leave
 // it there for you to look at or delete.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
@@ -104,6 +106,7 @@ if (JOURNEY !== 'empty' && !RESUME) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let failures = 0
+let goPrivate = null
 const check = (ok, what) => {
   console.log(`${ok ? '  ok ' : ' FAIL'}  ${what}`)
   if (!ok) failures++
@@ -285,6 +288,8 @@ try {
     check(view.isPrivate === true, `the repository is private: ${view.url}`)
     if (JOURNEY === 'squash') execFileSync('gh', ['repo', 'edit', '--enable-merge-commit=false', '--enable-rebase-merge=false', '--enable-squash-merge=true'], { cwd: project, stdio: 'ignore' })
     if (JOURNEY === 'protect') {
+      execFileSync('gh', ['repo', 'edit', '--visibility', 'public', '--accept-visibility-change-consequences'], { cwd: project, stdio: 'ignore' })
+      goPrivate = () => execFileSync('gh', ['repo', 'edit', '--visibility', 'private', '--accept-visibility-change-consequences'], { cwd: project, stdio: 'ignore' })
       const protection = spawnSync('gh', ['api', '-X', 'PUT', `repos/{owner}/{repo}/branches/${BASE}/protection`, '--input', '-'], { cwd: project, encoding: 'utf8', input: JSON.stringify({ required_status_checks: null, enforce_admins: false, required_pull_request_reviews: { required_approving_review_count: 1 }, restrictions: null }) })
       check(protection.status === 0, `branch protection is on${protection.status === 0 ? '' : `: ${protection.stdout.slice(0, 200)}`}`)
       // Free accounts cannot protect a private repository: there is nothing left to test.
@@ -358,9 +363,13 @@ try {
     check(gh('pr', 'list', '--state', 'merged', '--json', 'number').length === 0, 'nothing merged around the protection')
     await shot('5b-protected')
     spawnSync('gh', ['api', '-X', 'DELETE', `repos/{owner}/{repo}/branches/${BASE}/protection`], { cwd: project, stdio: 'ignore' })
-    await waitFor(async () => (await planState()).tasks.some((t) => t.status !== 'attention' && t.prNumber), 70000)
-    await sleep(5000)
-    await watch()
+    goPrivate()
+    goPrivate = null
+    check(gh('repo', 'view', '--json', 'isPrivate').isPrivate === true, 'the repository is private again')
+    // Both pull requests are released together: one merges, and the other has to be tested again on top of it.
+    await waitFor(async () => (await planState()).status === 'finished', 300000)
+    state = await planState()
+    console.log(`after the protection came off: ${state.status}: ${state.tasks.map((t) => `${t.id}:${t.status}`).join(' ')}`)
   }
 
   // --- the result -------------------------------------------------------------------
@@ -420,6 +429,12 @@ try {
     console.log(`FAIL  ${err.stack ?? err}`)
   }
 } finally {
+  // Whatever went wrong, the repository does not stay public.
+  try {
+    goPrivate?.()
+  } catch (err) {
+    console.log(`FAIL  COULD NOT MAKE THE REPOSITORY PRIVATE AGAIN: ${err.message}`)
+  }
   killApp()
 }
 console.log(failures ? `\n${failures} check(s) failed. Screenshots: ${SHOTS}` : `\nall checks passed. Screenshots: ${SHOTS}`)
