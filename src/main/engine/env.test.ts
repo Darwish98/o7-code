@@ -3,16 +3,20 @@ import { describe, expect, it } from 'vitest'
 import { projectEnv } from './env'
 
 const sep = process.platform === 'win32' ? ';' : ':'
-const ship = path.join('C:', 'Users', 'me', 'agent-ship', 'node_modules', '.bin')
-const other = path.join('C:', 'work', 'other', 'node_modules', '.bin')
+// A drive letter's colon would split on PATH's own separator everywhere but Windows.
+const root = process.platform === 'win32' ? 'C:\\' : '/'
+const tools = path.join(root, 'tools')
+const windows = path.join(root, 'Windows')
+const ship = path.join(root, 'Users', 'me', 'agent-ship', 'node_modules', '.bin')
+const other = path.join(root, 'work', 'other', 'node_modules', '.bin')
 
 describe('projectEnv', () => {
   it("drops other packages' node_modules/.bin from PATH and puts the project's own first", () => {
-    const env = projectEnv({ PATH: [ship, 'C:\\tools', other, 'C:\\Windows'].join(sep) }, path.join('C:', 'proj'))
+    const env = projectEnv({ PATH: [ship, tools, other, windows].join(sep) }, path.join(root, 'proj'))
     const parts = env.PATH!.split(sep)
-    expect(parts[0]).toBe(path.join('C:', 'proj', 'node_modules', '.bin'))
-    expect(parts).toContain('C:\\tools')
-    expect(parts).toContain('C:\\Windows')
+    expect(parts[0]).toBe(path.join(root, 'proj', 'node_modules', '.bin'))
+    expect(parts).toContain(tools)
+    expect(parts).toContain(windows)
     expect(parts).not.toContain(ship)
     expect(parts).not.toContain(other)
   })

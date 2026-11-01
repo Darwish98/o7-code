@@ -8,7 +8,7 @@ import { foldRun, type RunEvent } from '../../shared/runs'
 import { usdCeiling } from '../../shared/blueprint'
 import type { AgentAdapter, StepRequest, StepResult } from './adapter'
 import { RunEngine } from './runner'
-import { commandExists, programOf } from './tools'
+import { commandExists, isFound, programOf } from './tools'
 
 let root: string
 let repo: string
@@ -105,5 +105,11 @@ describe('does the program a command starts exist', () => {
     expect(commandExists('echo hi').found).toBe(true)
     expect(commandExists('./run-tests.sh').found).toBe(true)
     expect(commandExists('').found).toBe(true)
+  }, 45_000)
+
+  it('does not call a program missing when the lookup could not finish', () => {
+    expect(isFound(0)).toBe(true)
+    expect(isFound(1)).toBe(false)
+    expect(isFound(null)).toBe(true)
   })
 })

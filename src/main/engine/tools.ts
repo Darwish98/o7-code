@@ -15,11 +15,20 @@ export function programOf(command: string): string {
   return ''
 }
 
+const LOOKUP_MS = 15_000
+
+/**
+ * Only an answer of "not there" (exit 1 from where and which) counts as missing. A lookup
+ * that was killed for taking too long, on a busy machine, has no status and says nothing:
+ * warning that `node` is not installed would be false.
+ */
+export const isFound = (status: number | null): boolean => status !== 1
+
 export function commandExists(command: string): { tool: string; found: boolean } {
   const tool = programOf(command)
   if (!tool || BUILTINS.has(tool)) return { tool, found: true }
   // A path (./run-tests.sh, C:\tools\x.exe) is not looked up on PATH.
   if (/[\\/]/.test(tool)) return { tool, found: true }
-  const r = spawnSync(process.platform === 'win32' ? 'where' : 'which', [tool], { windowsHide: true, encoding: 'utf8', timeout: 5_000 })
-  return { tool, found: r.status === 0 }
+  const r = spawnSync(process.platform === 'win32' ? 'where' : 'which', [tool], { windowsHide: true, encoding: 'utf8', timeout: LOOKUP_MS })
+  return { tool, found: isFound(r.status) }
 }
