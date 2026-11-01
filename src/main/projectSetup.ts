@@ -39,13 +39,21 @@ venv/
 *.pfx
 id_rsa
 id_ed25519
+id_ecdsa
 credentials.json
+.npmrc
+.netrc
 
 # Machine files
 .DS_Store
 Thumbs.db
 *.log
 `
+
+const SECRET_FILE = /(^|\/)(\.env(\.(?!example$)[^/]*)?|[^/]*\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)|credentials\.json|\.npmrc|\.netrc)$/i
+
+/** Exported for tests. */
+export const isSecretFile = (file: string): boolean => SECRET_FILE.test(file.replace(/\\/g, '/'))
 
 const same = (a: string, b: string): boolean => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
 
@@ -96,6 +104,13 @@ export async function initRepo(dir: string, exec: Exec = realExec): Promise<Init
   }
   const add = await exec('git', ['add', '-A'], dir)
   if (add.code !== 0) return { ok: false, error: `Could not add the folder's files: ${add.stderr.trim().slice(0, 300)}` }
+  // A .gitignore already in the folder may not cover them, so look at what was actually staged.
+  const staged = await exec('git', ['diff', '--cached', '--name-only', '-z'], dir)
+  const secrets = staged.stdout.split('\0').filter(isSecretFile)
+  if (secrets.length) {
+    await exec('git', ['rm', '--cached', '-q', '--', ...secrets], dir)
+    fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), `${secrets.join('\n')}\n`)
+  }
   const commit = await exec('git', [...(await identityArgs(dir)), 'commit', '-m', 'Initial commit'], dir)
   if (commit.code !== 0) return { ok: false, error: `Could not make the first commit: ${(commit.stderr || commit.stdout).trim().slice(0, 300)}` }
   return { ok: true, created: true }

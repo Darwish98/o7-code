@@ -40,6 +40,10 @@ let mainWindow: BrowserWindow | null = null
 /** Conservative on purpose: these end up in git commands and run labels. */
 const BRANCH_NAME = /^[A-Za-z0-9._/@#+-]{1,200}$/
 let engine: RunEngine | null = null
+// Windows looks in a command's working folder before PATH, so a repository with a git.exe at its
+// root would run it the moment the project is opened. This must hold before anything spawns.
+process.env.NoDefaultCurrentDirectoryInExePath = '1'
+
 let interviews: InterviewManager | null = null
 let planRunner: PlanRunner | null = null
 let runStore: RunStore | null = null

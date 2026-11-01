@@ -136,6 +136,13 @@ export function PlanMap({
     if (via === 'pr') void window.agentShip.githubAccess(projectId).then(setAccess)
   }, [via, projectId])
 
+  // Builders tick tasks in the file as they land, so a run ending means the text here is out of date.
+  const runStatus = run?.status
+  useEffect(() => {
+    if (runStatus !== 'finished') return
+    void window.agentShip.readPlan(projectId).then((p) => p && setText(p.text))
+  }, [runStatus, projectId])
+
   const tasks = useMemo(() => (text ? parsePlan(text) : []), [text])
   const graph = useMemo(() => analyzeGraph(tasks), [tasks])
   const live = run && !['stopped', 'interrupted', 'budget', 'finished'].includes(run.status) ? run : null
@@ -209,7 +216,9 @@ export function PlanMap({
       </button>
     )
   } else {
-    action = tasks.some((t) => !t.done) ? (
+    // A finished run is done unless the plan has grown a task it never had.
+    const open = run ? tasks.filter((t) => !t.done && !run.tasks.some((r) => r.key === t.key && r.status === 'landed')) : tasks.filter((t) => !t.done)
+    action = open.length ? (
       <button type="button" className="btn btn-primary" disabled={busy || Boolean(graph.cycle) || !test.trim() || blockedByAccess} onClick={() => void approve()}>
         <Icon name="check" size={14} /> {busy ? 'Starting…' : 'Approve and run'}
       </button>
@@ -221,7 +230,26 @@ export function PlanMap({
   }
 
   return (
-    <div className="pm" role="dialog" aria-modal="true" aria-label={`Plan for ${projectName}`}>
+    <div
+      className="pm"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Plan for ${projectName}`}
+      onKeyDown={(e) => {
+        // Tab goes round the map, never to the board hidden behind it.
+        if (e.key !== 'Tab') return
+        const all = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')]
+        const first = all[0]
+        const last = all[all.length - 1]
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault()
+          last?.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first?.focus()
+        }
+      }}
+    >
       <header className="pm-head">
         <PipBadge state={pip.state} tone={pip.tone} size={44} />
         <div className="pm-title">

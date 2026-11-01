@@ -627,9 +627,9 @@ const TASK_REVIEW_PROMPT = [
  * own task and a line about each dependency. It ends with a branch that passed;
  * the plan scheduler lands those one at a time.
  */
-export function buildTaskBlueprint(): Blueprint {
+export function buildTaskBlueprint(effort: 'low' | 'medium' | 'high' = 'high'): Blueprint {
   const build = withBrain(withMinutes(agent('build', 'Builder', TASK_BUILD_PROMPT, 1, { worktree: true, edit: true, model: 'sonnet', maxTokens: 3_000_000, maxUsd: 3, tools: BUILDER_TOOLS }), 45))
-  if (build.kind === 'agent') build.config = { ...build.config, system: TASK_BUILD_SYSTEM, effort: 'high', leanTools: true }
+  if (build.kind === 'agent') build.config = { ...build.config, system: TASK_BUILD_SYSTEM, effort, leanTools: true }
   return {
     schemaVersion: SCHEMA_VERSION,
     name: 'Plan task',

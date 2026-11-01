@@ -103,8 +103,9 @@ of these are in `PLATFORM_PLAN.md` §7 and §13.
 - [ ] **P8. Group small chained tasks into one session.** Fresh sessions cost more in cache writes (see TOKENS.md).
       Done when: cost per landed task falls on the sample plan, with the same verified rate.
 
-- [ ] **P9. Squash-only and protected repositories.** The approved plan is committed to local main only and reaches GitHub through the first PR. If that PR is squashed, local main no longer fast-forwards, so the task stops at "Needs you". Required reviews are also untested on a real repository.
-      Done when: a plan finishes on a squash-only repository, and a protected one stops at "Needs you" and resumes after approval.
+- [x] **P9. Squash-only repositories and other default branches.** Local commits replay onto GitHub's, and a conflict is undone rather than guessed at. Checked on a real squash-only repository whose default is `trunk`.
+- [ ] **P10. Branch protection on real GitHub.** Scripted only: GitHub offers it only on public repositories or with Pro. `npm run e2e:plan -- --journey protect` is ready.
+      Done when: on a protected repository, a plan stops at "Needs you", nothing merges, and it picks up by itself once allowed.
 
 ## Items
 

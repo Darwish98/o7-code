@@ -53,8 +53,8 @@ export interface StartPlan {
   limitUsd: number
 }
 
-/** A pull request past its proof, whose next step depends on GitHub. */
-const awaitsGitHub = (t: TaskRun): boolean => t.prNumber != null && !t.landRunId && (t.status === 'landing' || t.status === 'attention')
+/** A pull request whose merged result passed, whose next step depends on GitHub. */
+const awaitsGitHub = (t: TaskRun): boolean => t.prNumber != null && Boolean(t.provenSha) && (t.status === 'landing' || t.status === 'attention')
 
 export class PlanRunner {
   private readonly runs = new Map<string, PlanRunState>()
@@ -137,7 +137,7 @@ export class PlanRunner {
     this.put({
       ...run,
       status: 'stopped',
-      tasks: run.tasks.map((t) => (t.status === 'running' ? { ...t, status: 'waiting' as const, runId: undefined } : t.status === 'landing' && t.landRunId ? { ...t, landRunId: undefined, prNumber: undefined } : t))
+      tasks: run.tasks.map((t) => (t.status === 'running' ? { ...t, status: 'waiting' as const, runId: undefined } : t.status === 'landing' && t.landRunId ? { ...t, landRunId: undefined } : t))
     })
     this.clearTimer(projectId)
     for (const id of ids) this.deps.engine.cancel(id)
@@ -155,7 +155,7 @@ export class PlanRunner {
       const view = foldRun(events)
       if (view && view.status === 'interrupted') {
         const r = await this.deps.engine.resume(events)
-        if (!r.ok) next = this.patch(next, t.key, t.status === 'running' ? { status: 'failed', reason: r.error } : { landRunId: undefined, prNumber: undefined })
+        if (!r.ok) next = this.patch(next, t.key, t.status === 'running' ? { status: 'failed', reason: r.error } : { landRunId: undefined })
       } else if (view && view.status !== 'running' && view.status !== 'awaiting') {
         this.runs.set(projectId, next)
         this.onEvent(events[events.length - 1])
@@ -211,7 +211,7 @@ export class PlanRunner {
     const passed = e.status === 'passed'
     if (e.status === 'interrupted') return this.put({ ...run, status: 'interrupted' })
     if (run.landVia === 'pr') {
-      if (passed) void this.prCheck(run.projectId, task.key)
+      if (passed) void this.proved(run.projectId, task.key)
       else this.put(this.patch(run, task.key, { status: 'failed', landRunId: undefined, reason: `The merged result did not pass: ${e.reason}` }))
       return
     }
@@ -221,6 +221,17 @@ export class PlanRunner {
       return this.put(this.patch(run, task.key, { landRunId: undefined, landAttempts: task.landAttempts + 1 }))
     }
     this.put(this.patch(run, task.key, { status: 'failed', landRunId: undefined, reason: e.reason }))
+  }
+
+  /** Records which commit passed, then moves on. Whatever is on the branch later has to match it. */
+  private async proved(projectId: string, key: string): Promise<void> {
+    const project = this.deps.project(projectId)
+    const task = this.runs.get(projectId)?.tasks.find((t) => t.key === key)
+    if (!project || !task) return
+    const sha = await this.exec('git', ['rev-parse', `refs/heads/${task.branch}`], project.path)
+    if (sha.code !== 0) return this.update(projectId, key, { status: 'failed', landRunId: undefined, reason: 'The branch that was tested is gone.' })
+    this.update(projectId, key, { landRunId: undefined, provenSha: sha.stdout.trim() })
+    await this.prCheck(projectId, key)
   }
 
   /** One pass at a time per project: runs started here feed events back in here. */
@@ -255,7 +266,7 @@ export class PlanRunner {
           projectName: project.name,
           projectPath: project.path,
           flowSlug: PLAN_TASK_FLOW,
-          blueprint: buildTaskBlueprint(),
+          blueprint: buildTaskBlueprint(process.env.AGENT_SHIP_TASK_EFFORT === 'medium' ? 'medium' : 'high'),
           limitUsd: run.limitUsd > 0 ? Math.max(MIN_START_USD, share) : undefined,
           inputs: { plan: run.planFile, base: run.base, test: run.test, task: this.briefOf(project, run, plan), handoff: handoffFor(run, plan) || 'None: this task builds on nothing earlier.' }
         })
@@ -286,6 +297,9 @@ export class PlanRunner {
   private async startLanding(project: PlanProject, run: PlanRunState, task: TaskRun): Promise<void> {
     if (!task.branch) return this.update(project.id, task.key, { status: 'failed', reason: 'Nothing to land.' })
     if (run.landVia === 'pr') {
+      // Someone may have merged it on GitHub while its proof was waiting.
+      const known = task.prNumber != null ? await prs.prStatus(project.path, task.prNumber, this.exec) : null
+      if (known?.state === 'MERGED') return this.afterMerge(project, project.id, task.key, task, 'merge')
       if (!(await this.openPr(project, run, task))) return
     }
     const r = await this.deps.engine.start({
@@ -340,19 +354,19 @@ export class PlanRunner {
     const run = this.runs.get(projectId)
     const task = run?.tasks.find((t) => t.key === key)
     const project = this.deps.project(projectId)
-    if (!run || !task || !project || task.prNumber == null || run.status === 'stopped') return
+    // Nothing to decide until its merged result has passed.
+    if (!run || !task || !project || task.prNumber == null || !task.provenSha || run.status === 'stopped') return
     const number = task.prNumber
     const status = await prs.prStatus(project.path, number, this.exec)
     const set = (patch: Partial<TaskRun>): void => this.update(projectId, key, patch)
     if (!status) return set({ landRunId: undefined })
     if (status.state === 'MERGED') return this.afterMerge(project, projectId, key, task, 'merge')
-    if (status.state === 'CLOSED') return set({ status: 'failed', landRunId: undefined, prNumber: undefined, prUrl: undefined, reason: 'The pull request was closed on GitHub.' })
+    if (status.state === 'CLOSED') return set({ status: 'failed', landRunId: undefined, prNumber: undefined, prUrl: undefined, provenSha: undefined, reason: 'The pull request was closed on GitHub.' })
     if (status.checks === 'failed') return set({ status: 'attention', landRunId: undefined, reason: 'GitHub checks failed on the pull request.' })
     if (status.checks === 'pending') return set({ status: 'landing', landRunId: undefined, reason: 'Waiting for GitHub checks' })
 
-    // What was tested is the branch here. A commit pushed since then has not been.
-    const tested = await this.exec('git', ['rev-parse', `refs/heads/${task.branch}`], project.path)
-    if (tested.code !== 0 || tested.stdout.trim() !== status.headSha) {
+    // Only the exact commit whose merged result passed. Anything else has not been proven.
+    if (task.provenSha !== status.headSha) {
       return set({ status: 'attention', landRunId: undefined, reason: 'The pull request changed after it was tested, so it was not merged.' })
     }
     // Posted once: a later check of the same pull request has nothing new to say.
@@ -373,7 +387,8 @@ export class PlanRunner {
     // A squash or rebase leaves the branch unconnected, so it would look unmerged forever.
     if (method !== 'merge' && task.branch) await this.exec('git', ['branch', '-D', task.branch], project.path)
     set({ status: 'landed', landRunId: undefined, reason: undefined })
-    await this.pump(projectId)
+    // Not awaited: this can be called from inside a pass, which the next one queues behind.
+    void this.pump(projectId)
   }
 
   private readTasks(run: PlanRunState): PlanTask[] {

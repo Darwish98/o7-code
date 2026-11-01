@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { checkInferred, inferNeeds } from './planDeps'
-import { checksState, createPrivateRepo, mergeBlockedReason, type Exec } from './pr'
+import { checksState, createPrivateRepo, githubAccess, mergeBlockedReason, syncBase, type Exec } from './pr'
 import { PlanRunner, type RunStarter } from './planRunner'
 import { parsePlan } from '../shared/planGraph'
 import { LAND_FLOW, PLAN_TASK_FLOW } from '../shared/patterns'
@@ -270,6 +270,48 @@ describe('PlanRunner', () => {
       expect(runner.get('p')!.tasks[0].reason).toContain('changed after it was tested')
     })
 
+    it('never merges without its proof, even when the engine was too full to start it', async () => {
+      const exec = github({ pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } })
+      runner = make(exec)
+      await startPlan('pr')
+      engine.busy = true
+      runner.onEvent(finish('run-1', 'passed', { branch: 'b1' }))
+      for (let i = 0; i < 100 && !exec.calls.some((c) => c.startsWith('gh pr create')); i++) await settled()
+      await settled()
+      await runner.prCheck('p', 'scaffold')
+      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
+      // Once there is room, the proof runs, and only then the merge.
+      engine.busy = false
+      await runner.retry('p', 'none')
+      for (let i = 0; i < 100 && !runner.get('p')!.tasks[0].landRunId; i++) await settled()
+      expect(engine.started.find((x) => x.runId === runner.get('p')!.tasks[0].landRunId)?.flowSlug).toBe(LAND_FLOW)
+      runner.onEvent(finish(runner.get('p')!.tasks[0].landRunId!, 'passed'))
+      for (let i = 0; i < 100 && statusOf('1') !== 'landed'; i++) await settled()
+      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(true)
+    })
+
+    it('stopping during the proof means proving again, not merging', async () => {
+      const exec = github({ pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } })
+      const first = await reachPr(exec)
+      runner.stop('p')
+      await runner.resume('p')
+      for (let i = 0; i < 100 && (!runner.get('p')!.tasks[0].landRunId || runner.get('p')!.tasks[0].landRunId === first); i++) await settled()
+      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
+      expect(runner.get('p')!.tasks[0].landRunId).not.toBe(first)
+    })
+
+    it('notices a pull request a person merged while its proof was waiting', async () => {
+      const state = { pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } as Record<string, unknown> }
+      const exec = github(state)
+      await reachPr(exec)
+      runner.stop('p')
+      state.pr = { state: 'MERGED', headRefOid: 'abc', statusCheckRollup: [] }
+      await runner.resume('p')
+      for (let i = 0; i < 100 && statusOf('1') !== 'landed'; i++) await settled()
+      expect(statusOf('1')).toBe('landed')
+      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
+    })
+
     it('never forces a merge or a push', async () => {
       const exec = github({ pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } })
       const proved = await reachPr(exec)
@@ -396,6 +438,85 @@ describe('inferring dependencies', () => {
 })
 
 describe('reading GitHub', () => {
+  const scripted = (answers: Record<string, { code: number; stdout?: string; stderr?: string }>): Exec =>
+    (async (cmd: string, args: string[]) => {
+      const line = `${cmd} ${args.join(' ')}`
+      const hit = Object.keys(answers).find((k) => line.startsWith(k))
+      return { code: 0, stdout: '', stderr: '', ...(hit ? answers[hit] : {}) }
+    }) as Exec
+
+  it('explains each kind of missing access, and how to fix it', async () => {
+    const remote = { 'git remote get-url': { code: 0, stdout: 'https://github.com/o/r.git' } }
+    expect(await githubAccess('.', scripted({ 'gh --version': { code: 1 } }))).toMatchObject({ ok: false, code: 'no-gh', reason: expect.stringContaining('cli.github.com') })
+    expect(await githubAccess('.', scripted({ 'gh auth status': { code: 1 } }))).toMatchObject({ ok: false, code: 'signed-out', reason: expect.stringContaining('gh auth login') })
+    expect(await githubAccess('.', scripted({ 'git remote get-url': { code: 1 } }))).toMatchObject({ ok: false, code: 'no-remote' })
+    expect(await githubAccess('.', scripted({ ...remote, 'gh repo view': { code: 1 } }))).toMatchObject({ ok: false, code: 'not-github', reason: expect.stringContaining('github.com/o/r') })
+    expect(await githubAccess('.', scripted({ ...remote, 'gh repo view': { code: 0, stdout: '{"viewerPermission":"READ"}' } }))).toMatchObject({ ok: false, code: 'read-only', reason: expect.stringContaining('write access') })
+  })
+
+  it('reads the default branch and the merge methods the repository allows', async () => {
+    const view = { 'git remote get-url': { code: 0, stdout: 'x' }, 'gh repo view': { code: 0, stdout: '{"viewerPermission":"WRITE","defaultBranchRef":{"name":"trunk"},"mergeCommitAllowed":false,"squashMergeAllowed":true}' } }
+    expect(await githubAccess('.', scripted(view))).toEqual({ ok: true, defaultBranch: 'trunk', methods: ['squash'] })
+  })
+
+  it('a base with local commits catches up without losing them, and a conflict is undone', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-sync-'))
+    const work = path.join(dir, 'work')
+    const bare = path.join(dir, 'remote.git')
+    const g = (cwd: string, ...a: string[]): string => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+    fs.mkdirSync(work)
+    g(dir, 'init', '-q', '--bare', '-b', 'main', bare)
+    g(work, 'init', '-q', '-b', 'main')
+    g(work, 'config', 'user.name', 'T')
+    g(work, 'config', 'user.email', 't@t')
+    g(work, 'config', 'core.autocrlf', 'false')
+    fs.writeFileSync(path.join(work, 'plan.md'), 'one\n\n\n\ntwo\n')
+    g(work, 'add', '-A')
+    g(work, 'commit', '-qm', 'first')
+    g(work, 'remote', 'add', 'origin', bare)
+    g(work, 'push', '-q', 'origin', 'main')
+    // Squashed on the remote: the same content, under a different commit, plus more.
+    const other = path.join(dir, 'other')
+    g(dir, 'clone', '-q', bare, other)
+    g(other, 'config', 'user.name', 'T')
+    g(other, 'config', 'user.email', 't@t')
+    g(other, 'config', 'core.autocrlf', 'false')
+    fs.writeFileSync(path.join(work, 'plan.md'), 'ONE\n\n\n\ntwo\n')
+    g(work, 'commit', '-qam', 'Plan approved')
+    fs.writeFileSync(path.join(other, 'plan.md'), 'ONE\n\n\n\ntwo\n')
+    fs.writeFileSync(path.join(other, 'code.js'), 'x')
+    g(other, 'add', '-A')
+    g(other, 'commit', '-qm', 'Task (squashed)')
+    g(other, 'push', '-q', 'origin', 'main')
+    expect(await syncBase(work, 'main')).toEqual({ ok: true })
+    expect(fs.existsSync(path.join(work, 'code.js'))).toBe(true)
+    expect(g(work, 'log', '--format=%s', '-1')).toBe('Task (squashed)')
+    // An edit made during the run survives.
+    fs.writeFileSync(path.join(work, 'plan.md'), 'ONE\n\n\n\nTWO\n')
+    g(work, 'commit', '-qam', 'Plan edited')
+    fs.writeFileSync(path.join(other, 'more.js'), 'y')
+    g(other, 'add', '-A')
+    g(other, 'commit', '-qm', 'Another task')
+    g(other, 'push', '-q', 'origin', 'main')
+    expect(await syncBase(work, 'main')).toEqual({ ok: true })
+    expect(fs.readFileSync(path.join(work, 'plan.md'), 'utf8')).toContain('TWO')
+    expect(fs.existsSync(path.join(work, 'more.js'))).toBe(true)
+    // Both sides changed the same line: nothing is guessed, and the local commit is intact.
+    const before = g(work, 'rev-parse', 'HEAD')
+    g(other, 'pull', '-q', '--rebase', 'origin', 'main')
+    fs.writeFileSync(path.join(other, 'plan.md'), 'ONE\n\n\n\nOTHER\n')
+    g(other, 'commit', '-qam', 'Conflict')
+    g(other, 'push', '-q', 'origin', 'main')
+    fs.writeFileSync(path.join(work, 'plan.md'), 'ONE\n\n\n\nMINE\n')
+    g(work, 'commit', '-qam', 'Mine')
+    const r = await syncBase(work, 'main')
+    expect(r.ok).toBe(false)
+    expect(g(work, 'log', '--format=%s', '-1')).toBe('Mine')
+    expect(g(work, 'rev-parse', 'HEAD~1')).toBe(before)
+    expect(g(work, 'status', '--porcelain')).toBe('')
+    fs.rmSync(dir, { recursive: true, force: true })
+  }, 60_000)
+
   it('never lets a repository name be read as a flag', async () => {
     const exec = (async () => ({ code: 0, stdout: 'https://github.com/a/b', stderr: '' })) as Exec
     expect((await createPrivateRepo('.', '--public', exec)).ok).toBe(false)

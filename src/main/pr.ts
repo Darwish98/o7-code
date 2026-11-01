@@ -219,8 +219,14 @@ export async function syncBase(cwd: string, base: string, exec: Exec = realExec)
   const current = (await exec('git', ['rev-parse', '--abbrev-ref', 'HEAD'], cwd)).stdout.trim()
   if (current === base) {
     const ff = await exec('git', ['merge', '--ff-only', `refs/remotes/origin/${base}`], cwd)
-    if (ff.code !== 0) return { ok: false, error: `${base} could not fast-forward to GitHub's. Commit or stash your local changes, or reconcile the branches. ${ff.stderr.trim().slice(0, 200)}` }
-    return { ok: true }
+    if (ff.code === 0) return { ok: true }
+    // Local commits GitHub does not have: the approved plan, once a squash has carried its content
+    // over, or an edit made during the run. They were never pushed, so replaying them rewrites nothing
+    // anyone else has, and what is already upstream drops out. A conflict is undone, not guessed at.
+    const rebase = await exec('git', ['rebase', '--autostash', `refs/remotes/origin/${base}`], cwd)
+    if (rebase.code === 0) return { ok: true }
+    await exec('git', ['rebase', '--abort'], cwd)
+    return { ok: false, error: `${base} could not catch up with GitHub's, so it was left as it was. Reconcile the two, then try again. ${(rebase.stderr || rebase.stdout).trim().slice(0, 200)}` }
   }
   const ff = await exec('git', ['fetch', '.', `refs/remotes/origin/${base}:refs/heads/${base}`], cwd)
   return ff.code === 0 ? { ok: true } : { ok: false, error: `${base} has local commits that GitHub does not. Reconcile them first.` }

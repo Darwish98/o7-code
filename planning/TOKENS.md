@@ -28,28 +28,33 @@ Two bugs made every earlier number wrong, so they were fixed before measuring:
 
 ## Measurements
 
-Same plan (`scripts/e2e-plan.mjs --journey sample`, two independent tasks), real app and real CLI, one
-run each, so treat small differences as noise. "Billed tokens" means input + output + cache writes,
-excluding cache reads.
+Same plan (`scripts/e2e-plan.mjs --journey sample`, and `--journey baseline` for the old loop): two
+independent tasks, real app, real CLI, on a subscription. "Billed tokens" means input + output + cache
+writes, excluding cache reads. All numbers are per landed task.
 
-| | Before: Autopilot loop | After: plan tasks | Change |
+| | Before: one-session Autopilot | After: plan tasks, `high` | After: plan tasks, `medium` |
 |---|---:|---:|---:|
-| Tasks landed and verified | 2 of 2 | 2 of 2 | same |
-| Cost | $0.354 | $0.275 | **-22%** |
-| Cost per landed task | $0.177 | $0.137 | **-22%** |
-| Billed tokens | 33,550 | 56,254 | **+68%** |
-| Billed tokens per landed task | 16,775 | 28,127 | **+68%** |
-| Time | 114 s | under 2 minutes, similar | about the same |
+| Runs | 4 | 4 | 3 |
+| Tasks landed | 8 of 8 | 8 of 8 | 6 of 6 |
+| Cost, average | $0.214 | $0.113 | $0.101 |
+| Cost, range | $0.177 to $0.299 | $0.103 to $0.137 | $0.097 to $0.105 |
+| Billed tokens, average | 21,051 | 22,234 | 19,456 |
 
-**Cost fell but billed tokens rose.** The old loop ran both tasks in one session on the CLI's default
-model, so the second task reused the first's cache. Fresh parallel sessions each write their own cache,
-at a cheaper model. The new numbers exclude the Haiku call that works out dependencies, which costs a
-fraction of a cent. Some of the cost saving comes from the model choice, not from less work.
+**Cost is about half. Tokens are about flat.** Most of the saving is using Sonnet for builders rather than
+the CLI's default model, so this is not proof of doing less work. The dependency call adds a fraction of a cent.
 
-**The system-prompt rule showed no gain on this plan.** A run without it, caused by a bug in detecting the
-flag, cost $0.266 and 55,866 tokens, the same within noise. Both tasks start together here, so neither
-can read what the other wrote. It should matter for tasks that start later, but that has not been measured.
-The research's tool-list saving is also unconfirmed as a separate effect: it was not measured on its own here.
+**How far to trust it.** This is a tiny plan on one machine. Costs moved by up to 70% between identical runs
+of the old loop, and the first plan-task run of a session cost more than later ones because later runs read
+the cache it wrote. An earlier single-run comparison looked like -22% cost and +68% tokens, which is why
+one run is not enough. Runs of the old loop and of `high` did not alternate, so cache warmth may favour some.
+
+**The default stays `high`.** `medium` was about 11% cheaper with the same result here, but two-task sample
+plans cannot show whether it holds on hard tasks. Two further `medium` runs were cut off by the account's
+session limit and are not counted. `AGENT_SHIP_TASK_EFFORT=medium` tries it.
+
+**Not measured on their own:** the tool list and the system-prompt rule. A run with the system-prompt rule
+accidentally off cost $0.266 and 55,866 tokens, next to $0.275 and 56,254 with it on, both cold. Both tasks
+start together there, so neither can read what the other wrote.
 
 ## Next levers, not done
 

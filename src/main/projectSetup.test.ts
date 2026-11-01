@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { commitPaths, initRepo, inspectProject } from './projectSetup'
+import { commitPaths, initRepo, inspectProject, isSecretFile } from './projectSetup'
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 
@@ -36,6 +36,26 @@ describe('project setup', () => {
     fs.writeFileSync(path.join(dir, '.gitignore'), 'mine\n')
     await initRepo(dir)
     expect(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8')).toBe('mine\n')
+  })
+
+  it('keeps secrets out of the first commit even when the folder has its own .gitignore', async () => {
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'mine\n')
+    fs.writeFileSync(path.join(dir, '.env'), 'SECRET=1')
+    fs.writeFileSync(path.join(dir, '.env.example'), 'SECRET=')
+    fs.writeFileSync(path.join(dir, 'app.js'), 'x')
+    await initRepo(dir)
+    const files = git(dir, 'ls-files').split('\n')
+    expect(files).toContain('app.js')
+    expect(files).toContain('.env.example')
+    expect(files).not.toContain('.env')
+    // It stays out later too, and the file itself is untouched.
+    expect(git(dir, 'status', '--porcelain')).toBe('')
+    expect(fs.readFileSync(path.join(dir, '.env'), 'utf8')).toBe('SECRET=1')
+  })
+
+  it('knows a secret file when it sees one', () => {
+    for (const f of ['.env', '.env.local', 'a/b/.env.production', 'server.pem', 'x.KEY', 'id_rsa', 'config/credentials.json', '.npmrc', '.netrc']) expect(isSecretFile(f)).toBe(true)
+    for (const f of ['.env.example', 'env.js', 'keys.ts', 'README.md', 'key.txt']) expect(isSecretFile(f)).toBe(false)
   })
 
   it('never touches a folder already in a repository', async () => {

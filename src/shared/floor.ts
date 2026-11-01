@@ -384,6 +384,8 @@ export function deriveFloor(input: FloorInput): FloorModel {
 
   for (const run of runs) {
     const isLand = run.flowSlug === LAND_FLOW
+    // Testing a merge for a pull request moved nothing. GitHub lands it; the task's own card tells that story.
+    if (isLand && run.status === 'passed' && !run.blueprint.nodes.some((n) => n.kind === 'land')) continue
     if (isLand) {
       const key = `${run.projectId}:${run.inputs.branch ?? ''}`
       if (landFor(key) === run) continue // shown on the branch card

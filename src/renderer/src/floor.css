@@ -2777,7 +2777,7 @@ button.pl-stage:hover {
 .pm-side h3 em {
   font-style: normal;
   font-weight: 500;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .pm-node-text span {
@@ -2913,4 +2913,10 @@ button.pl-stage:hover {
   .pm-tone-run .pm-node-icon {
     animation: none;
   }
+}
+
+/* Options with pictures are tall: the dialog scrolls, so its buttons are always reachable. */
+.ps-wide {
+  max-height: 94vh;
+  overflow-y: auto;
 }

@@ -56,13 +56,15 @@ Malformed previews are dropped; colours must be real hex values.
 ## Consequences
 
 - Easier: seeing and editing the whole plan, parallel work, failure isolation, a real PR trip.
-- Harder: fresh sessions per task write more to cache than one long session, so tokens can rise even
-  when cost falls (see TOKENS.md). Grouping small chained tasks into one session is the next lever.
+- Harder: fresh sessions per task each write their own cache, so tokens did not fall even though cost
+  did (see TOKENS.md). Grouping small chained tasks into one session is the next lever.
+- A pull request merges only at the exact commit whose merged result passed (`provenSha`).
 - The Autopilot switch now opens the map. The old loop is still available as a playbook template.
 
 ## Action items
 
 1. [x] Plan graph, scheduler, map, board lane, git init, interview access, previews.
 2. [x] Run the merged-PR journey against a real private GitHub repository.
-2b. [ ] Squash-only and branch-protected repositories (PLAN P9).
+2b. [x] Squash-only repositories (PLAN P9).
+2c. [ ] Branch protection on real GitHub (PLAN P10).
 3. [ ] Log cost per landed task over real plans before changing model routing further.
