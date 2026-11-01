@@ -371,7 +371,8 @@ try {
   const onMain = git('ls-tree', '-r', '--name-only', 'main')
   check(onMain.includes('wip-1.txt') && onMain.includes('wip-2.txt'), 'main now contains what the session left uncommitted')
   check(fs.readFileSync(path.join(project, 'wip-1.txt'), 'utf8') === wip1 && fs.existsSync(path.join(project, 'wip-2.txt')), 'and your files are exactly as they were')
-  check(!git('status', '--porcelain').split('\n').some((l) => l.includes('wip-')), 'git now sees them as committed')
+  // The index is re-pointed a moment after main moves.
+  check(await waitFor(() => !git('status', '--porcelain').split('\n').some((l) => l.includes('wip-')), 5000), 'git now sees them as committed')
   check(await waitFor(() => inLane('done'), 60000), 'crew0 rests in Done')
   check((await stripOf('done')) === 'passed,passed,passed,passed', "and its card shows the real pipeline Agent Ship ran: built, tested, merged, landed")
   check(await evalJs(`/landed by Agent Ship/i.test(${crew0('done')}?.textContent ?? '')`), 'labelled as landed by Agent Ship')
