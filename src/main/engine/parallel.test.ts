@@ -304,13 +304,14 @@ describe('parallel copies', () => {
     })
 
     it('fails, without waiting, once a join cannot be satisfied any more', async () => {
-      const fake = new Fake((req) => (copyOf(req) === 1 ? { ...ok(), ok: false, error: 'nope' } : abortable(req, 3_000, () => ok())))
+      // The others would take a minute: finishing well before that shows it did not wait, however slow the machine.
+      const fake = new Fake((req) => (copyOf(req) === 1 ? { ...ok(), ok: false, error: 'nope' } : abortable(req, 60_000, () => ok())))
       const { engine, events } = harness(fake)
       const t0 = Date.now()
       const r = await engine.start(args(tournament({ strategy: 'all' })))
       if (!r.ok) throw new Error(r.error)
       await engine.whenDone(r.runId)
-      expect(Date.now() - t0).toBeLessThan(2_500)
+      expect(Date.now() - t0).toBeLessThan(25_000)
       expect(foldRun(events)!.status).toBe('failed')
     })
   })
