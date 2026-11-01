@@ -56,6 +56,8 @@ class Fake implements AgentAdapter {
 
 const abortable = (req: StepRequest, ms: number, done: () => StepResult): Promise<StepResult> =>
   new Promise((resolve) => {
+    // As the real adapter does: a step that starts after the stop never runs.
+    if (req.signal.aborted) return resolve({ ...ok(), ok: false, cancelled: true, error: 'Cancelled.' })
     const t = setTimeout(() => resolve(done()), ms)
     req.signal.addEventListener('abort', () => { clearTimeout(t); resolve({ ...ok(), ok: false, cancelled: true, error: 'Cancelled.' }) }, { once: true })
   })
