@@ -20,6 +20,7 @@ const MAX_LAND_ATTEMPTS = 3
 export interface RunStarter {
   start(a: { limitUsd?: number; projectId: string; projectName: string; projectPath: string; flowSlug: string; blueprint: Blueprint; inputs: Record<string, string> }): Promise<{ ok: true; runId: string } | { ok: false; error: string }>
   cancel(runId: string): boolean
+  hasRoom(): boolean
   resume(events: readonly RunEvent[]): Promise<{ ok: true; runId: string } | { ok: false; error: string }>
 }
 
@@ -298,6 +299,8 @@ export class PlanRunner {
   private async startLanding(project: PlanProject, run: PlanRunState, task: TaskRun): Promise<void> {
     if (!task.branch) return this.update(project.id, task.key, { status: 'failed', reason: 'Nothing to land.' })
     if (run.landVia === 'pr') {
+      // No room for the proof yet: nothing to gain from asking GitHub again until there is.
+      if (!this.deps.engine.hasRoom()) return this.later(project.id, RETRY_START_MS)
       // Someone may have merged it on GitHub while its proof was waiting.
       const known = task.prNumber != null ? await prs.prStatus(project.path, task.prNumber, this.exec) : null
       if (known?.state === 'MERGED') return this.afterMerge(project, project.id, task.key, task, 'merge')
@@ -329,7 +332,7 @@ export class PlanRunner {
       return false
     }
     this.deps.recordPr?.({ projectId: project.id, branch: task.branch!, url: opened.url, number: opened.number, at: this.now() })
-    this.update(project.id, task.key, { prUrl: opened.url, prNumber: opened.number, reason: undefined, provenBase: await prs.remoteTip(project.path, run.base, this.exec) })
+    this.update(project.id, task.key, { prUrl: opened.url, prNumber: opened.number, reason: undefined, provenBase: await prs.syncedTip(project.path, run.base, this.exec) })
     return true
   }
 
@@ -388,10 +391,14 @@ export class PlanRunner {
       set({ status: 'landing', landRunId: undefined, provenSha: undefined, provenBase: undefined, reason: 'Testing again: the base branch moved' })
       void this.pump(projectId)
     }
-    if ((await prs.remoteTip(project.path, run.base, this.exec)) !== (task.provenBase ?? '')) return prove()
+    // Not knowing where it is, on either side, is not the same as it not having moved.
+    const tip = await prs.remoteTip(project.path, run.base, this.exec)
+    if (!tip || !task.provenBase) return set({ reason: 'Could not reach GitHub to check the base branch. Trying again.' })
+    if (tip !== task.provenBase) return prove()
     const merged = await prs.mergePr(project.path, number, status.headSha, run.mergeMethods ?? [], this.exec)
     if (merged.ok) return this.afterMerge(project, projectId, key, task, merged.method)
-    if (/base branch was modified/i.test(merged.error)) return prove()
+    // Refused for any reason: if the base moved meanwhile, that is the thing to act on, whatever GitHub's wording.
+    if ((await prs.remoteTip(project.path, run.base, this.exec)) !== tip) return prove()
     set({ status: 'attention', landRunId: undefined, reason: prs.mergeBlockedReason(status, merged.error) })
   }
 

@@ -442,26 +442,6 @@ const AUTOPILOT_CHECK_PROMPT = [
  *  (the builder can ask; the run waits for the answer) and an independent reviewer before anything merges. */
 export const AUTOPILOT_VERSION = 8
 
-/**
- * A project's saved Autopilot flow that is still exactly the shipped v1 (the
- * six nodes, an untouched `npm test` gate) and so can be replaced by the
- * current one without losing anything the person did. Anything edited is left alone.
- */
-export function isStaleShippedAutopilot(bp: Blueprint): boolean {
-  if (bp.name !== 'Autopilot' || bp.version >= AUTOPILOT_VERSION) return false
-  const ids = bp.nodes.map((n) => n.id).sort().join(',')
-  // Every earlier shape, untouched, is safe to replace; anything the person changed is left alone.
-  const shipped = [
-    'build,land,merge,plancheck,start,tests',
-    'build,land,merge,plancheck,repair,start,tests,verify',
-    'build,land,merge,plancheck,progress,repair,start,tests,verify',
-    'build,land,merge,plancheck,progress,start,tests,verify'
-  ]
-  if (!shipped.includes(ids)) return false
-  const tests = bp.nodes.find((n) => n.id === 'tests')
-  return tests?.kind === 'gate' && (tests.config.command === 'npm test' || tests.config.command === '{{test}}')
-}
-
 /** The most sessions one Autopilot run starts. The real guards are the person's spending limit and the stall stop (two sessions that finish nothing). */
 const AUTOPILOT_MAX_PASSES = 40
 

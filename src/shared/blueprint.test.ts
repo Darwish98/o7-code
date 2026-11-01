@@ -12,7 +12,7 @@ import {
   usdCeiling,
   validateBlueprint
 } from './blueprint'
-import { buildLandBlueprint, buildPlanBlueprint, DESIGN_FILE, emptyBlueprint, fromPattern, isStaleShippedAutopilot, OVERVIEW_FILE, PATTERNS, PLAN_FILE, PLANNING_DIR } from './patterns'
+import { buildLandBlueprint, buildPlanBlueprint, DESIGN_FILE, emptyBlueprint, fromPattern, OVERVIEW_FILE, PATTERNS, PLAN_FILE, PLANNING_DIR } from './patterns'
 import { promptVars } from './runs'
 import { parseBlueprint, type Blueprint } from './schema'
 
@@ -296,58 +296,6 @@ describe('run planning helpers', () => {
     expect(build.budget?.maxMinutes).toBeGreaterThanOrEqual(30)
     expect(bp.nodes.some((n) => n.id === 'repair')).toBe(false) // no second agent: a failing merged result goes back to the builder
     expect(unrunnableReasons(bp)).toEqual([])
-  })
-
-  it('replaces only an untouched copy of the old Autopilot flow saved in a project', () => {
-    const current = fromPattern(PATTERNS[4])
-    expect(isStaleShippedAutopilot(current)).toBe(false)
-    // Earlier versions had a separate repair agent and wrote the literal command, not {{test}}.
-    const older = (version: number, shape: 'v1' | 'v2' | 'v3' | 'v7'): Blueprint => {
-      const bp = fromPattern(PATTERNS[4])
-      bp.version = version
-      // v8 added the question gate and the reviewer.
-      bp.nodes = bp.nodes.filter((n) => !['ask', 'review'].includes(n.id))
-      const t = bp.nodes.find((n) => n.id === 'tests')!
-      if (t.kind === 'gate') t.config.command = 'npm test'
-      if (shape !== 'v1' && shape !== 'v7') bp.nodes.push({ id: 'repair', kind: 'agent', label: 'Repair the merged result', position: { x: 0, y: 0 }, config: { role: 'Repair', model: 'default', prompt: 'fix it', worktree: false, access: 'edit', tools: [], outputSchema: '' } })
-      if (shape === 'v1') bp.nodes = bp.nodes.filter((n) => !['verify', 'progress'].includes(n.id))
-      if (shape === 'v2') bp.nodes = bp.nodes.filter((n) => n.id !== 'progress')
-      return bp
-    }
-
-    // What earlier versions saved: six nodes, version 1, a plain `npm test` gate.
-    const v1 = older(1, 'v1')
-    expect(isStaleShippedAutopilot(v1)).toBe(true)
-
-    // The merged-result test and repair, but a plan-check agent after every item.
-    expect(isStaleShippedAutopilot(older(2, 'v2'))).toBe(true)
-
-    // The plan gate and a repair agent (versions 3 to 5), with the literal or the templated command.
-    for (const v of [3, 4, 5]) expect(isStaleShippedAutopilot(older(v, 'v3'))).toBe(true)
-    const templated = older(5, 'v3')
-    const tt = templated.nodes.find((n) => n.id === 'tests')!
-    if (tt.kind === 'gate') tt.config.command = '{{test}}'
-    expect(isStaleShippedAutopilot(templated)).toBe(true)
-    // v7: the shape just before the reviewer, untouched.
-    const v7 = older(7, 'v7')
-    const t7 = v7.nodes.find((n) => n.id === 'tests')!
-    if (t7.kind === 'gate') t7.config.command = '{{test}}'
-    expect(isStaleShippedAutopilot(v7)).toBe(true)
-    expect(isStaleShippedAutopilot(current)).toBe(false) // this version
-
-    // The person changed the test command: theirs, left alone.
-    const edited = JSON.parse(JSON.stringify(v1)) as Blueprint
-    const tests = edited.nodes.find((n) => n.id === 'tests')!
-    if (tests.kind === 'gate') tests.config.command = 'pnpm test'
-    expect(isStaleShippedAutopilot(edited)).toBe(false)
-
-    // Or added a node of their own.
-    const extended = JSON.parse(JSON.stringify(v1)) as Blueprint
-    extended.nodes.push({ ...extended.nodes[1], id: 'extra' })
-    expect(isStaleShippedAutopilot(extended)).toBe(false)
-
-    // Some other flow that happens to be called Autopilot, already current.
-    expect(isStaleShippedAutopilot({ ...v1, name: 'Mine' })).toBe(false)
   })
 
   it('says where each agent works: the builder in its own branch, a repairer after a Merge in the scratch copy', () => {

@@ -79,9 +79,16 @@ export function useFloorData(active: boolean): FloorData {
   }, [active, roomKey, refreshRoom])
 
   // A run finishing changes branches and verification; look again right away.
-  // A pull request merging is not a run finishing, so landed plan tasks count too.
-  const landedKey = plans.reduce((n, p) => n + p.tasks.filter((t) => t.status === 'landed').length, 0)
-  const finishedKey = runs.filter((r) => !['running', 'awaiting'].includes(r.status)).length + landedKey
+  const finishedKey = runs.filter((r) => !['running', 'awaiting'].includes(r.status)).length
+  // A pull request merging is not a run finishing: look again at that project alone.
+  const landedKey = plans.map((p) => `${p.projectId}=${p.tasks.filter((t) => t.status === 'landed').length}`).join('|')
+  const planRooms = useRef<string>('')
+  useEffect(() => {
+    if (!active) return
+    const before = new Set(planRooms.current.split('|'))
+    planRooms.current = landedKey
+    for (const entry of landedKey.split('|')) if (entry && !before.has(entry)) void refreshRoom(entry.split('=')[0])
+  }, [active, landedKey, refreshRoom])
   useEffect(() => {
     if (!active) return
     for (const r of rooms) void refreshRoom(r.id)

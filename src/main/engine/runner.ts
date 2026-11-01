@@ -54,6 +54,7 @@ type Finish = Extract<RunEvent, { type: 'run.finished' }>['status']
 /** Below this the CLI cannot even complete one call, so a further step is pointless. */
 /** The smallest spending limit a person may set. */
 const MIN_LIMIT_USD = 0.05
+const MAX_LIVE_RUNS = 4
 const MIN_STEP_USD = 0.02
 const MAX_NODE_EXECUTIONS = 300
 const DEFAULT_AGENT_MINUTES = 30
@@ -162,10 +163,14 @@ export class RunEngine {
     return this.live.get(runId)?.done ?? Promise.resolve()
   }
 
+  hasRoom(): boolean {
+    return this.live.size < MAX_LIVE_RUNS
+  }
+
   async start(a: StartArgs): Promise<{ ok: true; runId: string } | { ok: false; error: string }> {
     const reasons = unrunnableReasons(a.blueprint)
     if (reasons.length) return { ok: false, error: reasons.join(' ') }
-    if (this.live.size >= 4) return { ok: false, error: ENGINE_FULL }
+    if (!this.hasRoom()) return { ok: false, error: ENGINE_FULL }
 
     for (const input of a.blueprint.inputs) {
       if (input.required && !(a.inputs[input.name] ?? '').trim()) {
@@ -245,7 +250,7 @@ export class RunEngine {
     if (!isResumable(view.status)) return { ok: false, error: 'Only an interrupted run can be resumed.' }
     const runId = view.runId
     if (this.live.has(runId)) return { ok: false, error: 'That run is already in progress.' }
-    if (this.live.size >= 4) return { ok: false, error: ENGINE_FULL }
+    if (!this.hasRoom()) return { ok: false, error: ENGINE_FULL }
     if (!fs.existsSync(view.projectPath)) return { ok: false, error: `${view.projectName} is no longer at ${view.projectPath}.` }
 
     const reasons = unrunnableReasons(view.blueprint)

@@ -105,7 +105,8 @@ describe('parallel copies', () => {
       fs.writeFileSync(path.join(req.cwd, `attempt-${n}.txt`), `copy ${n}\n`)
       // Wait until all three are in flight. A fixed sleep raced the time a git
       // worktree takes to create, which varies a lot on a loaded machine.
-      for (let i = 0; i < 300 && fake.live < 3; i++) await sleep(10)
+      // Once one has finished the others can never see three again, hence maxLive, not live.
+      for (let i = 0; i < 2500 && fake.maxLive < 3; i++) await sleep(10)
       return ok({ result: `did it my way (${n})` })
     })
     const { engine, events } = harness(fake)
@@ -357,11 +358,11 @@ describe('parallel copies', () => {
   })
 
   it('stops every copy when the user stops the run, and reports it as stopped, not as a failed join', async () => {
-    const fake = new Fake((req) => abortable(req, 5_000, () => ok()))
+    const fake = new Fake((req) => abortable(req, 60_000, () => ok()))
     const { engine, events } = harness(fake)
     const r = await engine.start(args(tournament()))
     if (!r.ok) throw new Error(r.error)
-    for (let i = 0; i < 100 && fake.live < 3; i++) await sleep(20)
+    for (let i = 0; i < 1250 && fake.live < 3; i++) await sleep(20)
     expect(fake.live).toBe(3)
     engine.cancel(r.runId)
     await engine.whenDone(r.runId)
@@ -421,12 +422,12 @@ describe('the whole tournament: pick, merge, re-test, land', () => {
 describe('resuming inside and after a parallel section', () => {
   /** Run a tournament and stop it while every copy is busy. Returns the stored log. */
   async function interruptedMidSection(): Promise<{ runId: string; store: RunStore; started: RunEvent[] }> {
-    const first = harness(new Fake((req) => abortable(req, 5_000, () => ok())), 'runs-a')
+    const first = harness(new Fake((req) => abortable(req, 60_000, () => ok())), 'runs-a')
     const bp = tournament()
     const r = await first.engine.start(args(bp))
     if (!r.ok) throw new Error(r.error)
-    for (let i = 0; i < 100 && first.events.filter((e) => e.type === 'node.started' && e.nodeId === 'contender').length < 3; i++) await sleep(20)
-    await first.engine.suspendAll()
+    for (let i = 0; i < 1250 && first.events.filter((e) => e.type === 'node.started' && e.nodeId === 'contender').length < 3; i++) await sleep(20)
+    await first.engine.suspendAll(25_000)
     expect(foldRun(first.events)!.status).toBe('interrupted')
     return { runId: r.runId, store: first.store, started: first.events }
   }

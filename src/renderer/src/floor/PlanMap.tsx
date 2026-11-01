@@ -72,7 +72,7 @@ export function PlanMap({
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [via, setVia] = useState<LandVia>('local')
+  const [via, setVia] = useState<LandVia>(run?.landVia ?? 'local')
   const [test, setTest] = useState('')
   const [limit, setLimit] = useState('10')
   const [parallel, setParallel] = useState(2)
@@ -82,6 +82,24 @@ export function PlanMap({
   const closeRef = useRef<HTMLButtonElement>(null)
   // Keyboard and screen reader users land inside the map, not behind it.
   useEffect(() => closeRef.current?.focus(), [])
+  const mapRef = useRef<HTMLDivElement>(null)
+  // Tab goes round the map, never to the board hidden behind it, wherever focus is: a click on
+  // empty space leaves it on the page itself.
+  useEffect(() => {
+    const onTab = (e: KeyboardEvent): void => {
+      const map = mapRef.current
+      if (e.key !== 'Tab' || !map) return
+      const all = [...map.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')]
+      const at = document.activeElement
+      const [start, end] = e.shiftKey ? [all[all.length - 1], all[0]] : [all[0], all[all.length - 1]]
+      if (!map.contains(at) || at === end) {
+        e.preventDefault()
+        start?.focus()
+      }
+    }
+    window.addEventListener('keydown', onTab)
+    return () => window.removeEventListener('keydown', onTab)
+  }, [])
 
   useEffect(() => setTest((t) => t || defaults?.test || ''), [defaults])
 
@@ -140,7 +158,7 @@ export function PlanMap({
   const runStatus = run?.status
   useEffect(() => {
     if (runStatus !== 'finished') return
-    void window.agentShip.readPlan(projectId).then((p) => p && setText(p.text))
+    void window.agentShip.readPlan(projectId).then((p) => p && setText(normalizePlan(p.text)))
   }, [runStatus, projectId])
 
   const tasks = useMemo(() => (text ? parsePlan(text) : []), [text])
@@ -190,6 +208,8 @@ export function PlanMap({
     setAccess(await window.agentShip.githubAccess(projectId))
   }
 
+  // A finished run counts as done, unless the plan has since grown a task it never had.
+  const open = tasks.filter((t) => !t.done && !run?.tasks.some((r) => r.key === t.key && r.status === 'landed'))
   const current = tasks.find((t) => t.id === selected) ?? null
   const currentRun = current ? statusOf(current) : undefined
   const pip = headPip(run, Boolean(graph.cycle))
@@ -216,8 +236,6 @@ export function PlanMap({
       </button>
     )
   } else {
-    // A finished run is done unless the plan has grown a task it never had.
-    const open = run ? tasks.filter((t) => !t.done && !run.tasks.some((r) => r.key === t.key && r.status === 'landed')) : tasks.filter((t) => !t.done)
     action = open.length ? (
       <button type="button" className="btn btn-primary" disabled={busy || Boolean(graph.cycle) || !test.trim() || blockedByAccess} onClick={() => void approve()}>
         <Icon name="check" size={14} /> {busy ? 'Starting…' : 'Approve and run'}
@@ -230,26 +248,7 @@ export function PlanMap({
   }
 
   return (
-    <div
-      className="pm"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Plan for ${projectName}`}
-      onKeyDown={(e) => {
-        // Tab goes round the map, never to the board hidden behind it.
-        if (e.key !== 'Tab') return
-        const all = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')]
-        const first = all[0]
-        const last = all[all.length - 1]
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault()
-          last?.focus()
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault()
-          first?.focus()
-        }
-      }}
-    >
+    <div ref={mapRef} className="pm" role="dialog" aria-modal="true" aria-label={`Plan for ${projectName}`}>
       <header className="pm-head">
         <PipBadge state={pip.state} tone={pip.tone} size={44} />
         <div className="pm-title">
@@ -270,7 +269,7 @@ export function PlanMap({
         </button>
       </header>
 
-      {!run && tasks.length > 0 && (
+      {(!run || run.status === 'finished') && open.length > 0 && (
         <div className="pm-settings">
           <div className="pm-seg" role="group" aria-label="Where finished work lands">
             {(['local', 'pr'] as const).map((v) => (

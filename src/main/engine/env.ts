@@ -20,6 +20,12 @@ const NPM_SCRIPT_VARS = /^(npm_lifecycle_|npm_package_|npm_command$|npm_execpath
  */
 const MODE_VARS = /^node_env$/i
 
+/**
+ * Agent Ship sets this for its own lookups, so a repository cannot plant a git.exe. A project's
+ * commands are the project's business: a test command of `test.bat` has to find its file.
+ */
+const LOOKUP_VARS = /^nodefaultcurrentdirectoryinexepath$/i
+
 const isBinDir = (entry: string): boolean => /(^|[\\/])node_modules[\\/]\.bin[\\/]?$/i.test(entry)
 
 /**
@@ -29,7 +35,7 @@ const isBinDir = (entry: string): boolean => /(^|[\\/])node_modules[\\/]\.bin[\\
  */
 export function projectEnv(base: NodeJS.ProcessEnv, cwd: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
-  for (const [k, v] of Object.entries(base)) if (!NPM_SCRIPT_VARS.test(k) && !MODE_VARS.test(k)) env[k] = v
+  for (const [k, v] of Object.entries(base)) if (!NPM_SCRIPT_VARS.test(k) && !MODE_VARS.test(k) && !LOOKUP_VARS.test(k)) env[k] = v
 
   // Windows keeps the variable's own spelling (Path); keep it rather than adding a second one.
   const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'PATH'

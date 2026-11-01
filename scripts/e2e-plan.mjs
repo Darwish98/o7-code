@@ -262,6 +262,47 @@ try {
   check((await evalJs(`window.agentShip.listRuns().then(l => l.length)`)) === 0, 'and no run has started')
   await shot('4-map')
   if (JOURNEY === 'fail') {
+    // The keyboard, with real key presses: Tab stays in the map, wherever focus was.
+    await send('Page.bringToFront')
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    const press = async (key, code, vk, modifiers = 0) => {
+      await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, modifiers })
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, modifiers })
+      await sleep(40)
+    }
+    const inside = () => evalJs(`document.querySelector('.pm').contains(document.activeElement)`)
+    check(await inside(), 'opening the map puts focus inside it')
+    const count = await evalJs(`document.querySelectorAll('.pm button:not(:disabled), .pm input:not(:disabled), .pm select:not(:disabled), .pm textarea:not(:disabled)').length`)
+    let stayed = true
+    for (let i = 0; i < count + 3; i++) {
+      await press('Tab', 'Tab', 9)
+      stayed &&= await inside()
+    }
+    check(stayed, `Tab goes round the map and never leaves it (${count + 3} presses)`)
+    stayed = true
+    for (let i = 0; i < count + 3; i++) {
+      await press('Tab', 'Tab', 9, 8)
+      stayed &&= await inside()
+    }
+    check(stayed, 'and so does Shift+Tab')
+    const canvas = await evalJs(`(() => { const r = document.querySelector('.pm-canvas').getBoundingClientRect(); return { x: r.right - 20, y: r.bottom - 20 } })()`)
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: canvas.x, y: canvas.y, button: 'left', clickCount: 1 })
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: canvas.x, y: canvas.y, button: 'left', clickCount: 1 })
+    await sleep(100)
+    await press('Tab', 'Tab', 9)
+    check(await inside(), 'and after a click on empty space, Tab comes back into the map')
+    await evalJs(`document.querySelector('.pm-node').focus()`)
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: String.fromCharCode(13) })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    check(await waitFor(() => evalJs(`Boolean(document.querySelector('.pm-side'))`), 3000), 'Enter opens a task from the keyboard')
+    await evalJs(`document.querySelector('.pm-close').focus()`)
+    await press('n', 'KeyN', 78)
+    check(await evalJs(`!document.querySelector('.nt')`), "the board's shortcuts do nothing behind the map")
+    await press('Escape', 'Escape', 27)
+    check(await waitFor(() => evalJs(`!document.querySelector('.pm-side')`), 3000), 'Escape closes the task')
+    check(await evalJs(`Boolean(document.querySelector('.pm'))`), 'and leaves the map open')
+    await shot('4k-keyboard')
+
     // A loop is caught and has to be broken before anything can run.
     const node = (t) => `[...document.querySelectorAll('.pm-node')].find(n => n.textContent.includes(${JSON.stringify(t)})).click()`
     await evalJs(node('Blocker'))

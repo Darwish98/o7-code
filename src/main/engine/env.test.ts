@@ -39,6 +39,11 @@ describe('projectEnv', () => {
     expect(Object.keys(env).sort()).toEqual(['HOME', 'PATH', 'npm_config_registry'])
   })
 
+  it("does not pass Agent Ship's own lookup guard on to a project's commands", () => {
+    const env = projectEnv({ PATH: 'x', NoDefaultCurrentDirectoryInExePath: '1' }, '/p')
+    expect(env.NoDefaultCurrentDirectoryInExePath).toBeUndefined()
+  })
+
   it('keeps the spelling of PATH (Windows calls it Path) instead of adding a second variable', () => {
     const env = projectEnv({ Path: ['C:\\a', ship].join(sep) }, '/p')
     expect(Object.keys(env).filter((k) => k.toLowerCase() === 'path')).toEqual(['Path'])

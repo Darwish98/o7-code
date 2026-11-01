@@ -212,10 +212,16 @@ export function mergeBlockedReason(status: PrStatus | null, raw: string): string
   return `GitHub would not merge it: ${raw}`
 }
 
-/** Where GitHub's base branch is right now, without touching anything local. */
+/** Where GitHub's base branch is right now, without touching anything local. Empty when it cannot be told. */
 export async function remoteTip(cwd: string, base: string, exec: Exec = realExec): Promise<string> {
   const r = await exec('git', ['ls-remote', 'origin', `refs/heads/${base}`], cwd)
   return r.code === 0 ? (r.stdout.trim().split(/\s+/)[0] ?? '') : ''
+}
+
+/** The GitHub commit the last sync fetched: what a proof that follows it is really tested on. */
+export async function syncedTip(cwd: string, base: string, exec: Exec = realExec): Promise<string> {
+  const r = await exec('git', ['rev-parse', `refs/remotes/origin/${base}`], cwd)
+  return r.code === 0 ? r.stdout.trim() : ''
 }
 
 /** Brings the local base branch up to the remote's. Never moves it over uncommitted work. */
@@ -229,7 +235,13 @@ export async function syncBase(cwd: string, base: string, exec: Exec = realExec)
     // Local commits GitHub does not have: the approved plan, once a squash has carried its content
     // over, or an edit made during the run. They were never pushed, so replaying them rewrites nothing
     // anyone else has, and what is already upstream drops out. A conflict is undone, not guessed at.
-    const rebase = await exec('git', ['rebase', '--autostash', `refs/remotes/origin/${base}`], cwd)
+    // No --autostash: a clash on the way back would leave the person's edits in a stash, with no word.
+    // A rebase of their own is theirs, so it is never started on top of, or aborted.
+    const gitDir = (await exec('git', ['rev-parse', '--absolute-git-dir'], cwd)).stdout.trim()
+    if (gitDir && (fs.existsSync(path.join(gitDir, 'rebase-merge')) || fs.existsSync(path.join(gitDir, 'rebase-apply')))) {
+      return { ok: false, error: `A rebase is already in progress on ${base}. Finish or abort it, then try again.` }
+    }
+    const rebase = await exec('git', ['rebase', `refs/remotes/origin/${base}`], cwd)
     if (rebase.code === 0) return { ok: true }
     await exec('git', ['rebase', '--abort'], cwd)
     return { ok: false, error: `${base} could not catch up with GitHub's, so it was left as it was. Reconcile the two, then try again. ${(rebase.stderr || rebase.stdout).trim().slice(0, 200)}` }

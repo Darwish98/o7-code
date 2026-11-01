@@ -55,7 +55,7 @@ describe('project setup', () => {
 
   it('knows a secret file when it sees one', () => {
     for (const f of ['.env', '.env.local', 'a/b/.env.production', 'server.pem', 'x.KEY', 'id_rsa', 'config/credentials.json', '.npmrc', '.netrc']) expect(isSecretFile(f)).toBe(true)
-    for (const f of ['.env.example', 'env.js', 'keys.ts', 'README.md', 'key.txt']) expect(isSecretFile(f)).toBe(false)
+    for (const f of ['.env.example', '.env.sample', '.env.template', 'env.js', 'keys.ts', 'README.md', 'key.txt']) expect(isSecretFile(f)).toBe(false)
   })
 
   it('never touches a folder already in a repository', async () => {

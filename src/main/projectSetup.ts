@@ -33,6 +33,8 @@ venv/
 .env
 .env.*
 !.env.example
+!.env.sample
+!.env.template
 *.pem
 *.key
 *.p12
@@ -50,7 +52,7 @@ Thumbs.db
 *.log
 `
 
-const SECRET_FILE = /(^|\/)(\.env(\.(?!example$)[^/]*)?|[^/]*\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)|credentials\.json|\.npmrc|\.netrc)$/i
+const SECRET_FILE = /(^|\/)(\.env(\.(?!(example|sample|template)$)[^/]*)?|[^/]*\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)|credentials\.json|\.npmrc|\.netrc)$/i
 
 /** Exported for tests. */
 export const isSecretFile = (file: string): boolean => SECRET_FILE.test(file.replace(/\\/g, '/'))
@@ -108,7 +110,8 @@ export async function initRepo(dir: string, exec: Exec = realExec): Promise<Init
   const staged = await exec('git', ['diff', '--cached', '--name-only', '-z'], dir)
   const secrets = staged.stdout.split('\0').filter(isSecretFile)
   if (secrets.length) {
-    await exec('git', ['rm', '--cached', '-q', '--', ...secrets], dir)
+    const unstaged = await exec('git', ['rm', '--cached', '-q', '--', ...secrets], dir)
+    if (unstaged.code !== 0) return { ok: false, error: `Could not keep ${secrets.join(', ')} out of the first commit, so nothing was committed. ${unstaged.stderr.trim().slice(0, 200)}` }
     fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), `${secrets.join('\n')}\n`)
   }
   const commit = await exec('git', [...(await identityArgs(dir)), 'commit', '-m', 'Initial commit'], dir)
