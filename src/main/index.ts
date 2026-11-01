@@ -119,14 +119,35 @@ function ensureHooksInstalled(): void {
   }
 }
 
+function appIcon(): string {
+  return path.join(__dirname, '../../build', process.platform === 'win32' ? 'icon.ico' : 'icon.png')
+}
+
+/**
+ * In development the app runs as electron.exe, whose Start Menu shortcut carries
+ * our app id. Windows draws the taskbar button from a shortcut with the window's
+ * id, not from the window, so that shortcut has to wear Pip too. The installer
+ * makes its own shortcut, so a packaged app does not need this.
+ */
+function brandDevShortcut(): void {
+  if (process.platform !== 'win32' || app.isPackaged) return
+  const lnk = path.join(app.getPath('appData'), 'Microsoft/Windows/Start Menu/Programs/Electron.lnk')
+  if (!fs.existsSync(lnk)) return
+  try {
+    shell.writeShortcutLink(lnk, 'update', { ...shell.readShortcutLink(lnk), icon: appIcon(), iconIndex: 0 })
+  } catch (err) {
+    log.warn('icon', `Could not update the dev shortcut: ${String(err)}`)
+  }
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 900,
     minHeight: 600,
-    backgroundColor: '#F5F4EE',
-    icon: path.join(__dirname, '../../build/icon.png'),
+    backgroundColor: '#F5F0E8',
+    icon: appIcon(),
     title: `Agent Ship (${BUILD})`,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
@@ -538,6 +559,9 @@ function registerIpcHandlers(): void {
 
 app.whenReady().then(() => {
   log.info('start', `Agent Ship ${BUILD}`)
+  // Without its own id, Windows groups the window under electron.exe and shows that icon.
+  if (process.platform === 'win32') app.setAppUserModelId('com.agentship.app')
+  brandDevShortcut()
   ensureHooksInstalled()
 
   runStore = new RunStore(path.join(userDataDir(), 'runs'))

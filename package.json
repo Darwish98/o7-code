@@ -30,6 +30,8 @@
       "out/**/*",
       "hooks/**/*",
       "scripts/**/*",
+      "build/icon.png",
+      "build/icon.ico",
       "package.json"
     ],
     "extraResources": [
@@ -50,7 +52,7 @@
     },
     "win": {
       "target": "nsis",
-      "icon": "build/icon.png"
+      "icon": "build/icon.ico"
     },
     "linux": {
       "target": [
