@@ -107,3 +107,121 @@ export function recordPr(dir: string, rec: PrRecord): PrRecord[] {
   fs.renameSync(tmp, file(dir))
   return list
 }
+
+// --- the whole trip: review, test, merge ----------------------------------------
+//
+// Agent Ship never passes --admin and never force-pushes, so a repository's branch
+// protection decides. A merge GitHub refuses is reported to the person, not worked around.
+
+export type GitHubAccess =
+  | { ok: true; defaultBranch: string; methods: MergeMethod[] }
+  | { ok: false; code: 'no-remote' | 'no-gh' | 'signed-out' | 'not-github' | 'read-only'; reason: string }
+
+export type MergeMethod = 'merge' | 'squash' | 'rebase'
+
+/** Everything needed before promising a merged PR, and if something is missing, the one thing to fix. */
+export async function githubAccess(cwd: string, exec: Exec = realExec): Promise<GitHubAccess> {
+  const gh = await exec('gh', ['--version'], cwd)
+  if (gh.code !== 0) return { ok: false, code: 'no-gh', reason: 'The GitHub CLI (gh) is not installed. Install it from cli.github.com, then run: gh auth login' }
+  const auth = await exec('gh', ['auth', 'status'], cwd)
+  if (auth.code !== 0) return { ok: false, code: 'signed-out', reason: 'The GitHub CLI is not signed in. Run: gh auth login' }
+  const remote = await exec('git', ['remote', 'get-url', 'origin'], cwd)
+  if (remote.code !== 0 || !remote.stdout.trim()) return { ok: false, code: 'no-remote', reason: 'This project has no GitHub repository yet.' }
+  const view = await exec('gh', ['repo', 'view', '--json', 'viewerPermission,defaultBranchRef,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed'], cwd)
+  if (view.code !== 0) return { ok: false, code: 'not-github', reason: `GitHub does not know this repository (${remote.stdout.trim()}). Check that origin points at a GitHub repository you can reach.` }
+  try {
+    const v = JSON.parse(view.stdout) as { viewerPermission?: string; defaultBranchRef?: { name?: string }; mergeCommitAllowed?: boolean; squashMergeAllowed?: boolean; rebaseMergeAllowed?: boolean }
+    if (!['ADMIN', 'MAINTAIN', 'WRITE'].includes(v.viewerPermission ?? '')) {
+      return { ok: false, code: 'read-only', reason: `Your GitHub account can only read this repository (${v.viewerPermission ?? 'no access'}). Ask for write access, or fork it.` }
+    }
+    const methods: MergeMethod[] = [...(v.mergeCommitAllowed ? (['merge'] as const) : []), ...(v.squashMergeAllowed ? (['squash'] as const) : []), ...(v.rebaseMergeAllowed ? (['rebase'] as const) : [])]
+    return { ok: true, defaultBranch: v.defaultBranchRef?.name ?? '', methods }
+  } catch {
+    return { ok: false, code: 'not-github', reason: 'GitHub answered with something unreadable. Try again.' }
+  }
+}
+
+// Starts with a letter or digit, so it can never be read as a command-line flag.
+const REPO_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
+
+/** Only ever on the person's click: a new private repository for a project with no remote. */
+export async function createPrivateRepo(cwd: string, name: string, exec: Exec = realExec): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  if (!REPO_NAME.test(name)) return { ok: false, error: 'A repository name starts with a letter or number, and can only have letters, numbers, dots, dashes and underscores.' }
+  const r = await exec('gh', ['repo', 'create', name, '--private', '--source', '.', '--remote', 'origin', '--push'], cwd)
+  if (r.code !== 0) return { ok: false, error: `GitHub refused: ${(r.stderr || r.stdout).trim().slice(0, 400)}` }
+  return { ok: true, url: r.stdout.trim().split(/\s+/).find((w) => w.startsWith('https://')) ?? '' }
+}
+
+export type ChecksState = 'none' | 'pending' | 'passed' | 'failed'
+
+interface CheckRow {
+  conclusion?: string | null
+  status?: string | null
+  state?: string | null
+}
+
+/** One verdict from GitHub's list of check runs and commit statuses. */
+export function checksState(rows: readonly CheckRow[] | undefined): ChecksState {
+  if (!rows?.length) return 'none'
+  const of = (r: CheckRow): string => (r.conclusion || r.state || r.status || '').toUpperCase()
+  if (rows.some((r) => ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(of(r)))) return 'failed'
+  if (rows.every((r) => ['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(of(r)))) return 'passed'
+  return 'pending'
+}
+
+export interface PrStatus {
+  state: 'OPEN' | 'MERGED' | 'CLOSED'
+  checks: ChecksState
+  headSha: string
+  reviewDecision: string
+  mergeable: string
+}
+
+export async function prStatus(cwd: string, number: number, exec: Exec = realExec): Promise<PrStatus | null> {
+  const r = await exec('gh', ['pr', 'view', String(number), '--json', 'state,headRefOid,reviewDecision,mergeable,statusCheckRollup'], cwd)
+  if (r.code !== 0) return null
+  try {
+    const v = JSON.parse(r.stdout) as { state: PrStatus['state']; headRefOid?: string; reviewDecision?: string; mergeable?: string; statusCheckRollup?: CheckRow[] }
+    return { state: v.state, headSha: v.headRefOid ?? '', reviewDecision: v.reviewDecision ?? '', mergeable: v.mergeable ?? '', checks: checksState(v.statusCheckRollup) }
+  } catch {
+    return null
+  }
+}
+
+export async function commentOnPr(cwd: string, number: number, body: string, exec: Exec = realExec): Promise<void> {
+  await exec('gh', ['pr', 'comment', String(number), '--body-file', '-'], cwd, body)
+}
+
+/**
+ * Merges only the commit that was tested (`--match-head-commit`). A merge commit
+ * is preferred because it keeps the branch's history connected to the base.
+ */
+export async function mergePr(cwd: string, number: number, headSha: string, methods: readonly MergeMethod[], exec: Exec = realExec): Promise<{ ok: true; method: MergeMethod } | { ok: false; error: string }> {
+  const method = methods[0]
+  if (!method) return { ok: false, error: 'This repository allows no merge method.' }
+  const r = await exec('gh', ['pr', 'merge', String(number), `--${method}`, '--match-head-commit', headSha], cwd)
+  if (r.code !== 0) return { ok: false, error: (r.stderr || r.stdout).trim().slice(0, 600) }
+  return { ok: true, method }
+}
+
+/** Why GitHub would not merge, in a person's terms. */
+export function mergeBlockedReason(status: PrStatus | null, raw: string): string {
+  if (status?.reviewDecision === 'REVIEW_REQUIRED') return 'Needs an approving review on GitHub. GitHub does not let an account approve its own pull request.'
+  if (status?.reviewDecision === 'CHANGES_REQUESTED') return 'A reviewer asked for changes on GitHub.'
+  if (status?.mergeable === 'CONFLICTING') return 'Conflicts with the base branch on GitHub.'
+  return `GitHub would not merge it: ${raw}`
+}
+
+/** Brings the local base branch up to the remote's. Never moves it over uncommitted work. */
+export async function syncBase(cwd: string, base: string, exec: Exec = realExec): Promise<{ ok: true } | { ok: false; error: string }> {
+  const fetch = await exec('git', ['fetch', 'origin', `refs/heads/${base}:refs/remotes/origin/${base}`], cwd)
+  if (fetch.code !== 0) return { ok: false, error: `Could not fetch ${base}: ${fetch.stderr.trim().slice(0, 300)}` }
+  const current = (await exec('git', ['rev-parse', '--abbrev-ref', 'HEAD'], cwd)).stdout.trim()
+  if (current === base) {
+    const ff = await exec('git', ['merge', '--ff-only', `refs/remotes/origin/${base}`], cwd)
+    if (ff.code !== 0) return { ok: false, error: `${base} could not fast-forward to GitHub's. Commit or stash your local changes, or reconcile the branches. ${ff.stderr.trim().slice(0, 200)}` }
+    return { ok: true }
+  }
+  const ff = await exec('git', ['fetch', '.', `refs/remotes/origin/${base}:refs/heads/${base}`], cwd)
+  return ff.code === 0 ? { ok: true } : { ok: false, error: `${base} has local commits that GitHub does not. Reconcile them first.` }
+}

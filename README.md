@@ -26,17 +26,25 @@ limit you set.
 - **Playbooks** - repeatable orchestrations (agents, gates, fan-out/join, merge, land), saved as plain JSON in
   `<repo>/.agentship/flows/` so a team shares them. Each card shows its steps, what it guarantees and its last run;
   the node editor (formerly "Blueprints") opens from Edit or Customize and lights up while a playbook runs.
-- **Autopilot** - a switch on each project. It works through a plan file (`planning/PLAN.md`, tick-boxes): one
-  builder session, with the project's own toolchain, goes item after item in its own branch; the tests run; the
-  result is merged and landed on the base branch; it repeats until every item is ticked, then an agent checks the
-  plan really is done. The engine keeps the session going, starts a fresh context when it grows, and stops when
-  sessions stop completing items or your spending limit is reached.
+- **Autopilot** - a switch on each project that opens its plan map. Approve the plan and agents build every task in
+  dependency order, each in its own branch with only its own task as context; tests and an independent reviewer check
+  each one, and finished work lands one task at a time. The earlier one-session loop is still a playbook template.
 - **Interview** - for a project with no plan, an agent interviews you (one question at a time, with options and a
   live "plan so far" panel) and writes `planning/OVERVIEW.md`, `DESIGN.md` and `PLAN.md` after you approve a preview.
 - **Land** - merge a branch into the base in a scratch copy, test the merged result (an agent repairs a failure),
   and only then move the base branch. Your checkout is never touched until that last step.
 - **Usage** - a gauge of the last 7 days of billed tokens against a budget you set. It is an estimate: Claude
   Code does not record your plan's real limit anywhere on disk.
+
+## From a folder to landed code
+
+1. **Add any folder.** One with no git becomes a repository with a first commit and a `.gitignore` that keeps secrets out. A folder already in a repository is never touched.
+2. **An empty project opens an interview.** Any project has a **Plan** button. Where a choice is something you can see, each option shows a small picture, so you can pick by looking.
+3. **See the whole plan as a map** before anything runs: every task, and what it waits for. Edit, add or remove tasks; loops are caught. Nothing runs until you approve.
+4. **Every task is on the board from the start.** Tasks that do not depend on each other build in parallel. A failed task blocks only what depends on it, and says why.
+5. **Land it your way.** On your base branch, or through GitHub: open a PR, test the merged result, wait for checks, then merge only the commit that was tested. Agent Ship never uses `--admin` or force-push, so your branch protection decides.
+
+Why it is built this way: [`planning/ADR-001-plan-map.md`](planning/ADR-001-plan-map.md). What it costs: [`planning/TOKENS.md`](planning/TOKENS.md).
 
 ## How it works
 

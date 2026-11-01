@@ -7,7 +7,7 @@ import { foldRun, type RunEvent } from '../../shared/runs'
 import type { Blueprint } from '../../shared/schema'
 import { emptyBlueprint, fromPattern, PATTERNS } from '../../shared/patterns'
 import { usdCeiling } from '../../shared/blueprint'
-import { buildClaudeArgs, detectLean, NO_LEAN, type LeanFlags, type AgentAdapter, type StepRequest, type StepResult } from './adapter'
+import { buildClaudeArgs, detectLean, NO_LEAN, reportsCumulativeCost, type LeanFlags, type AgentAdapter, type StepRequest, type StepResult } from './adapter'
 import { RunEngine } from './runner'
 import { RunStore } from './store'
 
@@ -462,6 +462,17 @@ describe('run store', () => {
   })
 })
 
+describe('reportsCumulativeCost', () => {
+  it('knows which CLI versions report a running total on resume', () => {
+    expect(reportsCumulativeCost('2.1.310 (Claude Code)')).toBe(true)
+    expect(reportsCumulativeCost('2.1.277 (Claude Code)')).toBe(true)
+    expect(reportsCumulativeCost('2.1.276 (Claude Code)')).toBe(false)
+    expect(reportsCumulativeCost('2.0.999')).toBe(false)
+    expect(reportsCumulativeCost('3.0.0')).toBe(true)
+    expect(reportsCumulativeCost('')).toBe(false)
+  })
+})
+
 describe('claude cli arguments', () => {
   const base: StepRequest = {
     prompt: 'SECRET PROMPT', cwd: '.', sessionId: 'sid', resume: false, model: 'default', access: 'read',
@@ -495,7 +506,7 @@ describe('claude cli arguments', () => {
   })
 
   describe('lean flags (trim what a headless step loads)', () => {
-    const lean: LeanFlags = { excludeDynamic: true, noSlash: true, strictMcp: true, tools: true }
+    const lean: LeanFlags = { ...NO_LEAN, excludeDynamic: true, noSlash: true, strictMcp: true, tools: true }
     const withLean = (over: Partial<StepRequest> = {}): string[] => buildClaudeArgs({ ...base, ...over }, lean)
 
     it('adds nothing when the CLI does not list them (an older CLI must never fail on a flag it lacks)', () => {

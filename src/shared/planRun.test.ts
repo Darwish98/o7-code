@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest'
+import { parsePlan } from './planGraph'
+import { handoffFor, initialRun, landedOf, nextToLand, overallStatus, readyToStart, retryTask, settle, statusLine, syncPlan, type PlanRunState, type TaskStatus } from './planRun'
+
+const TEXT = `- [ ] 1. **Scaffold.**
+      Needs: none
+
+- [ ] 2. **API.**
+      Needs: 1
+
+- [ ] 3. **UI.**
+      Needs: 1
+
+- [ ] 4. **Wire up.**
+      Needs: 2, 3
+
+- [ ] 5. **Docs.**
+      Needs: none
+`
+const tasks = parsePlan(TEXT)
+const OPTS = { projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local' as const, parallel: 2, limitUsd: 10 }
+const start = (): PlanRunState => initialRun(tasks, OPTS, 1)
+const put = (r: PlanRunState, id: string, status: TaskStatus, extra: object = {}): PlanRunState =>
+  settle({ ...r, tasks: r.tasks.map((t) => (t.id === id ? { ...t, status, ...extra } : t)) }, tasks)
+const statusOf = (r: PlanRunState, id: string): TaskStatus => r.tasks.find((t) => t.id === id)!.status
+
+describe('scheduling', () => {
+  it('creates every task up front', () => {
+    expect(start().tasks.map((t) => t.status)).toEqual(['waiting', 'waiting', 'waiting', 'waiting', 'waiting'])
+  })
+
+  it('counts an already ticked item as landed', () => {
+    const r = initialRun(parsePlan(TEXT.replace('- [ ] 1.', '- [x] 1.')), OPTS, 1)
+    expect(statusOf(r, '1')).toBe('landed')
+  })
+
+  it('starts only what has no open dependency, independent tasks in parallel', () => {
+    expect(readyToStart(start(), tasks).map((t) => t.id)).toEqual(['1', '5'])
+  })
+
+  it('never starts a task before everything it needs has landed', () => {
+    let r = put(start(), '1', 'landed')
+    r = put(r, '5', 'landed')
+    expect(readyToStart(r, tasks).map((t) => t.id)).toEqual(['2', '3'])
+    r = put(r, '2', 'landed')
+    r = put(r, '3', 'landing')
+    expect(readyToStart(r, tasks)).toEqual([])
+    r = put(r, '3', 'landed')
+    expect(readyToStart(r, tasks).map((t) => t.id)).toEqual(['4'])
+  })
+
+  it('keeps to the parallel limit', () => {
+    let r = put(start(), '1', 'running')
+    expect(readyToStart(r, tasks).map((t) => t.id)).toEqual(['5'])
+    r = put(r, '5', 'running')
+    expect(readyToStart(r, tasks)).toEqual([])
+  })
+
+  it('starts nothing when the plan has a cycle', () => {
+    const loop = parsePlan('- [ ] 1. **A.**\n      Needs: 2\n\n- [ ] 2. **B.**\n      Needs: 1\n\n- [ ] 3. **C.**\n      Needs: none\n')
+    expect(readyToStart(initialRun(loop, OPTS, 1), loop)).toEqual([])
+  })
+
+  it('starts nothing once stopped', () => {
+    expect(readyToStart({ ...start(), status: 'stopped' }, tasks)).toEqual([])
+  })
+
+  it('lands one at a time', () => {
+    let r = put(start(), '1', 'landing')
+    r = put(r, '5', 'landing')
+    expect(nextToLand(r)?.id).toBe('1')
+    expect(nextToLand(put(r, '1', 'landing', { landRunId: 'x' }))).toBeNull()
+  })
+})
+
+describe('failure', () => {
+  it('blocks everything downstream, and says why', () => {
+    const r = put(start(), '1', 'failed')
+    expect(statusOf(r, '2')).toBe('blocked')
+    expect(statusOf(r, '4')).toBe('blocked')
+    expect(r.tasks.find((t) => t.id === '4')!.reason).toBe('Blocked by 1. Scaffold')
+  })
+
+  it('leaves independent tasks free to go', () => {
+    const r = put(start(), '1', 'failed')
+    expect(statusOf(r, '5')).toBe('waiting')
+    expect(readyToStart(r, tasks).map((t) => t.id)).toEqual(['5'])
+  })
+
+  it('unblocks when the failed task is retried', () => {
+    const r = retryTask(put(start(), '1', 'failed'), tasks, 'scaffold')
+    expect(statusOf(r, '1')).toBe('waiting')
+    expect(statusOf(r, '2')).toBe('waiting')
+    expect(r.status).toBe('running')
+  })
+
+  it('retries a built branch by landing it again, not rebuilding', () => {
+    const r = retryTask(put(start(), '1', 'failed', { branch: 'b', runId: 'r' }), tasks, 'scaffold')
+    expect(statusOf(r, '1')).toBe('landing')
+    expect(r.tasks[0].runId).toBe('r')
+  })
+
+  it('reports blocked when nothing can move', () => {
+    let r = put(start(), '1', 'failed')
+    r = put(r, '5', 'landed')
+    expect(overallStatus(r)).toBe('blocked')
+    expect(statusLine({ ...r, status: 'blocked' })).toBe('1 of 5 landed. 1 needs you, 3 blocked')
+  })
+})
+
+describe('progress', () => {
+  it('finishes when all have landed', () => {
+    const r = { ...start(), tasks: start().tasks.map((t) => ({ ...t, status: 'landed' as const })) }
+    expect(overallStatus(r)).toBe('finished')
+    expect(landedOf(r)).toBe(5)
+  })
+
+  it('stops at the spending limit once nothing is in flight', () => {
+    const r = put(start(), '1', 'landed', { costUsd: 11 })
+    expect(overallStatus(r)).toBe('budget')
+    expect(overallStatus(put(r, '5', 'running'))).toBe('running')
+  })
+
+  it('hands over one line per direct dependency, never more', () => {
+    let r = put(start(), '2', 'landed', { summary: 'Built the API.\nIt has tests.' })
+    r = put(r, '3', 'landed', { summary: 'x'.repeat(900) })
+    r = put(r, '1', 'landed', { summary: 'NOT A DIRECT DEPENDENCY' })
+    const h = handoffFor(r, tasks[3])
+    expect(h).toContain('- 2. API: Built the API. It has tests.')
+    expect(h).not.toContain('NOT A DIRECT')
+    expect(h.length).toBeLessThan(400)
+  })
+})
+
+describe('editing a running plan', () => {
+  it('never duplicates a task', () => {
+    const r = syncPlan(put(start(), '1', 'running', { runId: 'r' }), tasks)
+    expect(r.tasks).toHaveLength(5)
+    expect(r.tasks[0].runId).toBe('r')
+  })
+
+  it('keeps a task through a rename, by its number', () => {
+    const edited = parsePlan(TEXT.replace('**API.**', '**Backend.**'))
+    const r = syncPlan(put(start(), '2', 'landed', { costUsd: 3 }), edited)
+    expect(r.tasks).toHaveLength(5)
+    expect(r.tasks[1]).toMatchObject({ title: 'Backend', status: 'landed', costUsd: 3 })
+  })
+
+  it('keeps a task through a renumbering, by its title', () => {
+    const edited = parsePlan(TEXT.replace('2. **API.**', '9. **API.**').replace('Needs: 2, 3', 'Needs: 9, 3'))
+    const r = syncPlan(put(start(), '2', 'landed'), edited)
+    expect(r.tasks.find((t) => t.title === 'API')).toMatchObject({ id: '9', status: 'landed' })
+    expect(r.tasks).toHaveLength(5)
+  })
+
+  it('adds a new item and drops a removed one that never started', () => {
+    const edited = parsePlan(`${TEXT.replace(/- \[ \] 5\.[\s\S]*$/, '')}- [ ] 6. **New.**\n      Needs: none\n`)
+    const r = syncPlan(start(), edited)
+    expect(r.tasks.map((t) => t.id)).toEqual(['1', '2', '3', '4', '6'])
+  })
+
+  it('keeps a removed item that is already running, so it can finish', () => {
+    const edited = parsePlan(TEXT.replace(/- \[ \] 5\.[\s\S]*$/, ''))
+    const r = syncPlan(put(start(), '5', 'running', { runId: 'r' }), edited)
+    expect(r.tasks.find((t) => t.id === '5')?.runId).toBe('r')
+  })
+})

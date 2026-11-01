@@ -15,7 +15,7 @@ import { brainTools, mcpConfigJson } from '../../shared/brain'
 import { ranNoTests, repairFeedback } from '../../shared/gateParse'
 import { planProgress, type PlanProgress } from '../../shared/planProgress'
 import { RESOLVER_PROMPT } from '../../shared/patterns'
-import { foldRun, isResumable, promptVars, type NodeRun, type RunEvent, type RunView } from '../../shared/runs'
+import { BASE_MOVED, ENGINE_FULL, foldRun, isResumable, promptVars, type NodeRun, type RunEvent, type RunView } from '../../shared/runs'
 import type { Blueprint, BlueprintNode } from '../../shared/schema'
 import { killTree, type AgentAdapter, type StepResult } from './adapter'
 import { missingPackageHint, syncDependencies, type Installer } from './deps'
@@ -165,7 +165,7 @@ export class RunEngine {
   async start(a: StartArgs): Promise<{ ok: true; runId: string } | { ok: false; error: string }> {
     const reasons = unrunnableReasons(a.blueprint)
     if (reasons.length) return { ok: false, error: reasons.join(' ') }
-    if (this.live.size >= 4) return { ok: false, error: 'Four runs are already in progress. Let one finish first.' }
+    if (this.live.size >= 4) return { ok: false, error: ENGINE_FULL }
 
     for (const input of a.blueprint.inputs) {
       if (input.required && !(a.inputs[input.name] ?? '').trim()) {
@@ -245,7 +245,7 @@ export class RunEngine {
     if (!isResumable(view.status)) return { ok: false, error: 'Only an interrupted run can be resumed.' }
     const runId = view.runId
     if (this.live.has(runId)) return { ok: false, error: 'That run is already in progress.' }
-    if (this.live.size >= 4) return { ok: false, error: 'Four runs are already in progress. Let one finish first.' }
+    if (this.live.size >= 4) return { ok: false, error: ENGINE_FULL }
     if (!fs.existsSync(view.projectPath)) return { ok: false, error: `${view.projectName} is no longer at ${view.projectPath}.` }
 
     const reasons = unrunnableReasons(view.blueprint)
@@ -443,6 +443,9 @@ export class RunEngine {
             jsonSchema: node.config.outputSchema,
             pluginDirs: brainOn ? [this.deps.brainDir!] : undefined,
             mcpConfig: mcp.length ? mcpConfigJson(mcp, process.platform) : undefined,
+            stableInstructions: node.config.system ? renderTemplate(node.config.system, vars) : undefined,
+            effort: node.config.effort,
+            leanTools: node.config.leanTools,
             env: {
               AGENT_SHIP_NAME: node.label || node.config.role,
               AGENT_SHIP_ROLE: node.config.role,
@@ -615,6 +618,8 @@ export class RunEngine {
       let detail = ''
       let by: 'command' | 'human' | 'agent' = 'command'
       let stop: Stop | undefined
+      let gateCost = 0
+      let gateTokens = 0
 
       if (node.config.check === 'human') {
         by = 'human'
@@ -674,6 +679,8 @@ export class RunEngine {
             reserved -= capUsd
           }
           spent += res.costUsd
+          gateCost = res.costUsd
+          gateTokens = res.tokens
           if (res.cancelled) {
             stop = stopOf(c)
             detail = 'Cancelled.'
@@ -754,7 +761,7 @@ export class RunEngine {
       if (hint) detail = `${detail}
 
 ${hint}`
-      emit({ type: 'gate.result', at: this.now(), runId, nodeId: node.id, attempt, pass, by, detail: clip(detail, 6_000) })
+      emit({ type: 'gate.result', at: this.now(), runId, nodeId: node.id, attempt, pass, by, detail: clip(detail, 6_000), costUsd: gateCost, tokens: gateTokens })
       if (stop) return { stop }
       if (c.signal.aborted) return { stop: stopOf(c) }
 
@@ -1167,7 +1174,7 @@ ${hint}` : repairFeedback(detail)
           if (!integ) return failed('Nothing to land: a Merge step has to run first.')
           if (integ.base !== base) return failed(`This Land step targets ${base} but the merge was into ${integ.base}.`)
           const holder = await git.worktreeHolding(a.projectPath, base)
-          const moved = `${base} moved while this was landing, so it was left alone. Run it again.`
+          const moved = `${base} ${BASE_MOVED}, so it was left alone. Run it again.`
           if (holder) {
             // The branch is checked out somewhere, so it has to move together with its files.
             //

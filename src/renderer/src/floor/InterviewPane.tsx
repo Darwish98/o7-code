@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
+import { OptionPreview } from './OptionPreview'
 import type { InterviewOption, InterviewState, PackageFile, SectionState } from '../../../shared/interview'
 
 type Phase = 'intro' | 'chat' | 'preview'
@@ -130,13 +131,10 @@ export function InterviewPane({
   if (phase === 'intro') {
     return (
       <>
-        <p className="rd-note">
-          An agent interviews you about the idea, one question at a time, and pins it down into a full plan for {projectName}: overview, design and a numbered, checkable build plan.
-          It looks at the repository first, so it will not ask what it can find out itself. It is capped at about $1.50, and nothing is written until you approve it.
-        </p>
+        <p className="rd-note">One question at a time, until {projectName} has a full plan. Up to about $1.50. Nothing is written until you approve it.</p>
         <label className="modal-field">
-          The idea, as rough as you like (optional)
-          <textarea rows={4} placeholder="e.g. A tool that tells me which of my branches are safe to delete." value={idea} onChange={(e) => setIdea(e.target.value)} />
+          What do you want to build?
+          <textarea rows={4} autoFocus placeholder="As rough as you like. e.g. A tool that tells me which of my branches are safe to delete." value={idea} onChange={(e) => setIdea(e.target.value)} />
         </label>
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose}>
@@ -219,12 +217,22 @@ export function InterviewPane({
             {pending && <div className="iv-msg iv-agent iv-thinking">Thinking…</div>}
           </div>
           {options.length > 0 && canAnswer && (
-            <div className="iv-options">
+            <div className={`iv-options${options.some((o) => o.preview) ? ' iv-options-visual' : ''}`} role="group" aria-label="Options">
               {options.map((o) => (
-                <button key={o.label} type="button" className="iv-option" title={o.detail} onClick={() => void send(o.detail ? `${o.label} - ${o.detail}` : o.label)}>
-                  <strong>{o.label}</strong>
-                  {o.recommended && <span className="iv-rec">recommended</span>}
-                  {o.detail && <span className="iv-detail">{o.detail}</span>}
+                <button
+                  key={o.label}
+                  type="button"
+                  className={`iv-option${o.preview ? ' iv-option-visual' : ''}${o.recommended ? ' iv-option-rec' : ''}`}
+                  title={o.detail}
+                  aria-label={`${o.label}${o.recommended ? ' (recommended)' : ''}${o.detail ? `. ${o.detail}` : ''}`}
+                  onClick={() => void send(o.detail ? `${o.label} - ${o.detail}` : o.label)}
+                >
+                  {o.preview && <OptionPreview preview={o.preview} />}
+                  <span className="iv-option-text">
+                    <strong>{o.label}</strong>
+                    {o.recommended && <em>Recommended</em>}
+                    {o.detail && <small>{o.detail}</small>}
+                  </span>
                 </button>
               ))}
             </div>

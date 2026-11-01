@@ -106,6 +106,8 @@ export interface LandOptions {
   repairFailures?: boolean
   /** Dollars the conflict resolver, and each repair attempt, may spend (only used if needed). */
   maxUsd?: number
+  /** Stop once the merged result has passed, leaving the base branch alone: a pull request will land it. */
+  proveOnly?: boolean
 }
 
 /** How many times a failing merged result is repaired before landing gives up. */
@@ -209,7 +211,7 @@ export function buildLandBlueprint(o: LandOptions): Blueprint {
     })
     edges.push(edge('verify', 'repair', 'verdict', 'fail'), edge('repair', 'verify', 'branch'))
   }
-  add({ id: 'land', kind: 'land', label: `Land on ${clip(o.base, 24)}`, position: at(col++), config: { baseBranch: o.base } })
+  if (!o.proveOnly) add({ id: 'land', kind: 'land', label: `Land on ${clip(o.base, 24)}`, position: at(col++), config: { baseBranch: o.base } })
 
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -559,6 +561,116 @@ export const PATTERNS: readonly Blueprint[] = [SUPERVISOR, LAND_PATTERN, PIPELIN
 
 export const PLAN_FLOW = '__plan__'
 
+/** The flow of one task of an approved plan. Landing is separate, one at a time, so parallel tasks never race for the base branch. */
+export const PLAN_TASK_FLOW = '__plantask__'
+
+/** The same for every task, and free of anything that varies, so it stays one cached prefix across all of them. */
+const TASK_BUILD_SYSTEM = [
+  'You are building one task of a larger plan, in your own branch. Other agents are building other tasks at the',
+  'same time, so stay inside your task: do not start on, or restructure for, anything else.',
+  '',
+  'Read only what the task needs. Read planning/LESSONS.md if it exists (rules this project learned from its',
+  'mistakes: follow them), and planning/DESIGN.md when the task depends on how the pieces fit.',
+  '',
+  'Work with your skills: spec-first (turn the "Done when" line into a failing test, then build),',
+  'verify-before-done (run the test command and the task\'s own `Check:` command if it has one, and read the',
+  'output), debug-systematically when something fails, current-docs before using a library API this repository',
+  'does not already use, and check-in-browser for anything a user sees.',
+  '',
+  'When it is built and verified, tick YOUR task in the plan file (change its `- [ ]` to `- [x]`, nothing else in',
+  'that file) and reply in two sentences: what you built, and what you verified and how. The next task is told',
+  'exactly those two sentences. If you fixed a mistake this project could make again, add one rule to',
+  'planning/LESSONS.md.',
+  '',
+  'If you cannot go on without a decision only a person can make, stop cleanly and end your reply with one line',
+  'that starts `QUESTION:`; do not tick the task. The answer comes back to this same session.',
+  '',
+  'Commands: you can run the project\'s whole toolchain (install, build, test, scripts). Run each command plainly',
+  'from the project root: commands with `cd`, pipes, `&&` or redirects are refused. If you are unsure a package or',
+  'version exists, look it up instead of guessing. Do not run `git commit` or `git push`: your work is committed',
+  'for you.',
+  '',
+  'How your work is checked afterwards: the test command runs on your branch and FAILS if no tests run at all; an',
+  'independent reviewer reads your diff against the task; the merged result is tested again before it lands. So',
+  'the project needs a working test setup and real tests for what you built. Declare every package you import.',
+  'Never edit the test script or switch tests off: such edits are refused.'
+].join('\n')
+
+const TASK_BUILD_PROMPT = [
+  'The plan file is {{plan}}. The test command is `{{test}}`.',
+  '',
+  'Earlier tasks you build on:',
+  '{{handoff}}',
+  '',
+  'YOUR TASK:',
+  '{{task}}'
+].join('\n')
+
+const TASK_REVIEW_PROMPT = [
+  'You are the reviewer. Another agent just built this task on this branch. You did not write it and you change',
+  'nothing: judge only what is on disk.',
+  '',
+  'The task:',
+  '{{task}}',
+  '',
+  'Look at `git diff {{base}}...HEAD --stat`, then the diff itself. Read planning/LESSONS.md if it exists.',
+  'Accept only if the change does what the task\'s "Done when" says; there are tests that would fail without the',
+  'change; no test was weakened, skipped or deleted; no rule in LESSONS.md is broken; and nothing is dangerous',
+  '(secrets in code, destructive commands, swallowed errors). Nothing changed at all: reject.',
+  '',
+  'Reply with JSON {"done": boolean, "reason": string}. done = true when there are no blockers. When false, reason',
+  'lists each blocker with its file and what to do, briefly. Do not praise and do not restate the diff.'
+].join('\n')
+
+/**
+ * One plan task, built and checked: a fresh, narrowly scoped session gets only its
+ * own task and a line about each dependency. It ends with a branch that passed;
+ * the plan scheduler lands those one at a time.
+ */
+export function buildTaskBlueprint(): Blueprint {
+  const build = withBrain(withMinutes(agent('build', 'Builder', TASK_BUILD_PROMPT, 1, { worktree: true, edit: true, model: 'sonnet', maxTokens: 3_000_000, maxUsd: 3, tools: BUILDER_TOOLS }), 45))
+  if (build.kind === 'agent') build.config = { ...build.config, system: TASK_BUILD_SYSTEM, effort: 'high', leanTools: true }
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    name: 'Plan task',
+    description: 'One task of an approved plan: a builder in its own branch, the tests, and an independent reviewer.',
+    version: 1,
+    defaultBudget: { maxUsd: 1 },
+    inputs: [
+      { name: 'plan', label: 'Plan file', required: true },
+      { name: 'base', label: 'Base branch', required: true },
+      { name: 'test', label: 'Test command', required: true },
+      { name: 'task', label: 'Task', required: true },
+      { name: 'handoff', label: 'Earlier tasks', required: false }
+    ],
+    nodes: [
+      trigger(),
+      build,
+      {
+        id: 'ask', kind: 'gate', label: 'Question for you?', position: at(1.5), budget: { maxRetries: 6 },
+        config: { check: 'human', askOnly: true, command: '', instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
+      },
+      {
+        id: 'tests', kind: 'gate', label: 'Tests pass', position: at(2), budget: { maxRetries: 3 },
+        config: { check: 'command', command: '{{test}}', requireTests: true, instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
+      },
+      {
+        id: 'review', kind: 'gate', label: 'Independent review', position: at(2.5), budget: { maxRetries: 3, maxUsd: 0.6 },
+        config: { check: 'agent', repairOnFail: true, command: '', instructions: '', agentPrompt: TASK_REVIEW_PROMPT, agentModel: 'sonnet', agentTools: REVIEWER_TOOLS }
+      }
+    ],
+    edges: [
+      edge('start', 'build', 'control'),
+      edge('build', 'ask', 'branch'),
+      edge('ask', 'tests', 'verdict', 'pass'),
+      edge('ask', 'build', 'verdict', 'fail'),
+      edge('tests', 'review', 'verdict', 'pass'),
+      edge('tests', 'build', 'verdict', 'fail'),
+      edge('review', 'build', 'verdict', 'fail')
+    ]
+  }
+}
+
 /**
  * A one-agent flow that turns a rough idea into a detailed plan and saves it
  * into the repository, so the Floor's Autopilot switch has something to
@@ -584,8 +696,10 @@ export function buildPlanBlueprint(): Blueprint {
     `documents, not padding. Skip ${DESIGN_FILE} only if the idea is too small to`,
     'have a "design" (e.g. a single script). Be specific in the plan: name real',
     'files, commands and behaviour, not vague goals. Each plan item must be small',
-    'enough that a single agent could build, test and land it in one pass, and',
-    'earlier items must unblock later ones.',
+    'enough that a single agent could build, test and land it in one pass. Write each',
+    'as `- [ ] N. **Title.**` with a "Done when:" line and a "Needs:" line indented under',
+    'it, and a blank line between items. "Needs:" names the item numbers it truly depends',
+    'on (or "none"): items that touch unrelated things get built at the same time.',
     '',
     'If the idea is ambiguous, record the assumption you made under Assumptions in',
     `${OVERVIEW_FILE} rather than leaving it open.`,

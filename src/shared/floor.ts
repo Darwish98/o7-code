@@ -1,11 +1,12 @@
 // The Floor's brain. Pure: plain data in, ranked work items out, so the rules
 // for "what needs a human" can be tested without a window. See
 // planning/FLOOR_DESIGN.md for why work is organised into these four lanes.
+import type { PlanRunState, TaskRun } from './planRun'
 import { LAND_FLOW } from './patterns'
 import { isActive, type NodeState, type RunView } from './runs'
 
-export type Lane = 'needs' | 'running' | 'ready' | 'done'
-export const LANES: readonly Lane[] = ['needs', 'running', 'ready', 'done']
+export type Lane = 'needs' | 'planned' | 'running' | 'ready' | 'done'
+export const LANES: readonly Lane[] = ['needs', 'planned', 'running', 'ready', 'done']
 
 /** A branch older than this is probably somebody's abandoned experiment. */
 export const STALE_BRANCH_MS = 14 * 24 * 60 * 60 * 1000
@@ -53,6 +54,8 @@ export interface FloorInput {
   branches: BranchLite[]
   /** Failed runs the user has already looked at and dismissed. */
   acknowledged: ReadonlySet<string>
+  /** Approved plans. Their tasks are on the board from the start, even before any agent runs. */
+  plans?: readonly PlanRunState[]
 }
 
 export type Verification =
@@ -88,7 +91,7 @@ export interface WorkItem {
   id: string
   /** What the card's main action works on: the part that decided its lane. The
    *  other parts (see `parts`) ride along on the same card. */
-  kind: 'run' | 'session' | 'branch'
+  kind: 'run' | 'session' | 'branch' | 'plan'
   lane: Lane
   projectId: string
   title: string
@@ -108,6 +111,8 @@ export interface WorkItem {
   parts: TaskPart[]
   /** The run that is landing (or tried to land) this branch. */
   landRun?: RunView
+  /** A task of an approved plan that has no run yet, or needs a person without one. */
+  planTask?: TaskRun
   /** Sessions or runs that produced this branch. */
   authors: string[]
   /** The real sessions behind `authors`, so a stage can open them. */
@@ -276,6 +281,38 @@ export function pipelineForBranch(verification: Verification, authors: string[],
   ]
 }
 
+/**
+ * The tasks of a plan that nothing else on the board shows: waiting, blocked, or
+ * stuck on a pull request. Once a task has a run, branch or landing, that card is
+ * the task, so it is never on the board twice.
+ */
+function planItems(plan: PlanRunState): WorkItem[] {
+  if (plan.status === 'finished') return []
+  return plan.tasks.flatMap((t, i): WorkItem[] => {
+    const attention = t.status === 'attention' || (t.status === 'failed' && !t.runId)
+    if (t.status !== 'waiting' && t.status !== 'blocked' && !attention) return []
+    return [
+      {
+        id: `plan:${plan.projectId}:${t.key}`,
+        kind: 'plan',
+        lane: attention ? 'needs' : 'planned',
+        projectId: plan.projectId,
+        title: t.title,
+        subtitle: `Task ${t.id}`,
+        updatedAt: plan.startedAt,
+        reasons: attention ? [t.reason ?? 'Needs you'] : [],
+        // In plan order: the next to start sits at the top.
+        priority: attention ? 70 : -i,
+        pipeline: [],
+        parts: [],
+        authors: [],
+        authorSessions: [],
+        planTask: t
+      }
+    ]
+  })
+}
+
 function runItem(run: RunView, acknowledged: ReadonlySet<string>): WorkItem {
   const nameOf = (id?: string): string => {
     const n = run.blueprint.nodes.find((x) => x.id === id)
@@ -363,6 +400,8 @@ export function deriveFloor(input: FloorInput): FloorModel {
     if (item.lane === 'done' && now - item.updatedAt > DONE_WINDOW_MS) continue
     items.push(item)
   }
+
+  for (const plan of input.plans ?? []) items.push(...planItems(plan))
 
   const sessionsOf = new Map<string, SessionLite[]>()
   for (const s of sessions) {
@@ -543,7 +582,7 @@ export function deriveFloor(input: FloorInput): FloorModel {
   const tasks = [...groups.entries()].map(([key, members]) => (members.length === 1 ? members[0] : combineTask(key, members)))
   for (const t of tasks) t.parts = partsOf(t)
 
-  const byLane: Record<Lane, WorkItem[]> = { needs: [], running: [], ready: [], done: [] }
+  const byLane: Record<Lane, WorkItem[]> = { needs: [], planned: [], running: [], ready: [], done: [] }
   for (const it of tasks) byLane[it.lane].push(it)
   for (const lane of LANES) byLane[lane].sort((a, b) => b.priority - a.priority || b.updatedAt - a.updatedAt)
 
@@ -556,10 +595,10 @@ export function deriveFloor(input: FloorInput): FloorModel {
   return { items: tasks, byLane, hiddenOlder, spendTodayUsd, attentionByProject }
 }
 
-const LANE_RANK: Record<Lane, number> = { needs: 3, running: 2, ready: 1, done: 0 }
+const LANE_RANK: Record<Lane, number> = { needs: 3, running: 2, ready: 1, planned: 0, done: 0 }
 /** Which part a card is "about" when parts are equally urgent: landing a branch
  *  beats a session, which beats the flow that happened to produce it. */
-const KIND_RANK: Record<WorkItem['kind'], number> = { branch: 3, session: 2, run: 1 }
+const KIND_RANK: Record<WorkItem['kind'], number> = { branch: 3, session: 2, run: 1, plan: 0 }
 
 /**
  * Folds the items that belong to one task into a single card. The part that is

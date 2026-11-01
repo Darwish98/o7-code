@@ -2,6 +2,10 @@
 // (the runner) deals in StepRequest / StepResult, so a second vendor later is
 // a second adapter, not a rewrite.
 import { execFile, spawn, spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { projectEnv } from './env'
 
 export interface StepRequest {
@@ -24,6 +28,11 @@ export interface StepRequest {
   pluginDirs?: string[]
   /** MCP servers for this step only, as `--mcp-config` JSON. Nothing else is loaded alongside them. */
   mcpConfig?: string
+  /** Instructions that never change between tasks. They go in the system prompt, so a later task reads them from cache; over stdin they are rewritten every time. */
+  stableInstructions?: string
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  /** An edit step that declares its tool set, instead of receiving every built-in tool's definition. */
+  leanTools?: boolean
 }
 
 export interface StepResult {
@@ -48,6 +57,8 @@ export interface AgentAdapter {
 }
 
 const READ_TOOLS = ['Read', 'Glob', 'Grep']
+/** ToolSearch stays in: without it, any MCP server's whole schema loads up front. */
+const BUILD_TOOLS = [...READ_TOOLS, 'Bash', 'Edit', 'Write', 'ToolSearch']
 
 /**
  * Flags that only trim what a headless step loads before it does any work.
@@ -64,8 +75,21 @@ export interface LeanFlags {
   strictMcp: boolean
   /** Restricts the built-in tool set (read-only steps), so unused tool schemas are not sent. */
   tools: boolean
+  /** Stable instructions can go in the system prompt, where other sessions can reuse them from cache. */
+  appendFile: boolean
+  effort: boolean
+  /** A resumed session reports its running total, not that call's cost (CLI 2.1.277 and later). */
+  cumulativeCost: boolean
 }
-export const NO_LEAN: LeanFlags = { excludeDynamic: false, noSlash: false, strictMcp: false, tools: false }
+export const NO_LEAN: LeanFlags = { excludeDynamic: false, noSlash: false, strictMcp: false, tools: false, appendFile: false, effort: false, cumulativeCost: false }
+
+/** Exported for tests. `claude --version` prints e.g. "2.1.310 (Claude Code)". */
+export function reportsCumulativeCost(version: string): boolean {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(version)
+  if (!m) return false
+  const [a, b, c] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  return a > 2 || (a === 2 && (b > 1 || (b === 1 && c >= 277)))
+}
 
 let leanCache: Promise<LeanFlags> | undefined
 
@@ -76,12 +100,16 @@ export function detectLean(): Promise<LeanFlags> {
     execFile('claude', ['--help'], { timeout: 15_000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
       if (err && !stdout) return resolve(NO_LEAN)
       const has = (flag: string): boolean => stdout.includes(flag)
-      resolve({
+      execFile('claude', ['--version'], { timeout: 15_000, windowsHide: true }, (_e, version) => resolve({
         excludeDynamic: has('--exclude-dynamic-system-prompt-sections'),
         noSlash: has('--disable-slash-commands'),
         strictMcp: has('--strict-mcp-config'),
-        tools: has('--tools')
-      })
+        tools: has('--tools'),
+        // The help text writes it as --append-system-prompt[-file] in places.
+        appendFile: has('--append-system-prompt-file') || has('--append-system-prompt[-file]'),
+        effort: has('--effort'),
+        cumulativeCost: reportsCumulativeCost(String(version ?? ''))
+      }))
     })
   })
   return leanCache
@@ -92,10 +120,12 @@ const toolName = (rule: string): string => rule.replace(/\(.*$/s, '')
 
 /** Exported for tests: the exact CLI surface the engine relies on (see
  *  planning/spikes/claude-cli.md). The prompt itself goes over stdin, never argv. */
-export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN): string[] {
+export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN, stableFile?: string): string[] {
   const args = ['-p', '--output-format', 'json']
   args.push(req.resume ? '--resume' : '--session-id', req.sessionId)
   if (req.model && req.model !== 'default') args.push('--model', req.model)
+  if (req.effort && lean.effort) args.push('--effort', req.effort)
+  if (stableFile) args.push('--append-system-prompt-file', stableFile)
   if (lean.excludeDynamic) args.push('--exclude-dynamic-system-prompt-sections')
   // Skills and MCP tools are only kept for a step that was explicitly given one.
   const skills = Boolean(req.pluginDirs?.length) || req.tools.some((t) => toolName(t) === 'Skill')
@@ -111,6 +141,9 @@ export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN): st
   // ~9.5k tokens of context per call, output still valid).
   if (lean.tools && req.access === 'read') {
     args.push('--tools', ...new Set([...READ_TOOLS, ...req.tools.map(toolName)]))
+  }
+  if (lean.tools && req.access === 'edit' && req.leanTools) {
+    args.push('--tools', ...new Set([...BUILD_TOOLS, ...(skills ? ['Skill'] : [])]))
   }
   // Nothing is ever allowed to prompt: a step that would ask is denied, and
   // the denial shows up in its result rather than hanging a headless run.
@@ -162,9 +195,28 @@ interface CliJson {
   usage?: { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number }
 }
 
+let stableDir: string | undefined
+
+/** One file per distinct text: identical bytes, so every task shares the same cached prefix. */
+function stableFileFor(text: string): string {
+  // A folder only this process made: anything in it becomes an agent's system prompt.
+  stableDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-stable-'))
+  const file = path.join(stableDir, `${crypto.createHash('sha1').update(text).digest('hex').slice(0, 16)}.md`)
+  if (!fs.existsSync(file)) fs.writeFileSync(file, text)
+  return file
+}
+
 export class ClaudeCodeAdapter implements AgentAdapter {
+  /** Each session's running total so far, to turn the CLI's total into this call's cost. */
+  private readonly sessionTotals = new Map<string, number>()
+
   async run(req: StepRequest): Promise<StepResult> {
     const lean = await detectLean()
+    const stable = req.stableInstructions && lean.appendFile ? stableFileFor(req.stableInstructions) : undefined
+    // Where the flag is missing, the instructions travel with the prompt instead.
+    const prompt = req.stableInstructions && !stable ? `${req.stableInstructions}
+
+${req.prompt}` : req.prompt
     const [bin, ...prefix] = commandPrefix()
     const base: StepResult = {
       ok: false,
@@ -180,7 +232,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     return new Promise((resolve) => {
       if (req.signal.aborted) return resolve({ ...base, cancelled: true, error: 'Cancelled before it started.' })
 
-      const child = spawn(bin, [...prefix, ...buildClaudeArgs(req, lean)], {
+      const child = spawn(bin, [...prefix, ...buildClaudeArgs(req, lean, stable)], {
         cwd: req.cwd,
         windowsHide: true,
         env: projectEnv({ ...process.env, ...req.env }, req.cwd),
@@ -229,12 +281,15 @@ export class ClaudeCodeAdapter implements AgentAdapter {
 
         const u = json.usage ?? {}
         const budgetExhausted = json.subtype === 'error_max_budget_usd' || json.terminal_reason === 'budget_exhausted'
+        const total = json.total_cost_usd ?? 0
+        const prior = lean.cumulativeCost && req.resume ? (this.sessionTotals.get(req.sessionId) ?? 0) : 0
+        if (lean.cumulativeCost && total > 0) this.sessionTotals.set(req.sessionId, total)
         resolve({
           ...base,
           ok: code === 0 && !json.is_error,
           result: json.result ?? '',
           structured: json.structured_output,
-          costUsd: json.total_cost_usd ?? 0,
+          costUsd: Math.max(0, total - prior),
           tokens: (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
           sessionId: json.session_id ?? req.sessionId,
           denials: (json.permission_denials ?? []).map((d) => `${d.tool_name ?? 'tool'}: ${String(d.tool_input?.command ?? d.tool_input?.file_path ?? '').slice(0, 140)}`),
@@ -247,7 +302,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
       })
 
       child.stdin.on('error', () => undefined)
-      child.stdin.end(req.prompt)
+      child.stdin.end(prompt)
     })
   }
 }

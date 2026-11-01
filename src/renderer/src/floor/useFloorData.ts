@@ -5,6 +5,7 @@ import type { World } from '../hooks/useAgentWorld'
 import { useWorld } from '../hooks/world'
 import { useRuns } from '../runs/RunsProvider'
 import { useHandledByHand } from './usePendingMemory'
+import type { PlanRunState } from '../../../shared/planRun'
 import type { Room } from '../types'
 
 const POLL_MS = 30_000
@@ -16,6 +17,7 @@ export interface FloorData {
   gitByRoom: Map<string, GitState>
   branchesByRoom: Map<string, BranchInfo[]>
   flowsByRoom: Map<string, FlowSummary[]>
+  plans: PlanRunState[]
   refreshRoom: (roomId: string) => Promise<void>
 }
 
@@ -34,6 +36,11 @@ export function useFloorData(active: boolean): FloorData {
   const [gitByRoom, setGit] = useState<Map<string, GitState>>(new Map())
   const [branchesByRoom, setBranches] = useState<Map<string, BranchInfo[]>>(new Map())
   const [flowsByRoom, setFlows] = useState<Map<string, FlowSummary[]>>(new Map())
+  const [plans, setPlans] = useState<PlanRunState[]>([])
+  useEffect(() => {
+    void window.agentShip.listPlanRuns().then(setPlans).catch(() => undefined)
+    return window.agentShip.onPlanState((state) => setPlans((prev) => [...prev.filter((p) => p.projectId !== state.projectId), state]))
+  }, [])
 
   const roomsRef = useRef(rooms)
   roomsRef.current = rooms
@@ -116,10 +123,10 @@ export function useFloorData(active: boolean): FloorData {
     for (const [projectId, list] of branchesByRoom) {
       for (const b of list) branches.push({ projectId, branch: b.branch, ahead: b.ahead, lastCommitAt: b.lastCommitAt, subject: b.subject })
     }
-    return deriveFloor({ now, runs, sessions, branches, acknowledged })
+    return deriveFloor({ now, runs, sessions, branches, acknowledged, plans })
     // `world` ticks every 15s, which keeps relative ages honest.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agents, runs, branchesByRoom, acknowledged, world, handledAt])
+  }, [agents, runs, branchesByRoom, acknowledged, world, handledAt, plans])
 
-  return { world, model, rooms, gitByRoom, branchesByRoom, flowsByRoom, refreshRoom }
+  return { world, model, rooms, gitByRoom, branchesByRoom, flowsByRoom, plans, refreshRoom }
 }

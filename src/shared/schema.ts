@@ -44,7 +44,12 @@ const agentConfig = z.object({
    *  learn from mistakes...), a reviewer subagent and a hook that refuses edits switching tests off. */
   brain: z.boolean().optional(),
   /** MCP servers from Agent Ship's vetted catalogue (shared/brain.ts): docs = Context7, browser = Playwright. */
-  mcp: z.array(z.enum(['docs', 'browser'])).max(4).optional()
+  mcp: z.array(z.enum(['docs', 'browser'])).max(4).optional(),
+  /** Instructions that are the same for every task. Sent in the system prompt, so later tasks read them from cache. */
+  system: z.string().max(20_000).optional(),
+  effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+  /** Offer this edit step only the tools a builder uses: unused tool definitions are the largest cost in every request. */
+  leanTools: z.boolean().optional()
 })
 
 const fanoutConfig = z.object({

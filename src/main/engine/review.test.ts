@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { emptyBlueprint } from '../../shared/patterns'
 import { foldRun, type RunEvent } from '../../shared/runs'
 import type { Blueprint, BlueprintNode } from '../../shared/schema'
-import { buildClaudeArgs, type AgentAdapter, type StepRequest, type StepResult } from './adapter'
+import { buildClaudeArgs, NO_LEAN, type AgentAdapter, type StepRequest, type StepResult } from './adapter'
 import { questionIn, RunEngine } from './runner'
 
 let root: string
@@ -196,7 +196,7 @@ describe('what a step is given beyond its prompt', () => {
   })
 
   it('turns them into CLI flags: the plugin, only these servers, and skills left on', () => {
-    const lean = { excludeDynamic: true, noSlash: true, strictMcp: true, tools: true }
+    const lean = { ...NO_LEAN, excludeDynamic: true, noSlash: true, strictMcp: true, tools: true }
     const base: StepRequest = { prompt: '', cwd: '/w', sessionId: 'id', resume: false, model: 'default', access: 'edit', tools: [], maxUsd: 1, jsonSchema: '', env: {}, timeoutMs: 1, signal: new AbortController().signal }
     const plain = buildClaudeArgs(base, lean)
     expect(plain).toContain('--disable-slash-commands')

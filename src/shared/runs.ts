@@ -55,6 +55,9 @@ export type RunEvent =
       pass: boolean
       by: 'command' | 'human' | 'agent'
       detail: string
+      /** What an agent gate's judge cost. Older logs do not have it. */
+      costUsd?: number
+      tokens?: number
     })
   | (Base & { type: 'run.finished'; status: Exclude<RunStatus, 'running' | 'awaiting'>; reason: string; branch?: string })
   /** An interrupted run picked up again. Reopens the run; spend carries over. */
@@ -106,6 +109,10 @@ export interface RunView {
   nodes: Record<string, NodeRun>
   steps: StepRecord[]
 }
+
+/** How the engine says it is full, and that a landing lost a race for the base branch. The plan scheduler waits or retries on these. */
+export const ENGINE_FULL = 'Four runs are already in progress. Let one finish first.'
+export const BASE_MOVED = 'moved while this was landing'
 
 export const isActive = (s: RunStatus): boolean => s === 'running' || s === 'awaiting'
 
@@ -198,9 +205,15 @@ export function foldRun(events: readonly RunEvent[]): RunView | null {
         n.detail = e.detail
         view.currentNodeId = e.nodeId
         if (view.status === 'awaiting') view.status = 'running'
+        const cost = e.costUsd ?? 0
+        const tokens = e.tokens ?? 0
+        n.costUsd += cost
+        n.tokens += tokens
+        view.spentUsd += cost
+        view.tokens += tokens
         const step = stepFor(e.nodeId, e.attempt)
-        if (step) Object.assign(step, { state: e.pass ? 'passed' : 'failed', endedAt: e.at, detail: e.detail })
-        else view.steps.push({ nodeId: e.nodeId, attempt: e.attempt, state: e.pass ? 'passed' : 'failed', startedAt: e.at, endedAt: e.at, costUsd: 0, tokens: 0, detail: e.detail })
+        if (step) Object.assign(step, { state: e.pass ? 'passed' : 'failed', endedAt: e.at, detail: e.detail, costUsd: cost, tokens })
+        else view.steps.push({ nodeId: e.nodeId, attempt: e.attempt, state: e.pass ? 'passed' : 'failed', startedAt: e.at, endedAt: e.at, costUsd: cost, tokens, detail: e.detail })
         break
       }
       case 'run.finished':

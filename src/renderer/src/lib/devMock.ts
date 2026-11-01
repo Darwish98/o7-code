@@ -10,9 +10,11 @@ import type {
   Settings
 } from '../../../preload'
 import { slugify, usdCeiling } from '../../../shared/blueprint'
-import { applyTurn, compilePackage, editSection, emptySections, readinessOf, type InterviewState } from '../../../shared/interview'
+import { applyTurn, compilePackage, editSection, emptySections, readinessOf, type InterviewOption, type InterviewState } from '../../../shared/interview'
 import { parseMind, type SessionControlState } from '../../../shared/mind'
 import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
+import { parsePlan, sequentialNeeds } from '../../../shared/planGraph'
+import { initialRun, overallStatus, readyToStart, retryTask, settle, type PlanRunState, type TaskRun } from '../../../shared/planRun'
 import { buildLandBlueprint, buildPlanBlueprint, fromPattern, LAND_FLOW, PATTERNS, PLAN_FLOW } from '../../../shared/patterns'
 import type { RunEvent } from '../../../shared/runs'
 import { parseBlueprint, type Blueprint } from '../../../shared/schema'
@@ -128,11 +130,100 @@ const gitStates: Record<string, GitState> = {
   }
 }
 
-const MOCK_SCRIPT: { message: string; options?: { label: string; detail: string; recommended: boolean }[]; sections: { key: string; content: string }[]; assumptions?: string[] }[] = [
+const MOCK_SCRIPT: { message: string; options?: InterviewOption[]; sections: { key: string; content: string }[]; assumptions?: string[] }[] = [
+  {
+    message: 'How should the main screen be laid out?',
+    options: [
+      { label: 'Sidebar and list', detail: 'Branches on the left, details on the right', recommended: true, preview: { kind: 'layout', blocks: [{ x: 0, y: 0, w: 4, h: 8, label: 'Branches' }, { x: 4, y: 0, w: 8, h: 8, label: 'Details' }] } },
+      { label: 'One table', detail: 'Everything in one sortable table', recommended: false, preview: { kind: 'layout', blocks: [{ x: 0, y: 0, w: 12, h: 2, label: 'Filters' }, { x: 0, y: 2, w: 12, h: 6, label: 'Table' }] } },
+      { label: 'Cards', detail: 'One card per branch', recommended: false, preview: { kind: 'layout', blocks: [{ x: 0, y: 0, w: 6, h: 4, label: 'Card' }, { x: 6, y: 0, w: 6, h: 4, label: 'Card' }, { x: 0, y: 4, w: 6, h: 4, label: 'Card' }, { x: 6, y: 4, w: 6, h: 4, label: 'Card' }] } }
+    ],
+    sections: [{ key: 'overview/goal', content: 'Find branches that are safe to delete.' }]
+  },
+  {
+    message: 'Which look fits it best?',
+    options: [
+      { label: 'Warm paper', detail: 'Calm and readable', recommended: true, preview: { kind: 'palette', colors: ['#f5f0e8', '#e5dbcc', '#24201c', '#c75608'] } },
+      { label: 'Night mode', detail: 'Easy on the eyes', recommended: false, preview: { kind: 'palette', colors: ['#141312', '#2d2a26', '#f2e6d6', '#6aa8ea'] } }
+    ],
+    sections: []
+  },
+  {
+    message: 'What should happen when you delete a branch?',
+    options: [
+      { label: 'Ask first', detail: 'One confirmation each time', recommended: true, preview: { kind: 'flow', steps: ['Pick a branch', 'Confirm', 'Deleted'] } },
+      { label: 'Undo instead', detail: 'Deleted at once, undo for 30 seconds', recommended: false, preview: { kind: 'flow', steps: ['Pick a branch', 'Deleted', 'Undo?'] } }
+    ],
+    sections: []
+  },
   { message: 'I looked through the repo. Who is this for: just you, or other developers too?', options: [{ label: 'Just me', detail: 'No accounts, no sharing', recommended: true }, { label: 'Other developers', detail: 'Needs docs and a stable interface', recommended: false }], sections: [{ key: 'overview/goal', content: 'Find branches that are safe to delete.' }] },
   { message: 'What does "safe to delete" mean? Give me a real example of a branch you would delete and one you would not.', sections: [{ key: 'overview/users', content: 'A solo developer.' }], assumptions: ['Runs locally, no network'] },
   { message: 'That is enough for me to write the plan.', sections: [] }
 ]
+// --- the plan map, simulated: a task fails on purpose, so blocking can be seen -----
+
+const mockPlans: Record<string, string> = {
+  p1: `# Dashboard - Plan
+
+- [ ] 1. **Design tokens.** Move colours and spacing into one file.
+      Done when: \`npm test\` passes with a test that every token resolves.
+      Needs: none
+
+- [ ] 2. **Card component.** Restyle the card from the tokens.
+      Done when: a snapshot test of the card passes in both themes.
+      Needs: 1
+
+- [ ] 3. **Metrics API.** Add GET /metrics.
+      Done when: an API test covers an empty account.
+      Needs: none
+
+- [ ] 4. **Dashboard grid.** Lay the cards out in two columns under 900px.
+      Done when: a layout test passes at both widths.
+      Needs: 2
+
+- [ ] 5. **Live numbers.** Fill the cards from the API.
+      Done when: a test shows a card with real data.
+      Needs: 3, 4
+
+- [ ] 6. **Docs.** Describe the dashboard in the README.
+      Done when: the README has a Dashboard section.
+      Needs: none
+`,
+  p2: `# Auth - Plan
+
+- [ ] Add login form
+- [ ] Add session cookie
+- [ ] Add logout
+`
+}
+const mockRuns = new Map<string, PlanRunState>()
+const mockPlanListeners = new Set<(s: PlanRunState) => void>()
+const emitPlan = (s: PlanRunState): void => {
+  mockRuns.set(s.projectId, s)
+  for (const cb of mockPlanListeners) cb(s)
+}
+
+function simulatePlan(projectId: string): void {
+  const tick = (): void => {
+    let r = mockRuns.get(projectId)
+    if (!r || r.status === 'stopped') return
+    const tasks = parsePlan(mockPlans[projectId] ?? '')
+    const set = (key: string, patch: Partial<TaskRun>): void => {
+      r = settle({ ...r!, tasks: r!.tasks.map((t) => (t.key === key ? { ...t, ...patch } : t)) }, tasks)
+    }
+    for (const t of r.tasks.filter((x) => x.status === 'landing')) set(t.key, { status: 'landed', costUsd: t.costUsd + 0.02 })
+    for (const t of r.tasks.filter((x) => x.status === 'running')) {
+      if (t.title === 'Card component' && !t.costUsd) set(t.key, { status: 'failed', reason: 'Tests never passed: the snapshot differs in dark mode.', runId: undefined, costUsd: t.costUsd + 0.14, tokens: t.tokens + 9000 })
+      else set(t.key, { status: 'landing', branch: `agentship/${t.key}`, costUsd: t.costUsd + 0.15, tokens: t.tokens + 12000, summary: 'Built it, and the tests prove it.' })
+    }
+    for (const t of readyToStart(r, tasks)) set(t.key, { status: 'running', runId: `mock-${t.key}` })
+    r = { ...r!, status: overallStatus(r!) }
+    emitPlan(r)
+    if (r.status === 'running') setTimeout(tick, 1800)
+  }
+  setTimeout(tick, 400)
+}
+
 const mockInterview = {
   state: null as InterviewState | null,
   turn(i: number): InterviewState {
@@ -148,7 +239,7 @@ const mockInterview = {
   async start(projectId: string, idea: string): Promise<InterviewState> {
     await new Promise((r) => setTimeout(r, 600))
     const sections = emptySections()
-    this.state = { id: 'demo', projectId, status: 'asking', messages: idea.trim() ? [{ role: 'user', text: idea.trim() }] : [], sections, assumptions: [], spentUsd: 0, capUsd: 1.5, turns: 0, maxTurns: 14, ...readinessOf(sections) }
+    this.state = { id: 'demo', projectId, status: 'asking', choices: [], messages: idea.trim() ? [{ role: 'user', text: idea.trim() }] : [], sections, assumptions: [], spentUsd: 0, capUsd: 1.5, turns: 0, maxTurns: 14, ...readinessOf(sections) }
     return this.turn(0)
   },
   async answer(text: string): Promise<InterviewState> {
@@ -521,7 +612,45 @@ export function installDevMock(): void {
       return { ok: true, url: pr.url, number: pr.number, existed: false }
     },
     listPrs: async () => [...prs],
-    checkPlan: async () => ({ exists: false, file: null }),
+    checkPlan: async (projectId) => (mockPlans[projectId] ? { exists: true, file: 'planning/PLAN.md' } : { exists: false, file: null }),
+    projectState: async (projectId) => ({ inRepo: true, hasCommit: true, empty: !mockPlans[projectId] && projectId === 'p3', plan: mockPlans[projectId] ? 'planning/PLAN.md' : null }),
+    readPlan: async (projectId) => (mockPlans[projectId] ? { file: 'planning/PLAN.md', text: mockPlans[projectId] } : null),
+    writePlan: async (projectId, text) => {
+      mockPlans[projectId] = text
+      return { ok: true }
+    },
+    inferPlanNeeds: async (_projectId, text) => {
+      await new Promise((r) => setTimeout(r, 700))
+      return { needs: sequentialNeeds(parsePlan(text)), inferred: true, costUsd: 0.002 }
+    },
+    listPlanRuns: async () => [...mockRuns.values()],
+    onPlanState: (cb) => {
+      mockPlanListeners.add(cb)
+      return () => mockPlanListeners.delete(cb)
+    },
+    startPlanRun: async (a) => {
+      const tasks = parsePlan(mockPlans[a.projectId] ?? '')
+      const state = initialRun(tasks, { projectId: a.projectId, planFile: 'planning/PLAN.md', base: a.base, test: a.test, landVia: a.landVia, parallel: a.parallel, limitUsd: a.limitUsd }, Date.now())
+      mockRuns.set(a.projectId, state)
+      simulatePlan(a.projectId)
+      return { ok: true, state }
+    },
+    stopPlanRun: async (projectId) => {
+      const r = mockRuns.get(projectId)
+      if (r) emitPlan({ ...r, status: 'stopped' })
+    },
+    resumePlanRun: async (projectId) => {
+      const r = mockRuns.get(projectId)
+      if (r) emitPlan({ ...r, status: 'running' })
+      simulatePlan(projectId)
+    },
+    retryPlanTask: async (projectId, key) => {
+      const r = mockRuns.get(projectId)
+      if (r) emitPlan(retryTask(r, parsePlan(mockPlans[projectId] ?? ''), key))
+      simulatePlan(projectId)
+    },
+    githubAccess: async (projectId) => (projectId === 'p1' ? { ok: true, defaultBranch: 'main', methods: ['merge'] } : { ok: false, code: 'no-remote', reason: 'This project has no GitHub repository yet.' }),
+    createGithubRepo: async () => ({ ok: true, url: 'https://github.com/demo/repo' }),
     savePlan: async () => ({ ok: true }),
     generatePlan: async (projectId, idea) => {
       const project = projects.find((x) => x.id === projectId)!

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { LANES, type Lane, type WorkItem } from '../../../shared/floor'
 import { slugify } from '../../../shared/blueprint'
-import { fromPattern, isStaleShippedAutopilot, LAND_FLOW, PATTERNS, PLAN_FILE, PLAN_FLOW } from '../../../shared/patterns'
+import { fromPattern, LAND_FLOW, PATTERNS, PLAN_FILE, PLAN_FLOW } from '../../../shared/patterns'
 import { prDraft } from '../../../shared/receipt'
 import { formatUsd, isActive } from '../../../shared/runs'
 import { Icon } from '../components/Icon'
@@ -18,11 +18,13 @@ import { Drawer } from './Drawer'
 import { LandAllDialog, type LandAllItem } from './LandAllDialog'
 import { LandDialog, type LandTarget } from './LandDialog'
 import { NewTaskDialog } from './NewTaskDialog'
+import { PlanMap } from './PlanMap'
 import { PlanSetupDialog, type PlanSetupTarget } from './PlanSetupDialog'
 import { useFloorData } from './useFloorData'
 
 const LANE_META: Record<Lane, { title: string; blurb: string; empty: string }> = {
   needs: { title: 'Needs you', blurb: 'Blocked on a person, or failed', empty: 'All clear' },
+  planned: { title: 'Planned', blurb: 'Tasks of an approved plan, not started yet', empty: '' },
   running: { title: 'Running', blurb: 'In progress, no action needed', empty: 'Nothing running' },
   ready: { title: 'Ready to land', blurb: 'Finished work on a branch', empty: 'No finished work' },
   done: { title: 'Done', blurb: 'Finished in the last day', empty: 'Nothing yet today' }
@@ -41,12 +43,12 @@ const norm = (p: string): string => p.replace(/[\\/]+/g, '/').toLowerCase()
 function typingOrModal(e: KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return true
-  return Boolean(document.querySelector('.modal'))
+  return Boolean(document.querySelector('.modal, .pm'))
 }
 
 export function Floor({ active, onStats }: { active: boolean; /** The lane counts, for the rail's Pip. */ onStats?: (s: BoardStats) => void }): JSX.Element {
   const data = useFloorData(active)
-  const { world, model, rooms, gitByRoom, flowsByRoom, refreshRoom } = data
+  const { world, model, rooms, gitByRoom, flowsByRoom, plans, refreshRoom } = data
   const nav = useNav()
   const { runs, acknowledge, cancel } = useRuns()
 
@@ -61,6 +63,10 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
   const [committing, setCommitting] = useState<CommitLandTarget | null>(null)
   const [landingAll, setLandingAll] = useState<LandAllItem[] | null>(null)
   const [planSetup, setPlanSetup] = useState<PlanSetupTarget | null>(null)
+  const [planMap, setPlanMap] = useState<string | null>(null)
+  const [planDefaults, setPlanDefaults] = useState<{ base: string; test: string } | null>(null)
+  // An empty project is asked what it should become, once per session.
+  const offeredPlan = useRef(new Set<string>())
   const search = useRef<HTMLInputElement>(null)
 
   const roomById = useMemo(() => new Map(rooms.map((r) => [r.id, r])), [rooms])
@@ -146,7 +152,13 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
 
   const actions = useMemo<FloorActions>(
     () => ({
-      select: (id) => setSelectedId((cur) => (cur === id ? null : id)),
+      select: (id) => {
+        // A task with no run yet has nothing to inspect but its place in the plan.
+        const planned = /^plan:([^:]+):/.exec(id)
+        if (planned) return setPlanMap(planned[1])
+        setSelectedId((cur) => (cur === id ? null : id))
+      },
+      openPlan: (projectId) => setPlanMap(projectId),
       dismiss: (runId) => acknowledge(runId),
       editFlow: (item) => {
         const run = item.run
@@ -252,12 +264,6 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
     await world.refreshProjects()
   }
 
-  /** What the Autopilot dialog starts with: the plan, plus this project's own base branch and test command (editable). */
-  const autopilotInputs = async (projectId: string, plan: string): Promise<Record<string, string>> => {
-    const d = await window.agentShip.runDefaults(projectId)
-    return { plan, ...(d ? { base: d.base, test: d.test } : {}) }
-  }
-
   const removeProject = async (room: Room): Promise<void> => {
     const live = runs.some((r) => r.projectId === room.id && isActive(r.status))
     const note = live ? ' It has a run in progress; that run keeps going.' : ''
@@ -271,27 +277,50 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
   const autopilotRunFor = (roomId: string): (typeof runs)[number] | undefined =>
     runs.find((r) => r.projectId === roomId && r.flowSlug === AUTOPILOT_SLUG && isActive(r.status))
 
+  /** The plan: its map when it has one, the interview when it does not. */
+  const openPlan = async (room: Room): Promise<void> => {
+    const projectId = await registered(room, 'plan')
+    if (!projectId) return
+    const { exists } = await window.agentShip.checkPlan(projectId)
+    if (exists) setPlanMap(projectId)
+    else setPlanSetup({ projectId, projectName: room.name })
+  }
+
+  const planRunFor = (roomId: string) => plans.find((p) => p.projectId === roomId)
+  const autopilotOn = (roomId: string): boolean => Boolean(autopilotRunFor(roomId)) || ['running', 'blocked'].includes(planRunFor(roomId)?.status ?? '')
+
   const toggleAutopilot = async (room: Room): Promise<void> => {
     const live = autopilotRunFor(room.id)
     if (live) {
       void cancel(live.runId)
       return
     }
-    const projectId = await registered(room, 'start Autopilot')
-    if (!projectId) return
-    // Ensure the project has the flow saved; a copy already there (maybe
-    // user-edited) is left alone - null means "only if it doesn't exist yet".
-    // A copy saved by an earlier version, still exactly as shipped, is brought up
-    // to date; one the person edited is left alone.
-    const saved = await window.agentShip.loadFlow(projectId, AUTOPILOT_SLUG)
-    if (saved.ok && isStaleShippedAutopilot(saved.blueprint)) {
-      await window.agentShip.saveFlow(projectId, AUTOPILOT_SLUG, fromPattern(AUTOPILOT_PATTERN), saved.hash)
-    } else {
-      await window.agentShip.saveFlow(projectId, AUTOPILOT_SLUG, fromPattern(AUTOPILOT_PATTERN), null)
-    }
-    const { exists, file } = await window.agentShip.checkPlan(projectId)
-    if (exists) nav.requestRun(projectId, AUTOPILOT_SLUG, await autopilotInputs(projectId, file ?? PLAN_FILE))
-    else setPlanSetup({ projectId, projectName: room.name })
+    await openPlan(room)
+  }
+
+  useEffect(() => {
+    if (!planMap) return
+    setPlanDefaults(null)
+    void window.agentShip.runDefaults(planMap).then((d) => setPlanDefaults(d ? { base: d.base, test: d.test } : null))
+  }, [planMap])
+
+  // A project with nothing in it opens straight into the interview.
+  useEffect(() => {
+    const room = project === 'all' ? null : roomById.get(project)
+    if (!room || room.ephemeral || offeredPlan.current.has(room.id)) return
+    offeredPlan.current.add(room.id)
+    void window.agentShip.projectState(room.id).then((st) => {
+      if (st?.empty && !st.plan) setPlanSetup((cur) => cur ?? { projectId: room.id, projectName: room.name })
+    })
+  }, [project, roomById])
+
+  /** A folder picked here becomes a project, and the board turns to it. */
+  const addAndOpen = async (): Promise<void> => {
+    const before = new Set(rooms.map((r) => r.id))
+    const after = await window.agentShip.addProject()
+    await world.refreshProjects()
+    const added = after.find((p) => !before.has(p.id))
+    if (added) setProject(added.id)
   }
 
   // --- keyboard triage -------------------------------------------------------
@@ -414,8 +443,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
               title="Add a project (any git repository)"
               aria-label="Add project"
               onClick={async () => {
-                await window.agentShip.addProject()
-                await world.refreshProjects()
+                await addAndOpen()
               }}
             >
               <Icon name="plus" size={15} />
@@ -494,16 +522,19 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
                 </button>
               ) : (
                 <div className="fl-projbar-actions">
+                  <button type="button" className="btn btn-sm" onClick={() => void openPlan(focusRoom)} title="See the whole plan, or make one with an interview">
+                    <Icon name="list" size={13} /> Plan
+                  </button>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={Boolean(autopilotRunFor(focusRoom.id))}
-                    className={`fl-switch${autopilotRunFor(focusRoom.id) ? ' fl-switch-on' : ''}`}
+                    aria-checked={autopilotOn(focusRoom.id)}
+                    className={`fl-switch${autopilotOn(focusRoom.id) ? ' fl-switch-on' : ''}`}
                     onClick={() => void toggleAutopilot(focusRoom)}
                     title={
                       autopilotRunFor(focusRoom.id)
                         ? 'Autopilot is running: build, test, land, repeat, until the plan is done. Click to stop.'
-                        : `Works through ${PLAN_FILE} one item at a time - build, test, land, repeat - until an agent judges it done.`
+                        : `Open the plan in ${PLAN_FILE}: approve it and agents build, test and land every task.`
                     }
                   >
                     <span className="fl-switch-track">
@@ -570,7 +601,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
               <p>Every task becomes a card: you see what it is doing, what proved it works, and what it cost.</p>
               <ol>
                 <li>
-                  <strong>Add a project</strong>: any git repository. Running <code>claude</code> in one also brings it here.
+                  <strong>Add a project</strong>: any folder, even an empty one. It is set up for you, and an empty one starts with an interview.
                 </li>
                 <li>
                   <strong>Start a task</strong>: it works in its own branch and stops at your spending limit.
@@ -582,10 +613,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={async () => {
-                  await window.agentShip.addProject()
-                  await world.refreshProjects()
-                }}
+                onClick={() => void addAndOpen()}
               >
                 <Icon name="plus" size={15} /> Add a project
               </button>
@@ -595,6 +623,8 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
               {LANES.map((lane) => {
                 const meta = LANE_META[lane]
                 const list = lanes[lane]
+                // Only there while a plan has tasks waiting.
+                if (lane === 'planned' && list.length === 0) return null
                 return (
                   <section key={lane} className={`fl-lane fl-lane-${lane}`} aria-label={meta.title}>
                     <header className="fl-lane-head" title={meta.blurb}>
@@ -661,6 +691,20 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
       {landing && <LandDialog target={landing} onClose={() => setLanding(null)} />}
       {committing && <CommitLandDialog target={committing} onClose={() => setCommitting(null)} />}
       {landingAll && <LandAllDialog items={landingAll} onClose={() => setLandingAll(null)} />}
+      {planMap && (
+        <PlanMap
+          projectId={planMap}
+          projectName={roomById.get(planMap)?.name ?? 'Project'}
+          run={planRunFor(planMap) ?? null}
+          defaults={planDefaults}
+          onClose={() => setPlanMap(null)}
+          onInterview={() => {
+            setPlanSetup({ projectId: planMap, projectName: roomById.get(planMap)?.name ?? 'Project' })
+            setPlanMap(null)
+          }}
+          onOpenRun={() => setPlanMap(null)}
+        />
+      )}
       {planSetup && (
         <PlanSetupDialog
           target={planSetup}
@@ -668,7 +712,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
           onReady={() => {
             const { projectId } = planSetup
             setPlanSetup(null)
-            void autopilotInputs(projectId, PLAN_FILE).then((inputs) => nav.requestRun(projectId, AUTOPILOT_SLUG, inputs))
+            setPlanMap(projectId)
           }}
         />
       )}

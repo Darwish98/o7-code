@@ -118,11 +118,7 @@ export function PlanSetupDialog({
       }
     >
       <div className={`modal-box rdlg${tab === "interview" ? " ps-wide" : ""}`}>
-        <h3>Set up a plan</h3>
-        <div className="modal-subtitle">
-          {target.projectName} has no <code>{PLAN_FILE}</code> yet - Autopilot
-          needs one to work from.
-        </div>
+        <h3>Plan {target.projectName}</h3>
 
         <div className="ps-tabs" role="tablist">
           <button

@@ -91,6 +91,21 @@ Autopilot pattern itself; Land all; the Usage gauge; the Floor's Autopilot
 switch and this plan-setup flow. Full detail and honest caveats for every one
 of these are in `PLATFORM_PLAN.md` §7 and §13.
 
+## Plan map (2026-11-01, see ADR-001-plan-map.md and TOKENS.md)
+
+- [x] **P1. The whole plan up front.** A map of every task, editable, and nothing runs until approved. Live status per task once it runs.
+- [x] **P2. Dependencies.** `Needs:` lines in the plan, worked out by one cheap call when missing. Parallel where independent, loops refused, failures block only their dependents.
+- [x] **P3. Board tasks up front.** A Planned lane; edits never duplicate a task.
+- [x] **P4. GitHub.** PR, merged-result proof, checks, merge of the tested commit only, respecting branch protection.
+- [x] **P5. Any folder.** Automatic git init, never inside an existing repository.
+- [x] **P6. Interview.** A Plan button, automatic on empty projects, and options you can choose by looking.
+- [x] **P7. The merged-PR journey on a real GitHub repository.** `npm run e2e:plan -- --journey pr` creates a private repository from the map and ends in merged PRs. *Real branch protection is still untested.*
+- [ ] **P8. Group small chained tasks into one session.** Fresh sessions cost more in cache writes (see TOKENS.md).
+      Done when: cost per landed task falls on the sample plan, with the same verified rate.
+
+- [ ] **P9. Squash-only and protected repositories.** The approved plan is committed to local main only and reaches GitHub through the first PR. If that PR is squashed, local main no longer fast-forwards, so the task stops at "Needs you". Required reviews are also untested on a real repository.
+      Done when: a plan finishes on a squash-only repository, and a protected one stops at "Needs you" and resumes after approval.
+
 ## Items
 
 ### The planning standard and the interview (do these first)

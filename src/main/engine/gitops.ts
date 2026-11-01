@@ -174,7 +174,7 @@ export async function sweepWorktrees(root: string, keep: (dirName: string) => bo
   return out
 }
 
-async function identityArgs(cwd: string): Promise<string[]> {
+export async function identityArgs(cwd: string): Promise<string[]> {
   const have = async (key: string): Promise<boolean> => {
     try {
       return Boolean(await git(cwd, ['config', key]))

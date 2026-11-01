@@ -20,10 +20,20 @@ export interface SectionState {
   edited: boolean
 }
 
+/** A small picture of an option, drawn by the app from these numbers. */
+export type OptionPreview =
+  /** Boxes on a 12 by 8 grid: a screen layout. */
+  | { kind: 'layout'; blocks: { x: number; y: number; w: number; h: number; label: string }[] }
+  /** A look: up to six colours. */
+  | { kind: 'palette'; colors: string[] }
+  /** A sequence: what happens, in order. */
+  | { kind: 'flow'; steps: string[] }
+
 export interface InterviewOption {
   label: string
   detail: string
   recommended: boolean
+  preview?: OptionPreview
 }
 
 export interface InterviewMessage {
@@ -52,6 +62,8 @@ export interface InterviewState {
   messages: InterviewMessage[]
   sections: SectionState[]
   assumptions: string[]
+  /** What the person picked from the options offered, kept word for word for the plan. */
+  choices: string[]
   spentUsd: number
   capUsd: number
   turns: number
@@ -100,7 +112,15 @@ export const TURN_SCHEMA = JSON.stringify({
       description: 'Optional: 2-3 choices for the decision you are asking about.',
       items: {
         type: 'object',
-        properties: { label: { type: 'string' }, detail: { type: 'string' }, recommended: { type: 'boolean' } },
+        properties: {
+          label: { type: 'string' },
+          detail: { type: 'string' },
+          recommended: { type: 'boolean' },
+          preview: {
+            type: 'object',
+            description: 'Only where a picture helps choose. Either {kind:"layout",blocks:[{x,y,w,h,label}]} on a 12x8 grid, each label one or two words and at most 12 characters, {kind:"palette",colors:["#rrggbb"]}, or {kind:"flow",steps:["..."]}.'
+          }
+        },
         required: ['label']
       }
     },
@@ -124,6 +144,35 @@ export const TURN_SCHEMA = JSON.stringify({
 
 const STATUSES: readonly string[] = ['empty', 'partial', 'ready']
 
+const HEX = /^#[0-9a-fA-F]{6}$/
+const clamp = (n: unknown, lo: number, hi: number): number => Math.min(hi, Math.max(lo, Math.round(Number(n) || 0)))
+
+/** A malformed picture is dropped, never guessed at: the option still works without it. */
+export function parsePreview(raw: unknown): OptionPreview | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const r = raw as Record<string, unknown>
+  if (r.kind === 'palette' && Array.isArray(r.colors)) {
+    const colors = [...new Set(r.colors.filter((c): c is string => typeof c === 'string' && HEX.test(c)))].slice(0, 6)
+    return colors.length >= 2 ? { kind: 'palette', colors } : undefined
+  }
+  if (r.kind === 'flow' && Array.isArray(r.steps)) {
+    const steps = r.steps.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim().slice(0, 28)).slice(0, 5)
+    return steps.length >= 2 ? { kind: 'flow', steps } : undefined
+  }
+  if (r.kind === 'layout' && Array.isArray(r.blocks)) {
+    const blocks = r.blocks
+      .filter((b): b is Record<string, unknown> => Boolean(b) && typeof b === 'object')
+      .slice(0, 8)
+      .map((b) => {
+        const x = clamp(b.x, 0, 11)
+        const y = clamp(b.y, 0, 7)
+        return { x, y, w: clamp(b.w, 1, 12 - x), h: clamp(b.h, 1, 8 - y), label: typeof b.label === 'string' ? b.label.trim().slice(0, 14) : '' }
+      })
+    return blocks.length ? { kind: 'layout', blocks } : undefined
+  }
+  return undefined
+}
+
 /** Validates what the agent sent. Anything malformed is rejected or dropped,
  *  never guessed at: a plan built on a misread turn is worse than a retry. */
 export function parseTurn(raw: unknown, known: ReadonlySet<string>): { ok: true; turn: AgentTurn } | { ok: false; error: string } {
@@ -139,7 +188,8 @@ export function parseTurn(raw: unknown, known: ReadonlySet<string>): { ok: true;
       const r = x as Record<string, unknown>
       const label = typeof r.label === 'string' ? r.label.trim().slice(0, 200) : ''
       if (!label) continue
-      options.push({ label, detail: typeof r.detail === 'string' ? r.detail.trim().slice(0, 600) : '', recommended: r.recommended === true })
+      const preview = parsePreview(r.preview)
+      options.push({ label, detail: typeof r.detail === 'string' ? r.detail.trim().slice(0, 600) : '', recommended: r.recommended === true, ...(preview ? { preview } : {}) })
     }
   }
 
@@ -200,7 +250,8 @@ const NOT_DECIDED = '_Not decided yet - the interview ended before this was sett
 export function compilePackage(
   sections: readonly SectionState[],
   assumptions: readonly string[],
-  projectName: string
+  projectName: string,
+  choices: readonly string[] = []
 ): { files: PackageFile[]; warnings: string[] } {
   const files: PackageFile[] = []
   const warnings: string[] = []
@@ -223,7 +274,14 @@ export function compilePackage(
       }
       parts.push(`## ${s.title}`, '', body, '')
     }
+    if (doc.id === 'overview' && choices.length) parts.push('## Decisions you made', '', ...choices.map((c) => `- ${c}`), '')
     files.push({ path: doc.file, content: `${parts.join('\n').trimEnd()}\n` })
   }
   return { files, warnings }
+}
+
+/** The option an answer picked, if it picked one: `label` or `label - detail`, as the picker sends it. */
+export function pickedOption(options: readonly InterviewOption[] | undefined, answer: string): InterviewOption | null {
+  const text = answer.trim()
+  return (options ?? []).find((o) => text === o.label || text.startsWith(`${o.label} - `)) ?? null
 }

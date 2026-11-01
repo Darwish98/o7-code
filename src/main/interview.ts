@@ -13,6 +13,7 @@ import {
   editSection,
   emptySections,
   parseTurn,
+  pickedOption,
   readinessOf,
   TURN_SCHEMA,
   type InterviewState,
@@ -41,10 +42,11 @@ function interviewerPrompt(idea: string, projectName: string): string {
     '- Ask ONE question per turn, the one that closes the biggest remaining gap in the plan. Keep your message short.',
     '- Make ideas concrete. For every vague claim ("fast", "simple", "secure"), ask what it means as a number or an observable behaviour. Prefer scenario questions ("what happens when...") and ask for a real example.',
     '- When a decision exists, put 2-3 options in `options` with the trade-off of each, and mark the one you would pick as recommended. The person may choose, reject or answer in their own words.',
+    '- When the choice is something you can see (a screen layout, a visual style, a user flow), add a `preview` to EACH option so they can choose by looking: a layout as boxes on a 12x8 grid, a palette as hex colours, a flow as 2-5 short steps. Keep it small. Skip it when a picture adds nothing, which is most questions.',
     '- Challenge them: point out answers that conflict, scope that will not fit one build, and ask what they would cut. Give non-goals as much attention as goals.',
     '- When you have to assume something, say so in `assumptions` (a full sentence each) so it can be corrected, and ask them to confirm the important ones.',
     '- After EVERY turn, return in `sections` each plan section that changed, with its full updated markdown and a status: "partial" while it is incomplete, "ready" only when it is specific enough to build from. Keep earlier answers: a section you rewrite must still contain what was already settled.',
-    '- The plan items must each be small enough for one agent to build, test and land in one pass, in build order, and each must end with a concrete, checkable "Done when" line.',
+    '- The plan items must each be small enough for one agent to build, test and land in one pass, in build order, and each must end with a concrete, checkable "Done when" line and a "Needs:" line naming the item numbers it truly depends on ("Needs: 1, 2", or "Needs: none"). Items that touch unrelated things should not depend on each other: they get built at the same time. Write each as `- [ ] N. **Title.**`, with those lines indented under it and a blank line between items.',
     '- Stop asking once every required section is ready. Then say so plainly in your message.',
     '',
     'The plan has these documents and sections (use exactly these keys in `sections`):',
@@ -113,6 +115,7 @@ export class InterviewManager {
       messages: [],
       sections,
       assumptions: [],
+      choices: [],
       spentUsd: 0,
       capUsd: cap,
       turns: 0,
@@ -133,6 +136,12 @@ export class InterviewManager {
     if (live.state.status === 'stopped' || live.state.status === 'finished') return this.fail(live, 'This interview has ended.')
     if (live.state.turns >= live.state.maxTurns) return this.fail(live, 'That is the most questions this interview asks. Finish it to fill in the rest.')
     const edited = live.state.sections.filter((s) => s.edited).map((s) => s.key)
+    const last = live.state.messages.at(-1)
+    const asked = last?.role === 'agent' ? last : undefined
+    const picked = pickedOption(asked?.options, answer)
+    const choice = asked && picked ? `${asked.text.split('\n')[0].slice(0, 160)} **${picked.label}**` : null
+    // Resending after a failed turn is the same choice, not a second one.
+    if (choice && !live.state.choices.includes(choice)) live.state = { ...live.state, choices: [...live.state.choices, choice] }
     return this.turn(live, answerPrompt(answer, edited), { role: 'user', text: answer })
   }
 
@@ -168,7 +177,7 @@ export class InterviewManager {
   preview(id: string): { files: PackageFile[]; warnings: string[] } | null {
     const live = this.live.get(id)
     if (!live) return null
-    return compilePackage(live.state.sections, live.state.assumptions, live.projectName)
+    return compilePackage(live.state.sections, live.state.assumptions, live.projectName, live.state.choices)
   }
 
   /** Writes the package into the project. Refuses to overwrite a file already there unless told to. */
@@ -176,7 +185,7 @@ export class InterviewManager {
     const live = this.live.get(id)
     if (!live) return { ok: false, error: 'That interview is gone.' }
     if (live.state.status === 'working') return { ok: false, error: 'The interviewer is still thinking.' }
-    const { files } = compilePackage(live.state.sections, live.state.assumptions, live.projectName)
+    const { files } = compilePackage(live.state.sections, live.state.assumptions, live.projectName, live.state.choices)
     const existing = files.filter((f) => fs.existsSync(path.join(live.projectPath, f.path))).map((f) => f.path)
     if (existing.length && !overwrite) return { ok: false, error: `${existing.join(', ')} already exist${existing.length === 1 ? 's' : ''}.`, existing }
     try {
@@ -275,6 +284,7 @@ export class InterviewManager {
       messages: [],
       sections: [],
       assumptions: [],
+      choices: [],
       spentUsd: 0,
       capUsd: 0,
       turns: 0,

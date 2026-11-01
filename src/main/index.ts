@@ -28,7 +28,11 @@ import { startServer, type AgentEvent } from './server'
 import * as shipyard from './shipyard'
 import { listSessions, readMind, weeklyUsage } from './transcripts'
 import { SessionControl } from './control'
-import { loadPrs, openPullRequest, prReadiness, recordPr } from './pr'
+import { createPrivateRepo, githubAccess, loadPrs, openPullRequest, prReadiness, recordPr } from './pr'
+import { inferNeeds } from './planDeps'
+import { PlanRunner } from './planRunner'
+import { initRepo, inspectProject } from './projectSetup'
+import { parsePlan } from '../shared/planGraph'
 import type { ControlAction } from '../shared/mind'
 
 let mainWindow: BrowserWindow | null = null
@@ -37,6 +41,7 @@ let mainWindow: BrowserWindow | null = null
 const BRANCH_NAME = /^[A-Za-z0-9._/@#+-]{1,200}$/
 let engine: RunEngine | null = null
 let interviews: InterviewManager | null = null
+let planRunner: PlanRunner | null = null
 let runStore: RunStore | null = null
 /** A person's notes, pauses and stops for live sessions (the Live tab), answered through the hook. */
 const control = new SessionControl()
@@ -210,17 +215,34 @@ function notifyIfNeeded(event: RunEvent): void {
   n.show()
 }
 
+const projectById = (id: unknown) => shipyard.loadProjects(userDataDir()).find((p) => p.id === String(id))
+
 function registerIpcHandlers(): void {
   ipcMain.handle('shipyard:list', () => shipyard.loadProjects(userDataDir()))
 
   ipcMain.handle('shipyard:addProject', async () => {
     if (!mainWindow) return shipyard.loadProjects(userDataDir())
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: 'Add a project room',
-      properties: ['openDirectory']
-    })
+    // Test seam: end-to-end scripts cannot click a native folder picker.
+    const picked = process.env.AGENT_SHIP_TEST_PICK_FOLDER
+    const result = picked
+      ? { canceled: false, filePaths: [picked] }
+      : await dialog.showOpenDialog(mainWindow, {
+          title: 'Add a project',
+          properties: ['openDirectory', 'createDirectory']
+        })
     if (result.canceled || !result.filePaths[0]) return shipyard.loadProjects(userDataDir())
+    // A folder with no git becomes a repository, so a new idea can start from an empty directory.
+    const made = await initRepo(result.filePaths[0])
+    if (!made.ok) {
+      void dialog.showMessageBox(mainWindow, { type: 'warning', message: 'Could not set this folder up', detail: made.error })
+      return shipyard.loadProjects(userDataDir())
+    }
     return shipyard.addProject(userDataDir(), result.filePaths[0])
+  })
+  ipcMain.handle('project:state', async (_evt, projectId: string) => {
+    const project = projectById(projectId)
+    if (!project) return null
+    return { ...(await inspectProject(project.path)), plan: findPlan(project.path) }
   })
 
   ipcMain.handle('shipyard:addPath', (_evt, projectPath: string) =>
@@ -265,7 +287,7 @@ function registerIpcHandlers(): void {
     return { base: git.baseBranch || 'main', test: test.command || 'npm test', testSource: test.source }
   }
   ipcMain.handle('runs:defaults', async (_evt, projectId: string) => {
-    const project = shipyard.loadProjects(userDataDir()).find((p) => p.id === String(projectId))
+    const project = projectById(projectId)
     return project ? projectDefaults(project.path) : null
   })
   ipcMain.handle(
@@ -465,7 +487,7 @@ function registerIpcHandlers(): void {
   // The Floor's Autopilot switch: whether the project already has a plan to
   // point Autopilot at, and the two ways to get one there.
   ipcMain.handle('plan:check', (_evt, projectId: string) => {
-    const project = shipyard.loadProjects(userDataDir()).find((p) => p.id === String(projectId))
+    const project = projectById(projectId)
     const file = project ? findPlan(project.path) : null
     return { exists: file !== null, file }
   })
@@ -490,9 +512,58 @@ function registerIpcHandlers(): void {
     })
   })
 
+  // The plan map: reading the plan, working out dependencies, and running it.
+  ipcMain.handle('plan:read', (_evt, projectId: string) => {
+    const project = projectById(projectId)
+    const file = project ? findPlan(project.path) : null
+    if (!project || !file) return null
+    try {
+      return { file, text: fs.readFileSync(path.join(project.path, file), 'utf8') }
+    } catch {
+      return null
+    }
+  })
+  ipcMain.handle('plan:write', async (_evt, a: { projectId: string; file: string; text: string }) => {
+    const project = projectById(a.projectId)
+    // Only the file findPlan names: the path never comes from the renderer.
+    const file = project ? findPlan(project.path) : null
+    if (!project || !file) return { ok: false, error: 'This project has no plan.' }
+    try {
+      fs.writeFileSync(path.join(project.path, file), String(a.text ?? ''))
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+    await planRunner?.planEdited(project.id)
+    return { ok: true }
+  })
+  ipcMain.handle('plan:infer', async (_evt, a: { projectId: string; text: string }) => {
+    const project = projectById(a.projectId)
+    if (!project) return null
+    return inferNeeds(new ClaudeCodeAdapter(), project.path, parsePlan(String(a.text ?? '')))
+  })
+  ipcMain.handle('planRun:list', () => planRunner?.list() ?? [])
+  ipcMain.handle('planRun:start', async (_evt, a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number }) => {
+    const project = projectById(a.projectId)
+    const file = project ? findPlan(project.path) : null
+    if (!planRunner || !project || !file) return { ok: false as const, error: 'This project has no plan.' }
+    if (!BRANCH_NAME.test(String(a.base)) || String(a.base).startsWith('-')) return { ok: false as const, error: 'That is not a branch name.' }
+    return planRunner.start({ projectId: project.id, planFile: file, base: a.base, test: String(a.test ?? ''), landVia: a.landVia === 'pr' ? 'pr' : 'local', parallel: Number(a.parallel) || 2, limitUsd: Number(a.limitUsd) || 0 })
+  })
+  ipcMain.handle('planRun:stop', (_evt, projectId: string) => planRunner?.stop(String(projectId)))
+  ipcMain.handle('planRun:resume', (_evt, projectId: string) => planRunner?.resume(String(projectId)))
+  ipcMain.handle('planRun:retry', (_evt, a: { projectId: string; key: string }) => planRunner?.retry(String(a.projectId), String(a.key)))
+  ipcMain.handle('github:access', async (_evt, projectId: string) => {
+    const project = projectById(projectId)
+    return project ? githubAccess(project.path) : { ok: false as const, code: 'no-remote' as const, reason: 'Unknown project.' }
+  })
+  // Only on the person's click, in the map's Land-through-GitHub panel.
+  ipcMain.handle('github:createRepo', async (_evt, a: { projectId: string; name: string }) => {
+    const project = projectById(a.projectId)
+    return project ? createPrivateRepo(project.path, String(a.name ?? '')) : { ok: false as const, error: 'Unknown project.' }
+  })
+
   // The planning interview: one resumed Claude session per interview. Only
   // the project id crosses IPC; the path is looked up here.
-  const projectById = (id: string) => shipyard.loadProjects(userDataDir()).find((p) => p.id === String(id))
   ipcMain.handle('interview:start', async (_evt, a: { projectId: string; idea: string }) => {
     const project = projectById(a.projectId)
     if (!project) return null
@@ -578,6 +649,17 @@ app.whenReady().then(() => {
       runStore?.append(event)
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('run-event', event)
       notifyIfNeeded(event)
+      planRunner?.onEvent(event)
+    }
+  })
+  planRunner = new PlanRunner({
+    dir: path.join(userDataDir(), 'plans'),
+    engine,
+    project: projectById,
+    readEvents: (runId) => runStore?.read(runId) ?? [],
+    recordPr: (rec) => void recordPr(userDataDir(), rec),
+    emit: (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('plan-state', state)
     }
   })
 

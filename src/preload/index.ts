@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { RunEvent } from '../shared/runs'
 import type { InterviewState, PackageFile } from '../shared/interview'
+import type { PlanRunState } from '../shared/planRun'
 import type { ControlAction, MindView, SessionControlState } from '../shared/mind'
 import type { Blueprint } from '../shared/schema'
 
@@ -229,6 +230,24 @@ const api = {
     ipcRenderer.invoke('plan:save', { projectId, content }),
   /** Expands an idea into a detailed plan and saves it, as a normal budgeted run. */
   generatePlan: (projectId: string, idea: string): Promise<StartRunResult> => ipcRenderer.invoke('runs:plan', { projectId, idea }),
+  /** Whether a folder is a repository yet, whether it has anything in it, and its plan file. */
+  projectState: (projectId: string): Promise<{ inRepo: boolean; hasCommit: boolean; empty: boolean; plan: string | null } | null> => ipcRenderer.invoke('project:state', projectId),
+  readPlan: (projectId: string): Promise<{ file: string; text: string } | null> => ipcRenderer.invoke('plan:read', projectId),
+  writePlan: (projectId: string, text: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('plan:write', { projectId, text }),
+  /** One small, cheap call: which tasks depend on which. Falls back to file order. */
+  inferPlanNeeds: (projectId: string, text: string): Promise<{ needs: Record<string, string[]>; inferred: boolean; costUsd: number } | null> => ipcRenderer.invoke('plan:infer', { projectId, text }),
+  listPlanRuns: (): Promise<PlanRunState[]> => ipcRenderer.invoke('planRun:list'),
+  startPlanRun: (a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number }): Promise<{ ok: true; state: PlanRunState } | { ok: false; error: string }> => ipcRenderer.invoke('planRun:start', a),
+  stopPlanRun: (projectId: string): Promise<void> => ipcRenderer.invoke('planRun:stop', projectId),
+  resumePlanRun: (projectId: string): Promise<void> => ipcRenderer.invoke('planRun:resume', projectId),
+  retryPlanTask: (projectId: string, key: string): Promise<void> => ipcRenderer.invoke('planRun:retry', { projectId, key }),
+  onPlanState: (cb: (state: PlanRunState) => void): (() => void) => {
+    const listener = (_e: unknown, state: PlanRunState): void => cb(state)
+    ipcRenderer.on('plan-state', listener)
+    return () => ipcRenderer.removeListener('plan-state', listener)
+  },
+  githubAccess: (projectId: string): Promise<{ ok: true; defaultBranch: string; methods: string[] } | { ok: false; code: string; reason: string }> => ipcRenderer.invoke('github:access', projectId),
+  createGithubRepo: (projectId: string, name: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> => ipcRenderer.invoke('github:createRepo', { projectId, name }),
   /** The planning interview. Each call resolves with the new state once the interviewer's turn is done. */
   interviewStart: (projectId: string, idea: string): Promise<InterviewState | null> => ipcRenderer.invoke('interview:start', { projectId, idea }),
   interviewAnswer: (id: string, text: string): Promise<InterviewState | null> => ipcRenderer.invoke('interview:answer', { id, text }),

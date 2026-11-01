@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type JSX, type SyntheticEvent } from 'react'
 import { pendingWork, type TaskPart, type Verification, type WorkItem } from '../../../shared/floor'
-import { LAND_FLOW, PLAN_FLOW } from '../../../shared/patterns'
+import { LAND_FLOW, PLAN_TASK_FLOW, PLAN_FLOW } from '../../../shared/patterns'
 import { formatUsd, isActive } from '../../../shared/runs'
 import { Icon, type IconName } from '../components/Icon'
 import { PipBadge, type PipState, type PipTone } from '../components/Pip'
@@ -25,6 +25,8 @@ export interface FloorActions {
   stopRun: (runId: string) => void
   /** Open the Live tab on a session: watch it, steer it. */
   watch: (sessionId: string) => void
+  /** Open the project's plan map. */
+  openPlan: (projectId: string) => void
 }
 
 /** The session to watch for this card: its own while open, or the step a running flow is on. */
@@ -93,6 +95,7 @@ const CELEBRATE_MS = 15 * 60 * 1000
 /** Which animation Pip plays for a card, and the colour of its ring. */
 export function pipOf(item: WorkItem, now = Date.now()): { state: PipState; tone: PipTone } {
   const run = item.run ?? item.landRun
+  if (item.lane === 'planned') return item.planTask?.status === 'blocked' ? { state: 'failed', tone: 'failed' } : { state: 'idle', tone: 'done' }
   if (item.lane === 'needs') {
     const broke = [item.run, item.landRun].some((r) => r && (r.status === 'failed' || r.status === 'budget'))
     return broke ? { state: 'failed', tone: 'failed' } : { state: 'waiting', tone: 'needs' }
@@ -123,6 +126,10 @@ export type Tone = 'needs' | 'bad' | 'run' | 'ok' | 'muted'
 export function signalOf(item: WorkItem): { tone: Tone; icon: IconName; text: string } {
   const run = item.run
   const s = item.session
+  if (item.lane === 'planned') {
+    const blocked = item.planTask?.status === 'blocked'
+    return { tone: blocked ? 'bad' : 'muted', icon: blocked ? 'alert' : 'clock', text: item.planTask?.reason ?? 'Next up' }
+  }
   if (item.lane === 'needs') {
     const text = item.reasons[0] ?? item.subtitle
     if (text.startsWith('Question: ')) return { tone: 'needs', icon: 'user', text: `Asks: ${text.slice('Question: '.length)}` }
@@ -170,9 +177,11 @@ function primaryAction(item: WorkItem, actions: FloorActions): JSX.Element | nul
     if (run.status === 'awaiting') return <Btn primary label={item.reasons[0]?.startsWith('Question: ') ? 'Answer' : 'Review'} onClick={() => actions.select(item.id)} />
     if (item.lane !== 'needs') return watch
     if (run.status === 'interrupted') return <ResumeButton runId={run.runId} className="btn btn-primary btn-sm" />
+    if (run.flowSlug === PLAN_TASK_FLOW) return <Btn primary icon="list" label="Open plan" onClick={() => actions.openPlan(run.projectId)} />
     if (run.flowSlug !== LAND_FLOW && run.flowSlug !== PLAN_FLOW) return <Btn primary icon="retry" label="Run again" onClick={() => actions.rerun(item)} />
     return null
   }
+  if (item.kind === 'plan') return item.lane === 'needs' ? <Btn primary icon="list" label="Open plan" onClick={() => actions.openPlan(item.projectId)} /> : null
   if (item.kind === 'session' && s) {
     if (s.needsInput) return <Btn primary icon="terminal" label="Open" onClick={() => actions.openSession(s.sessionId)} />
     if (canCommitAndLand(item)) return <Btn primary icon="flag" label="Commit & land" onClick={() => actions.landWork(item)} />
