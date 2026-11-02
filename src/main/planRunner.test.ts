@@ -7,7 +7,7 @@ import { checkInferred, inferNeeds } from './planDeps'
 import { checksState, createPrivateRepo, githubAccess, mergeBlockedReason, syncBase, type Exec } from './pr'
 import { PlanRunner, type RunStarter } from './planRunner'
 import { parsePlan } from '../shared/planGraph'
-import { LAND_FLOW, PLAN_TASK_FLOW } from '../shared/patterns'
+import { buildTaskBlueprint, LAND_FLOW, PLAN_TASK_FLOW } from '../shared/patterns'
 import { BASE_MOVED, ENGINE_FULL, type RunEvent } from '../shared/runs'
 
 const PLAN = `# Plan
@@ -220,6 +220,23 @@ describe('PlanRunner', () => {
     await settled()
     expect(runner.get('p')!.tasks.map((t) => t.status)).toEqual(['landed', 'landed', 'landed'])
     expect(runner.get('p')!.status).toBe('finished')
+  })
+
+  it('builds large tasks apart, even in a chain', async () => {
+    const long = 'x'.repeat(1600)
+    fs.writeFileSync(path.join(dir, 'planning', 'PLAN.md'), `- [ ] 1. **One.** ${long}\n      Needs: none\n\n- [ ] 2. **Two.** ${long}\n      Needs: 1\n`)
+    await startPlan()
+    expect(engine.started.map((x) => x.inputs.task.split('\n')[0])).toEqual(['One'])
+    expect(runner.get('p')!.tasks[1].status).toBe('waiting')
+  })
+
+  it('gives a group the limits of all its tasks together', async () => {
+    fs.writeFileSync(path.join(dir, 'planning', 'PLAN.md'), '- [ ] 1. **One.**\n      Needs: none\n\n- [ ] 2. **Two.**\n      Needs: 1\n')
+    await startPlan()
+    const one = buildTaskBlueprint('high', 1).nodes.find((n) => n.id === 'build')!
+    const two = buildTaskBlueprint('high', 2).nodes.find((n) => n.id === 'build')!
+    expect(two.budget?.maxUsd).toBe(2 * one.budget!.maxUsd!)
+    expect(buildTaskBlueprint('high', 2).nodes.find((n) => n.id === 'review')!.budget?.maxUsd).toBeCloseTo(1.2)
   })
 
   it('can be told to build every task alone', async () => {

@@ -116,9 +116,11 @@ export function syncPlan(run: PlanRunState, tasks: readonly PlanTask[]): PlanRun
   return settle({ ...run, tasks: list }, tasks)
 }
 
-/** Recomputes who is blocked, and why, from the dependency graph. */
 /** The most tasks built in one session. One experiment found resetting every three tasks cheapest. */
 export const MAX_GROUP = 3
+
+/** A task that is not following another in its group: it runs and lands on its own behalf. */
+export const isLead = (t: TaskRun): boolean => !t.groupOf
 
 /**
  * The tasks that can be built in one session with `startId`: a chain where each task needs only the one
@@ -141,7 +143,7 @@ export function chainFrom(run: PlanRunState, tasks: readonly PlanTask[], startId
 }
 
 /** A grouped task follows the first of its group: built, landed or failed together. */
-function followGroups(list: readonly TaskRun[]): TaskRun[] {
+export function followGroups(list: readonly TaskRun[]): TaskRun[] {
   const byKey = new Map(list.map((t) => [t.key, t]))
   return list.map((t) => {
     if (!t.groupOf) return t
@@ -160,6 +162,7 @@ function followGroups(list: readonly TaskRun[]): TaskRun[] {
   })
 }
 
+/** Recomputes who is blocked, and why, from the dependency graph. */
 export function settle(run: PlanRunState, tasks: readonly PlanTask[]): PlanRunState {
   run = { ...run, tasks: followGroups(run.tasks) }
   const byId = new Map(run.tasks.map((t) => [t.id, t]))
@@ -192,7 +195,7 @@ export function settle(run: PlanRunState, tasks: readonly PlanTask[]): PlanRunSt
 /** Tasks to start now: everything they depend on has landed, up to the parallel limit. */
 export function readyToStart(run: PlanRunState, tasks: readonly PlanTask[]): TaskRun[] {
   if (run.status !== 'running' || analyzeGraph(tasks).cycle) return []
-  const busy = run.tasks.filter((t) => t.status === 'running' && !t.groupOf).length
+  const busy = run.tasks.filter((t) => t.status === 'running' && isLead(t)).length
   const room = Math.max(0, run.parallel - busy)
   if (!room) return []
   const byId = new Map(run.tasks.map((t) => [t.id, t]))
@@ -204,7 +207,7 @@ export function readyToStart(run: PlanRunState, tasks: readonly PlanTask[]): Tas
 
 /** The next task in line to land. Only one at a time: each merges onto the result of the last. */
 export function nextToLand(run: PlanRunState): TaskRun | null {
-  const leads = run.tasks.filter((t) => !t.groupOf)
+  const leads = run.tasks.filter(isLead)
   if (leads.some((t) => t.status === 'landing' && (t.landRunId || t.provenSha))) return null
   return leads.find((t) => t.status === 'landing') ?? null
 }

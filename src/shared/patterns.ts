@@ -607,8 +607,10 @@ const TASK_REVIEW_PROMPT = [
  * own task and a line about each dependency. It ends with a branch that passed;
  * the plan scheduler lands those one at a time.
  */
-export function buildTaskBlueprint(effort: 'low' | 'medium' | 'high' = 'high'): Blueprint {
-  const build = withBrain(withMinutes(agent('build', 'Builder', TASK_BUILD_PROMPT, 1, { worktree: true, edit: true, model: 'sonnet', maxTokens: 3_000_000, maxUsd: 3, tools: BUILDER_TOOLS }), 45))
+export function buildTaskBlueprint(effort: 'low' | 'medium' | 'high' = 'high', tasks = 1): Blueprint {
+  // A chain built in one session gets the limits of its tasks together, not of one of them.
+  const n = Math.max(1, tasks)
+  const build = withBrain(withMinutes(agent('build', 'Builder', TASK_BUILD_PROMPT, 1, { worktree: true, edit: true, model: 'sonnet', maxTokens: 3_000_000 * n, maxUsd: 3 * n, tools: BUILDER_TOOLS }), 45 * n))
   if (build.kind === 'agent') build.config = { ...build.config, system: TASK_BUILD_SYSTEM, effort, leanTools: true }
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -635,7 +637,7 @@ export function buildTaskBlueprint(effort: 'low' | 'medium' | 'high' = 'high'): 
         config: { check: 'command', command: '{{test}}', requireTests: true, instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
       },
       {
-        id: 'review', kind: 'gate', label: 'Independent review', position: at(2.5), budget: { maxRetries: 3, maxUsd: 0.6 },
+        id: 'review', kind: 'gate', label: 'Independent review', position: at(2.5), budget: { maxRetries: 3, maxUsd: 0.6 * n },
         config: { check: 'agent', repairOnFail: true, command: '', instructions: '', agentPrompt: TASK_REVIEW_PROMPT, agentModel: 'sonnet', agentTools: REVIEWER_TOOLS }
       }
     ],

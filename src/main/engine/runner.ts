@@ -353,9 +353,13 @@ export class RunEngine {
 
     // Said once the scratch copies are gone and the branch holds everything: whatever reacts to it
     // (landing the branch, say) must not find a half-removed worktree or a branch still being committed to.
-    let ending: { status: Finish; reason: string } | null = null
+    type Ending = { status: Finish; reason: string }
+    let ending = null as Ending | null
+    const announce = (end: Ending): void => emit({ type: 'run.finished', at: this.now(), runId, branch: main.branch, ...end })
     const finish = (status: Finish, reason: string): void => {
-      ending = { status, reason }
+      // The app closing may not wait for the cleanup, and nothing will act on the event: record it now.
+      if (live.suspend) announce({ status, reason })
+      else ending = { status, reason }
     }
 
     /** Why a walker's signal fired: the user or the app closing (the whole run
@@ -1235,8 +1239,7 @@ ${hint}` : repairFeedback(detail)
           }
         }
       } finally {
-        const end = ending as { status: Finish; reason: string } | null
-        if (end) emit({ type: 'run.finished', at: this.now(), runId, status: end.status, reason: end.reason, branch: main.branch })
+        if (ending) announce(ending)
       }
     }
   }

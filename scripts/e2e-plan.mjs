@@ -7,6 +7,8 @@
 // Journeys:
 //   sample  an existing repo and a two-task plan: reports tokens and cost per landed task
 //   baseline  the same plan through the older one-session Autopilot playbook, to compare against
+//   existing  a repository with code and no plan: left untouched, and its Plan button opens the interview
+//   failpr  a pull request whose tests fail on GitHub: it does not merge, and the person is told
 //   chain   three tasks that each need the one before: built in one session unless
 //           AGENT_SHIP_GROUP_TASKS=0, to compare the two
 //   fail    an existing repo: a task that cannot pass blocks its dependent, the rest land
@@ -34,7 +36,7 @@ const arg = (name, fallback) => {
 const JOURNEY = arg('--journey', 'sample')
 const SHOTS = path.resolve(arg('--shots', 'e2e-shots'), JOURNEY)
 const MAX_MIN = Number(arg('--minutes', 20))
-const PR = ['empty', 'pr', 'squash', 'protect'].includes(JOURNEY)
+const PR = ['empty', 'pr', 'squash', 'protect', 'failpr'].includes(JOURNEY)
 const BASE = JOURNEY === 'squash' ? 'trunk' : 'main'
 const CDP_PORT = 9335
 const HOOK_PORT = 8992
@@ -97,6 +99,16 @@ fs.mkdirSync(userData, { recursive: true })
 fs.mkdirSync(project, { recursive: true })
 const git = (...a) => execFileSync('git', a, { cwd: project, encoding: 'utf8' }).trim()
 
+// GitHub runs this on every pull request, and it always fails: the tests that run there say no.
+const FAILING_CI = `name: tests
+on: [pull_request]
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "These tests fail on purpose." && exit 1
+`
+
 if (JOURNEY !== 'empty' && !RESUME) {
   fs.mkdirSync(path.join(project, 'planning'), { recursive: true })
   git('init', '-q', '-b', BASE)
@@ -107,7 +119,16 @@ if (JOURNEY !== 'empty' && !RESUME) {
   fs.writeFileSync(path.join(project, 'package.json'), JSON.stringify({ name: 'demo-tool', version: '0.1.0', private: true, scripts: { test } }, null, 2))
   fs.writeFileSync(path.join(project, '.gitignore'), 'node_modules\n')
   if (JOURNEY === 'fail') fs.writeFileSync(path.join(project, 'check.js'), CHECK_JS)
-  fs.writeFileSync(path.join(project, 'planning', 'PLAN.md'), JOURNEY === 'fail' ? FAIL_PLAN : JOURNEY === 'chain' ? CHAIN_PLAN : SAMPLE_PLAN)
+  if (JOURNEY === 'failpr') {
+    fs.mkdirSync(path.join(project, '.github', 'workflows'), { recursive: true })
+    fs.writeFileSync(path.join(project, '.github', 'workflows', 'tests.yml'), FAILING_CI)
+  }
+  if (JOURNEY === 'existing') {
+    fs.mkdirSync(path.join(project, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(project, 'src', 'index.js'), 'module.exports = {}\n')
+  }
+  if (JOURNEY === 'existing') fs.rmSync(path.join(project, 'planning'), { recursive: true, force: true })
+  else fs.writeFileSync(path.join(project, 'planning', 'PLAN.md'), JOURNEY === 'fail' ? FAIL_PLAN : JOURNEY === 'chain' ? CHAIN_PLAN : SAMPLE_PLAN)
   if (JOURNEY === 'baseline') {
     // The playbook exactly as it ships, saved the way the app saves one.
     const bundle = path.join(tmp, 'patterns.cjs')
@@ -223,6 +244,28 @@ try {
     const planDone = !/\[ \]/.test(git('show', 'main:planning/PLAN.md'))
     check(planDone, 'every task is ticked on main')
     console.log(`spent: $${view?.spent.toFixed(3)}\ntokens: ${view?.tokens}\nlanded: ${planDone ? 2 : 0} of 2\nseconds: ${Math.round((Date.now() - t0) / 1000)}`)
+    throw Object.assign(new Error('done'), { finished: true })
+  }
+
+  if (JOURNEY === 'existing') {
+    const before = { head: git('rev-parse', 'HEAD'), files: git('ls-files'), status: git('status', '--porcelain') }
+    const row = `[...document.querySelectorAll('.fl-proj-row')].find(e => e.textContent.includes(${JSON.stringify(path.basename(project))}))`
+    check(await waitFor(() => evalJs(`Boolean(${row})`), 30000), 'the existing repository is listed')
+    await evalJs(`${row}.querySelector('.fl-proj').click()`)
+    await sleep(2500)
+    check(await evalJs(`!document.querySelector('.modal')`), 'a repository with code does not open the interview by itself')
+    check(await click('.fl-projbar button', 'Plan'), 'it has a visible Plan button')
+    check(await waitFor(() => evalJs(`[...document.querySelectorAll('.modal .ps-tab-on')].some(b => b.textContent.includes('Interview'))`), 8000), 'which opens the interview')
+    await shot('2-existing-interview')
+    await setValue('.modal textarea', 'Add a function that reverses a string, with a test. Keep it to one task.')
+    await click('.modal button', 'Start the interview')
+    check(await waitFor(() => evalJs(`Boolean(document.querySelector('.iv-agent:not(.iv-thinking)'))`), 240000), 'and the interviewer answers')
+    await shot('3-existing-question')
+    await click('.modal button', 'Close')
+    await sleep(1000)
+    check(git('rev-parse', 'HEAD') === before.head, 'no commit was made in it')
+    check(git('ls-files') === before.files, 'no file was added to it')
+    check(git('status', '--porcelain') === before.status, 'and nothing in it changed')
     throw Object.assign(new Error('done'), { finished: true })
   }
 
@@ -413,6 +456,18 @@ try {
     }
   }
   await watch()
+  // Tests that fail on GitHub: nothing merges, and the person is told.
+  if (JOURNEY === 'failpr') {
+    if (state.status === 'running') await waitFor(async () => (await planState()).status !== 'running', 240000)
+    state = await planState()
+    const gh = (...a) => JSON.parse(execFileSync('gh', a, { cwd: project, encoding: 'utf8' }))
+    check(state.tasks.every((t) => t.status === 'attention' && /checks failed/i.test(t.reason ?? '')), `each task stops at Needs you, saying the checks failed: ${state.tasks.map((t) => t.reason).join(' / ')}`)
+    check(gh('pr', 'list', '--state', 'merged', '--json', 'number').length === 0, 'nothing merged')
+    check(gh('pr', 'list', '--state', 'open', '--json', 'number').length === state.tasks.length, 'every pull request is still open, for a person to look at')
+    check(git('ls-remote', 'origin', 'refs/heads/main').split(/\s/)[0] === git('rev-parse', 'origin/main'), "and GitHub's main did not move")
+    await shot('6b-checks-failed')
+    throw Object.assign(new Error('done'), { finished: true })
+  }
   // Branch protection: GitHub refuses, the person is told, and it picks up by itself once allowed.
   if (JOURNEY === 'protect') {
     const gh = (...a) => JSON.parse(execFileSync('gh', a, { cwd: project, encoding: 'utf8' }))

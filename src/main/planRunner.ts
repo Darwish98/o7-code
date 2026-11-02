@@ -11,10 +11,12 @@ import { BASE_MOVED, ENGINE_FULL, foldRun, type RunEvent } from '../shared/runs'
 import { buildLandBlueprint, buildTaskBlueprint, LAND_FLOW, PLAN_TASK_FLOW, PLANNING_DIR } from '../shared/patterns'
 import type { Blueprint } from '../shared/schema'
 import { analyzeGraph, normalizePlan, parsePlan, taskBrief, type PlanTask } from '../shared/planGraph'
-import { chainFrom, handoffFor, initialRun, MIN_START_USD, nextToLand, overallStatus, readyToStart, retryTask, settle, spentOf, syncPlan, type LandVia, type PlanRunState, type TaskRun } from '../shared/planRun'
+import { chainFrom, followGroups, handoffFor, initialRun, isLead, MIN_START_USD, nextToLand, overallStatus, readyToStart, retryTask, settle, spentOf, syncPlan, type LandVia, type PlanRunState, type TaskRun } from '../shared/planRun'
 
 const CHECK_POLL_MS = 30_000
 const RETRY_START_MS = 15_000
+/** About three short tasks' worth of plan text: more than that, and they are built apart. */
+const GROUP_TEXT_CHARS = 2_400
 const MAX_LAND_ATTEMPTS = 3
 
 export interface RunStarter {
@@ -56,6 +58,31 @@ export interface StartPlan {
 
 /** A pull request whose merged result passed, whose next step depends on GitHub. */
 const awaitsGitHub = (t: TaskRun): boolean => t.prNumber != null && Boolean(t.provenSha) && (t.status === 'landing' || t.status === 'attention')
+
+/**
+ * The front of a chain whose tasks are small enough to share a session. Measured savings came from small
+ * tasks; large ones fill the context, so the chain is cut once their text grows past GROUP_TEXT_CHARS.
+ */
+function smallEnough(plan: string, chain: string[]): string[] {
+  let total = 0
+  const kept: string[] = []
+  for (const id of chain) {
+    total += taskBrief(plan, id).length
+    if (kept.length && total > GROUP_TEXT_CHARS) break
+    kept.push(id)
+  }
+  return kept
+}
+
+/** One task's own text, or a short chain's, in build order. Its first line titles the card. */
+function briefOf(plan: string, group: PlanTask[]): string {
+  if (group.length === 1) return taskBrief(plan, group[0].id)
+  return [
+    group.map((g) => g.title).join(', then '),
+    `Build these ${group.length} tasks in this order. Verify and tick each one in the plan before starting the next.`,
+    ...group.map((g, i) => `\nTask ${i + 1} of ${group.length} (${g.id} in the plan):\n${taskBrief(plan, g.id)}`)
+  ].join('\n')
+}
 
 export class PlanRunner {
   private readonly runs = new Map<string, PlanRunState>()
@@ -259,28 +286,32 @@ export class PlanRunner {
     if (left > MIN_START_USD || run.limitUsd <= 0) {
       const ready = readyToStart(run, tasks)
       // Whatever is left is shared, so tasks in parallel cannot together pass the limit.
-      const share = left / (ready.length + run.tasks.filter((t) => t.status === 'running' && !t.groupOf).length || 1)
+      const share = left / (ready.length + run.tasks.filter((t) => t.status === 'running' && isLead(t)).length || 1)
       const taken = new Set<string>()
+      const byId = new Map(tasks.map((x) => [x.id, x]))
+      const text = ready.length ? fs.readFileSync(path.join(project.path, run.planFile), 'utf8') : ''
       for (const t of ready) {
-        const plan = tasks.find((x) => x.id === t.id)
+        const plan = byId.get(t.id)
         if (!plan || taken.has(t.id)) continue
         // A short chain is built in one session: later tasks reuse what the first one read and cached.
-        const chain = process.env.AGENT_SHIP_GROUP_TASKS === '0' ? [t.id] : chainFrom(run, tasks, t.id)
+        const chain = process.env.AGENT_SHIP_GROUP_TASKS === '0' ? [t.id] : smallEnough(text, chainFrom(run, tasks, t.id))
         for (const id of chain) taken.add(id)
-        const group = chain.map((id) => tasks.find((x) => x.id === id)!).filter(Boolean)
+        const group = chain.map((id) => byId.get(id)!)
         const r = await this.deps.engine.start({
           projectId,
           projectName: project.name,
           projectPath: project.path,
           flowSlug: PLAN_TASK_FLOW,
-          blueprint: buildTaskBlueprint(process.env.AGENT_SHIP_TASK_EFFORT === 'medium' ? 'medium' : 'high'),
-          limitUsd: run.limitUsd > 0 ? Math.max(MIN_START_USD, share) : undefined,
-          inputs: { plan: run.planFile, base: run.base, test: run.test, task: this.briefOf(project, run, group), handoff: handoffFor(run, plan) || 'None: this task builds on nothing earlier.' }
+          blueprint: buildTaskBlueprint(process.env.AGENT_SHIP_TASK_EFFORT === 'medium' ? 'medium' : 'high', chain.length),
+          // A chain spends the shares of all its tasks, never more than is left.
+          limitUsd: run.limitUsd > 0 ? Math.max(MIN_START_USD, Math.min(left, share * chain.length)) : undefined,
+          inputs: { plan: run.planFile, base: run.base, test: run.test, task: briefOf(text, group), handoff: handoffFor(run, plan) || 'None: this task builds on nothing earlier.' }
         })
         run = this.runs.get(projectId)!
         if (r.ok) {
           run = this.patch(run, t.key, { status: 'running', runId: r.runId, reason: undefined })
-          for (const member of group.slice(1)) run = this.patch(run, run.tasks.find((x) => x.id === member.id)!.key, { status: 'running', groupOf: t.key, reason: `Built together with ${t.id}. ${t.title}` })
+          // The rest follow their leader: settle fills in their status and reason.
+          for (const member of group.slice(1)) run = this.patch(run, member.key, { groupOf: t.key })
         }
         // The engine runs a few at a time: wait for room rather than failing the task.
         else if (r.error === ENGINE_FULL) this.later(projectId, RETRY_START_MS)
@@ -298,17 +329,6 @@ export class PlanRunner {
 
     run = settle(run, tasks)
     this.put({ ...run, status: overallStatus(run) })
-  }
-
-  /** One task's own text, or a short chain's, in build order. Its first line titles the card. */
-  private briefOf(project: PlanProject, run: PlanRunState, group: PlanTask[]): string {
-    const text = fs.readFileSync(path.join(project.path, run.planFile), 'utf8')
-    if (group.length === 1) return taskBrief(text, group[0].id)
-    return [
-      group.map((g) => g.title).join(', then '),
-      `Build these ${group.length} tasks in this order. Verify and tick each one in the plan before starting the next.`,
-      ...group.map((g, i) => `\nTask ${i + 1} of ${group.length} (${g.id} in the plan):\n${taskBrief(text, g.id)}`)
-    ].join('\n')
   }
 
   private async startLanding(project: PlanProject, run: PlanRunState, task: TaskRun): Promise<void> {
@@ -487,6 +507,8 @@ export class PlanRunner {
   }
 
   private put(state: PlanRunState): void {
+    // What is saved and shown already has grouped tasks following their leader.
+    state = { ...state, tasks: followGroups(state.tasks) }
     this.runs.set(state.projectId, state)
     try {
       const tmp = `${this.file(state.projectId)}.tmp`
