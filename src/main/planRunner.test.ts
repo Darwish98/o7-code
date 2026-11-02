@@ -204,6 +204,36 @@ describe('PlanRunner', () => {
     expect(again.get('p')!.tasks).toHaveLength(5)
   })
 
+  it('builds a straight chain in one session, and lands it once', async () => {
+    fs.writeFileSync(path.join(dir, 'planning', 'PLAN.md'), '- [ ] 1. **One.**\n      Needs: none\n\n- [ ] 2. **Two.**\n      Needs: 1\n\n- [ ] 3. **Three.**\n      Needs: 2\n')
+    await startPlan()
+    expect(engine.started).toHaveLength(1)
+    const brief = engine.started[0].inputs.task
+    expect(brief.split('\n')[0]).toBe('One, then Two, then Three')
+    expect(brief).toContain('Task 3 of 3 (3 in the plan)')
+    expect(runner.get('p')!.tasks.map((t) => t.status)).toEqual(['running', 'running', 'running'])
+    runner.onEvent(finish('run-1', 'passed', { branch: 'b1' }))
+    await settled()
+    const lands = engine.started.filter((x) => x.flowSlug === LAND_FLOW)
+    expect(lands).toHaveLength(1)
+    runner.onEvent(finish(lands[0].runId, 'passed'))
+    await settled()
+    expect(runner.get('p')!.tasks.map((t) => t.status)).toEqual(['landed', 'landed', 'landed'])
+    expect(runner.get('p')!.status).toBe('finished')
+  })
+
+  it('can be told to build every task alone', async () => {
+    fs.writeFileSync(path.join(dir, 'planning', 'PLAN.md'), '- [ ] 1. **One.**\n      Needs: none\n\n- [ ] 2. **Two.**\n      Needs: 1\n')
+    process.env.AGENT_SHIP_GROUP_TASKS = '0'
+    try {
+      await startPlan()
+    } finally {
+      delete process.env.AGENT_SHIP_GROUP_TASKS
+    }
+    expect(engine.started.map((x) => x.inputs.task.split('\n')[0])).toEqual(['One'])
+    expect(runner.get('p')!.tasks[1].status).toBe('waiting')
+  })
+
   it('lands nothing once stopped', async () => {
     await startPlan()
     runner.onEvent(finish('run-1', 'passed', { branch: 'b1' }))

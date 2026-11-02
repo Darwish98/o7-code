@@ -40,6 +40,8 @@ export interface TaskRun {
   summary?: string
   /** The reviewer's verdict, until it has been posted on the pull request. */
   review?: string
+  /** Built in the same session and branch as this task (the group's first): it follows that task's status. */
+  groupOf?: string
   landAttempts: number
   costUsd: number
   tokens: number
@@ -99,19 +101,67 @@ export function syncPlan(run: PlanRunState, tasks: readonly PlanTask[]): PlanRun
     if (hit) claimed.add(hit)
     return hit
   }
+  const renamed = new Map<string, string>()
   const matched = tasks.map((t) => {
     const was = find(t)
     if (!was) return fresh(t)
+    renamed.set(was.key, t.key)
     // A box ticked by hand counts as landed; a run in progress keeps going regardless.
     const status: TaskStatus = t.done && was.status === 'waiting' ? 'landed' : was.status
     return { ...was, key: t.key, id: t.id, title: t.title, status }
   })
   const started = run.tasks.filter((x) => !claimed.has(x) && (x.status === 'running' || x.status === 'landing'))
-  return settle({ ...run, tasks: [...matched, ...started] }, tasks)
+  // A group stays together when its first task is renamed.
+  const list = [...matched, ...started].map((x) => (x.groupOf && renamed.has(x.groupOf) ? { ...x, groupOf: renamed.get(x.groupOf) } : x))
+  return settle({ ...run, tasks: list }, tasks)
 }
 
 /** Recomputes who is blocked, and why, from the dependency graph. */
+/** The most tasks built in one session. One experiment found resetting every three tasks cheapest. */
+export const MAX_GROUP = 3
+
+/**
+ * The tasks that can be built in one session with `startId`: a chain where each task needs only the one
+ * before it, and nothing else waits on that one. Anything else would make other work wait for the whole
+ * group. Returns ids in build order, starting with `startId`.
+ */
+export function chainFrom(run: PlanRunState, tasks: readonly PlanTask[], startId: string, max = MAX_GROUP): string[] {
+  const statusOf = new Map(run.tasks.map((t) => [t.id, t.status]))
+  const open = tasks.filter((t) => !t.done && statusOf.get(t.id) !== 'landed')
+  const chain = [startId]
+  while (chain.length < max) {
+    const cur = chain[chain.length - 1]
+    const dependents = open.filter((t) => (t.needs ?? []).includes(cur))
+    if (dependents.length !== 1) break
+    const next = dependents[0]
+    if ((next.needs ?? []).length !== 1 || statusOf.get(next.id) !== 'waiting') break
+    chain.push(next.id)
+  }
+  return chain
+}
+
+/** A grouped task follows the first of its group: built, landed or failed together. */
+function followGroups(list: readonly TaskRun[]): TaskRun[] {
+  const byKey = new Map(list.map((t) => [t.key, t]))
+  return list.map((t) => {
+    if (!t.groupOf) return t
+    const lead = byKey.get(t.groupOf)
+    // The group's first is being built again from scratch: this one waits its own turn.
+    if (!lead || lead.status === 'waiting' || lead.status === 'blocked') return { ...t, groupOf: undefined, status: 'waiting', reason: undefined }
+    const trouble = lead.status === 'failed' || lead.status === 'attention'
+    return {
+      ...t,
+      status: lead.status,
+      branch: lead.branch,
+      prUrl: lead.prUrl,
+      summary: lead.summary,
+      reason: lead.status === 'landed' ? undefined : `Built together with ${lead.id}. ${lead.title}${trouble && lead.reason ? `: ${lead.reason}` : ''}`
+    }
+  })
+}
+
 export function settle(run: PlanRunState, tasks: readonly PlanTask[]): PlanRunState {
+  run = { ...run, tasks: followGroups(run.tasks) }
   const byId = new Map(run.tasks.map((t) => [t.id, t]))
   const needsOf = new Map(tasks.map((t) => [t.id, t.needs ?? []]))
   const memo = new Map<string, TaskRun | null>()
@@ -142,7 +192,7 @@ export function settle(run: PlanRunState, tasks: readonly PlanTask[]): PlanRunSt
 /** Tasks to start now: everything they depend on has landed, up to the parallel limit. */
 export function readyToStart(run: PlanRunState, tasks: readonly PlanTask[]): TaskRun[] {
   if (run.status !== 'running' || analyzeGraph(tasks).cycle) return []
-  const busy = run.tasks.filter((t) => t.status === 'running').length
+  const busy = run.tasks.filter((t) => t.status === 'running' && !t.groupOf).length
   const room = Math.max(0, run.parallel - busy)
   if (!room) return []
   const byId = new Map(run.tasks.map((t) => [t.id, t]))
@@ -154,8 +204,9 @@ export function readyToStart(run: PlanRunState, tasks: readonly PlanTask[]): Tas
 
 /** The next task in line to land. Only one at a time: each merges onto the result of the last. */
 export function nextToLand(run: PlanRunState): TaskRun | null {
-  if (run.tasks.some((t) => t.status === 'landing' && (t.landRunId || t.provenSha))) return null
-  return run.tasks.find((t) => t.status === 'landing') ?? null
+  const leads = run.tasks.filter((t) => !t.groupOf)
+  if (leads.some((t) => t.status === 'landing' && (t.landRunId || t.provenSha))) return null
+  return leads.find((t) => t.status === 'landing') ?? null
 }
 
 /** Where the run as a whole stands, once its tasks have moved. */
@@ -169,6 +220,8 @@ export function overallStatus(run: PlanRunState): PlanRunStatus {
 
 /** A failed task gets another go, and whatever it was holding up waits again. */
 export function retryTask(run: PlanRunState, tasks: readonly PlanTask[], key: string): PlanRunState {
+  // Trying again on a grouped task tries its whole group.
+  key = run.tasks.find((t) => t.key === key)?.groupOf ?? key
   const list = run.tasks.map((t) =>
     t.key === key && (t.status === 'failed' || t.status === 'attention')
       ? // A branch that passed its checks only needs landing again, not rebuilding.

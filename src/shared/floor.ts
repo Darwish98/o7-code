@@ -289,6 +289,8 @@ export function pipelineForBranch(verification: Verification, authors: string[],
 function planItems(plan: PlanRunState): WorkItem[] {
   if (plan.status === 'finished') return []
   return plan.tasks.flatMap((t, i): WorkItem[] => {
+    // A grouped task is on its group's card already.
+    if (t.groupOf) return []
     const attention = t.status === 'attention' || (t.status === 'failed' && !t.runId)
     if (t.status !== 'waiting' && t.status !== 'blocked' && !attention) return []
     return [

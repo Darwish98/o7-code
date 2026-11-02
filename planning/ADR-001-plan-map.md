@@ -56,8 +56,8 @@ Malformed previews are dropped; colours must be real hex values.
 ## Consequences
 
 - Easier: seeing and editing the whole plan, parallel work, failure isolation, a real PR trip.
-- Harder: fresh sessions per task each write their own cache, so tokens did not fall even though cost
-  did (see TOKENS.md). Grouping small chained tasks into one session is the next lever.
+- Harder: fresh sessions per task each write their own cache. A short chain is now built in one
+  session, which roughly halves cost and tokens for it (see TOKENS.md); independent tasks still pay this.
 - A pull request merges only at the exact commit whose merged result passed, and only while GitHub's base is where it was for that test (`provenSha`, `provenBase`). Otherwise it is tested again.
 - The Autopilot switch now opens the map. The old loop is still available as a playbook template.
 

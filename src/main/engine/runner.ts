@@ -351,8 +351,11 @@ export class RunEngine {
     // what the base branch pointed at when it was made (so Land can tell if it moved).
     let integ: { wt: git.Worktree; baseTip: string; sha: string; base: string } | null = null
 
+    // Said once the scratch copies are gone and the branch holds everything: whatever reacts to it
+    // (landing the branch, say) must not find a half-removed worktree or a branch still being committed to.
+    let ending: { status: Finish; reason: string } | null = null
     const finish = (status: Finish, reason: string): void => {
-      emit({ type: 'run.finished', at: this.now(), runId, status, reason, branch: main.branch })
+      ending = { status, reason }
     }
 
     /** Why a walker's signal fired: the user or the app closing (the whole run
@@ -1222,13 +1225,18 @@ ${hint}` : repairFeedback(detail)
       finish('failed', `Engine error: ${(err as Error).message}`)
     } finally {
       // Branches stay; only the scratch directories go.
-      for (const wt of main.worktrees.values()) {
-        try {
-          // Only branches an agent made keep their work; scratch copies just go.
-          if (!wt.detached) await git.commitAll(wt.path, 'agentship: work in progress at end of run').catch(() => false)
-        } finally {
-          await git.removeWorktree(a.projectPath, wt)
+      try {
+        for (const wt of main.worktrees.values()) {
+          try {
+            // Only branches an agent made keep their work; scratch copies just go.
+            if (!wt.detached) await git.commitAll(wt.path, 'agentship: work in progress at end of run').catch(() => false)
+          } finally {
+            await git.removeWorktree(a.projectPath, wt)
+          }
         }
+      } finally {
+        const end = ending as { status: Finish; reason: string } | null
+        if (end) emit({ type: 'run.finished', at: this.now(), runId, status: end.status, reason: end.reason, branch: main.branch })
       }
     }
   }

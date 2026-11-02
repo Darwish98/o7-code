@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parsePlan } from './planGraph'
-import { handoffFor, initialRun, landedOf, nextToLand, overallStatus, readyToStart, retryTask, settle, statusLine, syncPlan, type PlanRunState, type TaskStatus } from './planRun'
+import { chainFrom, handoffFor, initialRun, landedOf, nextToLand, overallStatus, readyToStart, retryTask, settle, statusLine, syncPlan, type PlanRunState, type TaskStatus } from './planRun'
 
 const TEXT = `- [ ] 1. **Scaffold.**
       Needs: none
@@ -163,5 +163,84 @@ describe('editing a running plan', () => {
     const edited = parsePlan(TEXT.replace(/- \[ \] 5\.[\s\S]*$/, ''))
     const r = syncPlan(put(start(), '5', 'running', { runId: 'r' }), edited)
     expect(r.tasks.find((t) => t.id === '5')?.runId).toBe('r')
+  })
+})
+
+describe('building a chain in one session', () => {
+  const CHAIN = `- [ ] 1. **A.**
+      Needs: none
+
+- [ ] 2. **B.**
+      Needs: 1
+
+- [ ] 3. **C.**
+      Needs: 2
+
+- [ ] 4. **D.**
+      Needs: 3
+
+- [ ] 5. **E.**
+      Needs: 4
+`
+  const chain = parsePlan(CHAIN)
+  const fresh = () => initialRun(chain, OPTS, 1)
+
+  it('takes a straight chain, up to three', () => {
+    expect(chainFrom(fresh(), chain, '1')).toEqual(['1', '2', '3'])
+    expect(chainFrom(fresh(), chain, '1', 5)).toEqual(['1', '2', '3', '4', '5'])
+  })
+
+  it('never makes other work wait: a task two others need stays alone', () => {
+    // In the main sample, 2 and 3 both need 1.
+    expect(chainFrom(start(), tasks, '1')).toEqual(['1'])
+  })
+
+  it('stops at a task that also needs something else', () => {
+    // 4 needs 2 and 3.
+    let r = put(start(), '1', 'landed')
+    r = put(r, '3', 'landed')
+    expect(chainFrom(r, tasks, '2')).toEqual(['2'])
+  })
+
+  it('stops at a task already moving', () => {
+    const r = { ...fresh(), tasks: fresh().tasks.map((t) => (t.id === '2' ? { ...t, status: 'running' as TaskStatus } : t)) }
+    expect(chainFrom(r, chain, '1')).toEqual(['1'])
+  })
+
+  it('a grouped task follows the first of its group, and counts once for the parallel limit', () => {
+    let r = fresh()
+    r = { ...r, tasks: r.tasks.map((t) => (t.id === '1' ? { ...t, status: 'running' as TaskStatus, runId: 'x' } : t.id === '2' ? { ...t, status: 'running' as TaskStatus, groupOf: t.key === 'b' ? 'a' : 'a' } : t)) }
+    r = settle(r, chain)
+    expect(r.tasks[1]).toMatchObject({ status: 'running', reason: 'Built together with 1. A' })
+    expect(readyToStart({ ...r, parallel: 2 }, chain)).toEqual([])
+    r = settle({ ...r, tasks: r.tasks.map((t) => (t.id === '1' ? { ...t, status: 'landed' as TaskStatus, summary: 'Did A and B.' } : t)) }, chain)
+    expect(r.tasks[1]).toMatchObject({ status: 'landed', summary: 'Did A and B.' })
+    expect(r.tasks[2].status).toBe('waiting')
+  })
+
+  it('fails together, blocks what comes after, and tries again as one', () => {
+    let r = fresh()
+    r = { ...r, tasks: r.tasks.map((t) => (t.id === '1' ? { ...t, status: 'failed' as TaskStatus, reason: 'Tests failed.' } : t.id === '2' ? { ...t, status: 'running' as TaskStatus, groupOf: 'a' } : t)) }
+    r = settle(r, chain)
+    expect(r.tasks[1]).toMatchObject({ status: 'failed', reason: 'Built together with 1. A: Tests failed.' })
+    expect(r.tasks[2]).toMatchObject({ status: 'blocked' })
+    r = retryTask(r, chain, 'b')
+    expect(r.tasks[0].status).toBe('waiting')
+    expect(r.tasks[1]).toMatchObject({ status: 'waiting', groupOf: undefined })
+  })
+
+  it('keeps a group together when its first task is renamed while it builds', () => {
+    let r = fresh()
+    r = { ...r, tasks: r.tasks.map((t) => (t.id === '1' ? { ...t, status: 'running' as TaskStatus, runId: 'x' } : t.id === '2' ? { ...t, status: 'running' as TaskStatus, groupOf: 'a' } : t)) }
+    r = syncPlan(r, parsePlan(CHAIN.replace('**A.**', '**Alpha.**')))
+    expect(r.tasks[1]).toMatchObject({ status: 'running', groupOf: 'alpha' })
+    expect(readyToStart(r, chain)).toEqual([])
+  })
+
+  it('lands a group once', () => {
+    let r = fresh()
+    r = settle({ ...r, tasks: r.tasks.map((t) => (t.id === '1' ? { ...t, status: 'landing' as TaskStatus, branch: 'b1' } : t.id === '2' ? { ...t, status: 'running' as TaskStatus, groupOf: 'a' } : t)) }, chain)
+    expect(r.tasks[1].status).toBe('landing')
+    expect(nextToLand(r)?.id).toBe('1')
   })
 })

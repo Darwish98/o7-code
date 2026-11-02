@@ -100,8 +100,7 @@ of these are in `PLATFORM_PLAN.md` §7 and §13.
 - [x] **P5. Any folder.** Automatic git init, never inside an existing repository.
 - [x] **P6. Interview.** A Plan button, automatic on empty projects, and options you can choose by looking.
 - [x] **P7. The merged-PR journey on a real GitHub repository.** `npm run e2e:plan -- --journey pr` creates a private repository from the map and ends in merged PRs. *Real branch protection is still untested.*
-- [ ] **P8. Group small chained tasks into one session.** Fresh sessions cost more in cache writes (see TOKENS.md).
-      Done when: cost per landed task falls on the sample plan, with the same verified rate.
+- [x] **P8. Group small chained tasks into one session.** Up to three tasks that each need only the one before are built, checked and landed together: 44% cheaper and 47% fewer tokens per landed task on a three-task chain, with the same result (see TOKENS.md).
 
 - [x] **P9. Squash-only repositories and other default branches.** Local commits replay onto GitHub's, and a conflict is undone rather than guessed at. Checked on a real squash-only repository whose default is `trunk`.
 - [x] **P10. Branch protection on real GitHub.** With a required review, a plan stops at "Needs you", nothing merges, and it picks up by itself once allowed. A pull request tested before another merged is tested again first. It never merges if it cannot tell where the base is. `npm run e2e:plan -- --journey protect`.

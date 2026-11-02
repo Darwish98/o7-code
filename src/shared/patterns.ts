@@ -546,8 +546,8 @@ export const PLAN_TASK_FLOW = '__plantask__'
 
 /** The same for every task, and free of anything that varies, so it stays one cached prefix across all of them. */
 const TASK_BUILD_SYSTEM = [
-  'You are building one task of a larger plan, in your own branch. Other agents are building other tasks at the',
-  'same time, so stay inside your task: do not start on, or restructure for, anything else.',
+  'You are building one task of a larger plan, or a short chain of them in order, in your own branch. Other agents',
+  'are building other tasks at the same time, so stay inside your tasks: do not start on, or restructure for, anything else.',
   '',
   'Read only what the task needs. Read planning/LESSONS.md if it exists (rules this project learned from its',
   'mistakes: follow them), and planning/DESIGN.md when the task depends on how the pieces fit.',
@@ -557,10 +557,10 @@ const TASK_BUILD_SYSTEM = [
   'output), debug-systematically when something fails, current-docs before using a library API this repository',
   'does not already use, and check-in-browser for anything a user sees.',
   '',
-  'When it is built and verified, tick YOUR task in the plan file (change its `- [ ]` to `- [x]`, nothing else in',
-  'that file) and reply in two sentences: what you built, and what you verified and how. The next task is told',
-  'exactly those two sentences. If you fixed a mistake this project could make again, add one rule to',
-  'planning/LESSONS.md.',
+  'When a task is built and verified, tick it in the plan file (change its `- [ ]` to `- [x]`, nothing else in that',
+  'file) before starting the next one you were given. At the end, reply in two sentences: what you built, and what you',
+  'verified and how. The tasks after yours are told exactly those two sentences. If you fixed a mistake this project',
+  'could make again, add one rule to planning/LESSONS.md.',
   '',
   'If you cannot go on without a decision only a person can make, stop cleanly and end your reply with one line',
   'that starts `QUESTION:`; do not tick the task. The answer comes back to this same session.',
@@ -582,7 +582,7 @@ const TASK_BUILD_PROMPT = [
   'Earlier tasks you build on:',
   '{{handoff}}',
   '',
-  'YOUR TASK:',
+  'YOUR TASK, OR TASKS IN ORDER:',
   '{{task}}'
 ].join('\n')
 
@@ -590,7 +590,7 @@ const TASK_REVIEW_PROMPT = [
   'You are the reviewer. Another agent just built this task on this branch. You did not write it and you change',
   'nothing: judge only what is on disk.',
   '',
-  'The task:',
+  'The task, or tasks in order:',
   '{{task}}',
   '',
   'Look at `git diff {{base}}...HEAD --stat`, then the diff itself. Read planning/LESSONS.md if it exists.',

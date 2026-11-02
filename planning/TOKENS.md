@@ -56,9 +56,32 @@ session limit and are not counted. `AGENT_SHIP_TASK_EFFORT=medium` tries it.
 accidentally off cost $0.266 and 55,866 tokens, next to $0.275 and 56,254 with it on, both cold. Both tasks
 start together there, so neither can read what the other wrote.
 
+## Chains built in one session (P8)
+
+When each task needs only the one before it, and nothing else waits on that one, up to three of them are
+built in one session and one branch, then tested, reviewed and landed once. Later tasks reuse what the
+first read and cached. Tasks that do not form such a chain run as before.
+
+Same three-task chain (`--journey chain`), grouped against `AGENT_SHIP_GROUP_TASKS=0`:
+
+| Per landed task | One session per task (3 runs) | Chain in one session (5 runs) | Change |
+|---|---:|---:|---:|
+| Tasks landed | 9 of 9 | 15 of 15 | same |
+| Cost, average | $0.109 | $0.061 | **-44%** |
+| Billed tokens, average | 21,004 | 11,095 | **-47%** |
+| Time for the plan | 156 s | about 76 s | about half |
+
+A sixth grouped run built and passed all three tasks, then failed to land. The engine reported a run
+finished while it was still removing that run's scratch copy, so the landing tripped over a half-removed
+worktree. That was an older engine bug that grouping only made more likely, and is fixed: a run now reports finished
+after its cleanup. That run is left out of the table.
+
+**Where it may not hold.** These are small tasks. A long chain of large tasks in one session grows its
+context and can cost more per step; the cap of three is the guard. One failure fails the whole group, and
+the reviewer judges the group's combined change. The two-task sample, which has no chain, was unaffected
+($0.100 per landed task on the final build).
+
 ## Next levers, not done
 
-- Group small chained tasks into one session. One unreviewed experiment found resetting after every
-  task cost about 34% over the minimum, and resetting every three tasks was cheapest.
 - Filter long test output in the builder's own commands.
 - Log cost per landed task on real plans before changing model routing again.

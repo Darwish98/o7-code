@@ -7,6 +7,8 @@
 // Journeys:
 //   sample  an existing repo and a two-task plan: reports tokens and cost per landed task
 //   baseline  the same plan through the older one-session Autopilot playbook, to compare against
+//   chain   three tasks that each need the one before: built in one session unless
+//           AGENT_SHIP_GROUP_TASKS=0, to compare the two
 //   fail    an existing repo: a task that cannot pass blocks its dependent, the rest land
 //   empty   the whole trip from an empty folder: git init, the interview with a picture choice, the
 //           map, tasks on the board, an edit during the run, then merged PRs
@@ -46,6 +48,21 @@ const SAMPLE_PLAN = `# Slug tool - Plan
 - [ ] 2. **Word count.** Add \`src/words.js\` exporting \`countWords(text)\` (whitespace-separated words; an empty string is 0) and \`test/words.test.js\`.
       Why: the second thing the tool reports.
       Done when: \`npm test\` passes with tests for an empty string, one word, and several words separated by mixed whitespace.
+`
+
+const CHAIN_PLAN = `# Text tool - Plan
+
+- [ ] 1. **Slugify.** Add \`src/slug.js\` exporting \`slugify(text)\` (lower-case, runs of non-alphanumerics become one "-", no leading or trailing "-") and \`test/slug.test.js\` using node:test.
+      Done when: \`npm test\` passes, including a test that \`slugify("  Hello, World!! ")\` is \`"hello-world"\`.
+      Needs: none
+
+- [ ] 2. **Word count.** Add \`src/words.js\` exporting \`countWords(text)\` (whitespace-separated words; an empty string is 0), and \`src/index.js\` re-exporting both \`slugify\` and \`countWords\`. Add \`test/words.test.js\`.
+      Done when: \`npm test\` passes with tests for an empty string, one word, and mixed whitespace, and one importing both from src/index.js.
+      Needs: 1
+
+- [ ] 3. **Summary.** Add \`summarize(text)\` to \`src/index.js\`, returning \`{ slug, words }\` built from the two functions, and \`test/summary.test.js\`.
+      Done when: \`npm test\` passes with a test that \`summarize("Hello World")\` is \`{ slug: "hello-world", words: 2 }\`.
+      Needs: 2
 `
 
 const FAIL_PLAN = `# Fail test - Plan
@@ -90,7 +107,7 @@ if (JOURNEY !== 'empty' && !RESUME) {
   fs.writeFileSync(path.join(project, 'package.json'), JSON.stringify({ name: 'demo-tool', version: '0.1.0', private: true, scripts: { test } }, null, 2))
   fs.writeFileSync(path.join(project, '.gitignore'), 'node_modules\n')
   if (JOURNEY === 'fail') fs.writeFileSync(path.join(project, 'check.js'), CHECK_JS)
-  fs.writeFileSync(path.join(project, 'planning', 'PLAN.md'), JOURNEY === 'fail' ? FAIL_PLAN : SAMPLE_PLAN)
+  fs.writeFileSync(path.join(project, 'planning', 'PLAN.md'), JOURNEY === 'fail' ? FAIL_PLAN : JOURNEY === 'chain' ? CHAIN_PLAN : SAMPLE_PLAN)
   if (JOURNEY === 'baseline') {
     // The playbook exactly as it ships, saved the way the app saves one.
     const bundle = path.join(tmp, 'patterns.cjs')
@@ -464,6 +481,12 @@ try {
     check(git('worktree', 'list').split('\n').length === 1, 'no scratch worktrees are left behind')
   }
   if (JOURNEY === 'sample') console.log(`most tasks building at once: ${concurrent}`)
+  if (JOURNEY === 'chain') {
+    const builds = await evalJs(`window.agentShip.listRuns().then(l => l.filter(r => r.events.some(e => e.type === 'run.started' && e.flowSlug === '__plantask__')).length)`)
+    const grouped = process.env.AGENT_SHIP_GROUP_TASKS !== '0'
+    console.log(`builder sessions: ${builds} (${grouped ? 'grouped' : 'one per task'})`)
+    check(builds === (grouped ? 1 : 3), grouped ? 'the chain was built in one session' : 'each task had its own session')
+  }
 } catch (err) {
   if (!err.finished) {
     failures++
