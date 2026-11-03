@@ -33,6 +33,8 @@ export interface StepRequest {
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   /** An edit step that declares its tool set, instead of receiving every built-in tool's definition. */
   leanTools?: boolean
+  /** Models to try, in order, when `model` is overloaded or not on the person's plan. */
+  fallbackModels?: string[]
 }
 
 export interface StepResult {
@@ -57,8 +59,16 @@ export interface AgentAdapter {
 }
 
 const READ_TOOLS = ['Read', 'Glob', 'Grep']
+/**
+ * A step with Bash may start a dev server in the background, and `claude -p`
+ * does not end while a background task runs: it waits, then wakes the agent,
+ * whose reply about the task replaces its real answer. So any step with Bash
+ * can read and stop what it started (measured: a 90 s background timer held a
+ * session for 103 s; with TaskStop the same session ended in 12 s).
+ */
+const BACKGROUND_TOOLS = ['TaskOutput', 'TaskStop']
 /** ToolSearch stays in: without it, any MCP server's whole schema loads up front. */
-const BUILD_TOOLS = [...READ_TOOLS, 'Bash', 'Edit', 'Write', 'ToolSearch']
+const BUILD_TOOLS = [...READ_TOOLS, 'Bash', ...BACKGROUND_TOOLS, 'Edit', 'Write', 'ToolSearch']
 
 /**
  * Flags that only trim what a headless step loads before it does any work.
@@ -80,8 +90,10 @@ export interface LeanFlags {
   effort: boolean
   /** A resumed session reports its running total, not that call's cost (CLI 2.1.277 and later). */
   cumulativeCost: boolean
+  /** `--fallback-model`: a busy or unavailable model hands over instead of failing the step. */
+  fallback: boolean
 }
-export const NO_LEAN: LeanFlags = { excludeDynamic: false, noSlash: false, strictMcp: false, tools: false, appendFile: false, effort: false, cumulativeCost: false }
+export const NO_LEAN: LeanFlags = { excludeDynamic: false, noSlash: false, strictMcp: false, tools: false, appendFile: false, effort: false, cumulativeCost: false, fallback: false }
 
 /** Exported for tests. `claude --version` prints e.g. "2.1.310 (Claude Code)". */
 export function reportsCumulativeCost(version: string): boolean {
@@ -108,6 +120,7 @@ export function detectLean(): Promise<LeanFlags> {
         // The help text writes it as --append-system-prompt[-file] in places.
         appendFile: has('--append-system-prompt-file') || has('--append-system-prompt[-file]'),
         effort: has('--effort'),
+        fallback: has('--fallback-model'),
         cumulativeCost: reportsCumulativeCost(String(version ?? ''))
       }))
     })
@@ -125,10 +138,12 @@ export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN, sta
   args.push(req.resume ? '--resume' : '--session-id', req.sessionId)
   if (req.model && req.model !== 'default') args.push('--model', req.model)
   if (req.effort && lean.effort) args.push('--effort', req.effort)
+  if (lean.fallback && req.fallbackModels?.length) args.push('--fallback-model', req.fallbackModels.join(','))
   if (stableFile) args.push('--append-system-prompt-file', stableFile)
   if (lean.excludeDynamic) args.push('--exclude-dynamic-system-prompt-sections')
   // Skills and MCP tools are only kept for a step that was explicitly given one.
   const skills = Boolean(req.pluginDirs?.length) || req.tools.some((t) => toolName(t) === 'Skill')
+  const background = req.tools.some((t) => toolName(t) === 'Bash') ? BACKGROUND_TOOLS : []
   if (lean.noSlash && !skills) args.push('--disable-slash-commands')
   for (const dir of req.pluginDirs ?? []) args.push('--plugin-dir', dir)
   // Variadic: the next flag ends it.
@@ -140,10 +155,14 @@ export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN, sta
   // `--tools` leaves in place (measured by scripts/probe-tokens.mjs: ~21.8k ->
   // ~9.5k tokens of context per call, output still valid).
   if (lean.tools && req.access === 'read') {
-    args.push('--tools', ...new Set([...READ_TOOLS, ...req.tools.map(toolName)]))
+    // `--tools` names built-in tools only; a server's tools come from --mcp-config, found through ToolSearch.
+    const builtIn = req.tools.map(toolName).filter((t) => !t.startsWith('mcp__'))
+    args.push('--tools', ...new Set([...READ_TOOLS, ...builtIn, ...background, ...(req.mcpConfig ? ['ToolSearch'] : []), ...(skills ? ['Skill'] : [])]))
   }
   if (lean.tools && req.access === 'edit' && req.leanTools) {
-    args.push('--tools', ...new Set([...BUILD_TOOLS, ...(skills ? ['Skill'] : [])]))
+    // Web lookups only for a step allowed them; subagents come with the brain, for research that would fill the context.
+    const web = req.tools.filter((t) => t === 'WebSearch' || t === 'WebFetch')
+    args.push('--tools', ...new Set([...BUILD_TOOLS, ...web, ...(skills ? ['Skill', 'Agent'] : [])]))
   }
   // Nothing is ever allowed to prompt: a step that would ask is denied, and
   // the denial shows up in its result rather than hanging a headless run.
@@ -152,7 +171,7 @@ export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN, sta
   args.push('--max-budget-usd', String(Number(req.maxUsd.toFixed(4))))
   if (req.jsonSchema.trim()) args.push('--json-schema', req.jsonSchema)
   // Variadic, so it goes last; the prompt is on stdin, not argv.
-  args.push('--allowedTools', ...new Set([...READ_TOOLS, ...req.tools]))
+  args.push('--allowedTools', ...new Set([...READ_TOOLS, ...req.tools, ...background]))
   return args
 }
 

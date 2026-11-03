@@ -31,7 +31,7 @@ export const MCP_CATALOG: Record<McpId, McpServer> = {
     label: 'A browser',
     what: 'Playwright MCP: a headless, isolated browser to open what it built and click through it.',
     pkg: '@playwright/mcp@0.0.83',
-    args: ['--headless', '--isolated']
+    args: ['--headless', '--isolated', '--viewport-size', '1280,800']
   }
 }
 
@@ -42,11 +42,12 @@ export const mcpAllow = (id: McpId): string => `mcp__${MCP_CATALOG[id].name}`
  * The `--mcp-config` JSON for these servers. They run through npx (downloaded on
  * first use); native Windows needs `cmd /c` in front of npx to launch it.
  */
-export function mcpConfigJson(ids: readonly McpId[], platform: NodeJS.Platform): string {
+export function mcpConfigJson(ids: readonly McpId[], platform: NodeJS.Platform, browser?: string | null): string {
   const servers: Record<string, { command: string; args: string[] }> = {}
   for (const id of new Set(ids)) {
     const s = MCP_CATALOG[id]
-    const npx = ['-y', s.pkg, ...s.args]
+    // The installed browser to drive, when Playwright's default (Chrome) may not be there.
+    const npx = ['-y', s.pkg, ...s.args, ...(id === 'browser' && browser ? ['--browser', browser] : [])]
     servers[s.name] = platform === 'win32' ? { command: 'cmd', args: ['/c', 'npx', ...npx] } : { command: 'npx', args: npx }
   }
   return JSON.stringify({ mcpServers: servers })
@@ -65,5 +66,8 @@ export const BRAIN_SKILLS: { name: string; what: string }[] = [
   { name: 'ask-when-stuck', what: 'Ends with a QUESTION for you instead of inventing an answer.' },
   { name: 'learn-from-mistakes', what: 'Turns each mistake it fixed into a one-line rule in planning/LESSONS.md.' },
   { name: 'current-docs', what: 'Looks library APIs up (Context7, npm view) before using them.' },
-  { name: 'check-in-browser', what: 'For UI work: opens the page in a real browser and clicks through it.' }
+  { name: 'check-in-browser', what: 'For UI work: opens the page in a real browser and clicks through it.' },
+  { name: 'design-taste', what: 'Gives what people see a direction and a finish, then judges it by looking.' },
+  { name: 'make-it-feel-good', what: 'Feedback, motion and a first minute that teaches: responsive, not just correct.' },
+  { name: 'free-assets', what: 'Free, properly licensed textures, models, sounds and fonts, each source recorded.' }
 ]

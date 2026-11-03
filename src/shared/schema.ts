@@ -17,6 +17,18 @@ export const budgetSchema = z.object({
 
 const modelSchema = z.enum(['default', 'opus', 'sonnet', 'haiku', 'fable'])
 
+/** Ask the router (shared/router.ts) instead of naming a model: it picks model and effort for this
+ *  role and task, climbs on each retry, and steps routine work down when the limit is close. */
+const routeSchema = z.object({
+  role: z.enum(['interview', 'director', 'planner', 'build', 'review', 'qa', 'merge', 'classify']),
+  quality: z.enum(['fast', 'balanced', 'best']).optional(),
+  kind: z.enum(['slice', 'core', 'feature', 'ui', 'polish', 'integration', 'mechanical']).optional(),
+  size: z.enum(['S', 'M', 'L']).optional(),
+  dependents: z.number().int().min(0).max(1000).optional(),
+  floor: z.object({ model: z.enum(['haiku', 'sonnet', 'opus', 'fable']), effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']) }).optional()
+})
+export type RouteConfig = z.infer<typeof routeSchema>
+
 const triggerConfig = z.object({ type: z.literal('manual') })
 
 const agentConfig = z.object({
@@ -49,7 +61,9 @@ const agentConfig = z.object({
   system: z.string().max(20_000).optional(),
   effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
   /** Offer this edit step only the tools a builder uses: unused tool definitions are the largest cost in every request. */
-  leanTools: z.boolean().optional()
+  leanTools: z.boolean().optional(),
+  /** When set, the router picks model and effort for every attempt, and `model` / `effort` are ignored. */
+  route: routeSchema.optional()
 })
 
 const fanoutConfig = z.object({
@@ -85,6 +99,10 @@ const gateConfig = z.object({
   agentModel: modelSchema.default('default'),
   /** Tool allow-list for the judging agent (Read/Glob/Grep are always on). */
   agentTools: z.array(z.string().max(120)).max(50).default([]),
+  /** check = agent: the router picks the judge's model and effort, and `agentModel` is ignored. */
+  agentRoute: routeSchema.optional(),
+  /** check = agent: MCP servers the judge may use, e.g. a browser to look at what was built. */
+  agentMcp: z.array(z.enum(['docs', 'browser'])).max(4).optional(),
   /** check = agent: a "not done" goes back to the step before as a REPAIR (its own session resumes with
    *  the reason), instead of starting it afresh. A reviewer, rather than a loop's stopping test. */
   repairOnFail: z.boolean().optional(),

@@ -74,6 +74,8 @@ export interface InterviewState {
   buildable: boolean
   /** Why the last turn failed or the interview stopped, if it did. */
   error?: string
+  /** The lead planner has laid the plan out from everything said: what the person reviews is that plan. */
+  planned?: boolean
 }
 
 export const sectionKey = (doc: PlanDocId, id: string): string => `${doc}/${id}`

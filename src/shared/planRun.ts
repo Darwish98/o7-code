@@ -2,6 +2,7 @@
 // them. Pure, so the scheduler in the main process only supplies events and
 // side effects, and every rule here is directly testable.
 import { analyzeGraph, type PlanTask } from './planGraph'
+import { guessKind, guessSize, parseKind, parseSize, type Effort, type ModelTier, type Quality, type TaskKind, type TaskSize } from './router'
 
 export type TaskStatus =
   /** Its dependencies have not all landed yet. */
@@ -42,12 +43,54 @@ export interface TaskRun {
   review?: string
   /** Built in the same session and branch as this task (the group's first): it follows that task's status. */
   groupOf?: string
+  /** Its kind, as the router read it when it started. */
+  kind?: TaskKind
+  /** What its builder ran on last, as the person sees it: "Opus · high". */
+  model?: string
+  /** Build runs started for it. A task tried again starts where the last try ended up. */
+  tries?: number
   landAttempts: number
   costUsd: number
   tokens: number
 }
 
 export type PlanRunStatus = 'running' | 'blocked' | 'budget' | 'stopped' | 'interrupted' | 'finished'
+
+/** A model and effort, as the router chooses them. */
+export interface ModelPick {
+  model: ModelTier
+  effort: Effort
+}
+
+/** One look at the finished product: is it something people would love, and if not, what to do next. */
+export interface QaScores {
+  works: number
+  looks: number
+  feels: number
+}
+
+export interface QaState {
+  /** Rounds started so far. */
+  round: number
+  /** Rounds this run may spend on: set by its quality. */
+  maxRounds: number
+  runId?: string
+  status: 'idle' | 'running' | 'done' | 'failed'
+  verdict?: 'ship' | 'polish'
+  scores?: QaScores
+  summary?: string
+  spentUsd: number
+  tokens: number
+}
+
+/** How many look-and-polish rounds each quality spends on, once every task has landed. */
+export const QA_ROUNDS: Record<Quality, number> = { fast: 0, balanced: 2, best: 4 }
+/** Polish tasks one round may add. */
+export const QA_MAX_TASKS = 6
+/** Less than this left, and a look at the product is not worth starting. */
+export const QA_MIN_USD = 1
+/** Every score at least this, and the product is ready to ship. */
+export const SHIP_SCORE = 8
 
 export interface PlanRunState {
   projectId: string
@@ -64,10 +107,16 @@ export interface PlanRunState {
   /** In plan order. */
   tasks: TaskRun[]
   note?: string
+  /** What the person chose to spend for. Absent in runs from before it existed: balanced. */
+  quality?: Quality
+  /** Per kind of task, the least this project has needed to pass. Later tasks of that kind start there. */
+  floors?: Partial<Record<TaskKind, ModelPick>>
+  /** Looking at the finished product, and polishing it. */
+  qa?: QaState
 }
 
-export const spentOf = (r: PlanRunState): number => r.tasks.reduce((s, t) => s + t.costUsd, 0)
-export const tokensOf = (r: PlanRunState): number => r.tasks.reduce((s, t) => s + t.tokens, 0)
+export const spentOf = (r: PlanRunState): number => r.tasks.reduce((s, t) => s + t.costUsd, 0) + (r.qa?.spentUsd ?? 0)
+export const tokensOf = (r: PlanRunState): number => r.tasks.reduce((s, t) => s + t.tokens, 0) + (r.qa?.tokens ?? 0)
 export const landedOf = (r: PlanRunState): number => r.tasks.filter((t) => t.status === 'landed').length
 
 /** Less than this left, and no new task is worth starting. */
@@ -75,8 +124,33 @@ export const MIN_START_USD = 0.05
 
 const TROUBLE: ReadonlySet<TaskStatus> = new Set(['failed', 'blocked', 'attention'])
 
-export function initialRun(tasks: readonly PlanTask[], o: Pick<PlanRunState, 'projectId' | 'planFile' | 'base' | 'test' | 'landVia' | 'parallel' | 'limitUsd'>, now: number): PlanRunState {
-  return settle({ ...o, startedAt: now, status: 'running', tasks: tasks.map(fresh) }, tasks)
+/** A task's kind: what its `Kind:` line says, or a guess from its words. */
+export const kindOf = (t: PlanTask): TaskKind => parseKind(t.kind) ?? guessKind(`${t.title}. ${t.detail} ${t.doneWhen}`)
+/** A task's size: what its `Size:` line says, or a guess from how much it asks for. */
+export const sizeOf = (t: PlanTask): TaskSize => parseSize(t.size) ?? guessSize(`${t.title}. ${t.detail} ${t.doneWhen} ${t.inApp}`)
+
+export function initialRun(tasks: readonly PlanTask[], o: Pick<PlanRunState, 'projectId' | 'planFile' | 'base' | 'test' | 'landVia' | 'parallel' | 'limitUsd' | 'quality'>, now: number): PlanRunState {
+  const qa: QaState = { round: 0, maxRounds: QA_ROUNDS[o.quality ?? 'balanced'], status: 'idle', spentUsd: 0, tokens: 0 }
+  return settle({ ...o, startedAt: now, status: 'running', tasks: tasks.map(fresh), qa }, tasks)
+}
+
+/**
+ * Every task has landed: is another look at the product, and a round of polish, worth starting?
+ * Not when the last look said ship, the rounds are used up, or too little of the limit is left.
+ */
+export function wantsQa(run: PlanRunState): boolean {
+  const qa = run.qa
+  if (!qa || qa.status === 'running' || qa.round >= qa.maxRounds || qa.verdict === 'ship') return false
+  if (!run.tasks.length || !run.tasks.every((t) => t.status === 'landed')) return false
+  return run.limitUsd <= 0 || run.limitUsd - spentOf(run) >= QA_MIN_USD
+}
+
+/** "ship" only with every score at the bar: the judge's own verdict is not enough on its own. */
+export function qaVerdict(scores: QaScores, said: 'ship' | 'polish', tasks: number): 'ship' | 'polish' {
+  // Nothing left to do is a ship, whatever the scores: another round would have no tasks.
+  if (tasks === 0) return 'ship'
+  const atBar = scores.works >= SHIP_SCORE && scores.looks >= SHIP_SCORE && scores.feels >= SHIP_SCORE
+  return said === 'ship' && atBar ? 'ship' : 'polish'
 }
 
 const fresh = (t: PlanTask): TaskRun => ({
@@ -197,12 +271,16 @@ export function readyToStart(run: PlanRunState, tasks: readonly PlanTask[]): Tas
   if (run.status !== 'running' || analyzeGraph(tasks).cycle) return []
   const busy = run.tasks.filter((t) => t.status === 'running' && isLead(t)).length
   const room = Math.max(0, run.parallel - busy)
+  const kinds = new Map(tasks.map((t) => [t.id, kindOf(t)]))
+  // The first usable version is built alone: everything after it builds on what it decides.
+  if (run.tasks.some((t) => t.status === 'running' && isLead(t) && kinds.get(t.id) === 'slice')) return []
   if (!room) return []
   const byId = new Map(run.tasks.map((t) => [t.id, t]))
   const needsOf = new Map(tasks.map((t) => [t.id, t.needs ?? []]))
-  return run.tasks
-    .filter((t) => t.status === 'waiting' && (needsOf.get(t.id) ?? []).every((n) => !byId.has(n) || byId.get(n)!.status === 'landed'))
-    .slice(0, room)
+  const ready = run.tasks.filter((t) => t.status === 'waiting' && (needsOf.get(t.id) ?? []).every((n) => !byId.has(n) || byId.get(n)!.status === 'landed'))
+  const slice = ready.find((t) => kinds.get(t.id) === 'slice')
+  if (slice) return busy ? [] : [slice]
+  return ready.slice(0, room)
 }
 
 /** The next task in line to land. Only one at a time: each merges onto the result of the last. */
@@ -215,7 +293,7 @@ export function nextToLand(run: PlanRunState): TaskRun | null {
 /** Where the run as a whole stands, once its tasks have moved. */
 export function overallStatus(run: PlanRunState): PlanRunStatus {
   if (run.status !== 'running' && run.status !== 'blocked') return run.status
-  if (run.tasks.every((t) => t.status === 'landed')) return 'finished'
+  if (run.tasks.every((t) => t.status === 'landed')) return run.qa?.status === 'running' || wantsQa(run) ? 'running' : 'finished'
   if (run.limitUsd > 0 && spentOf(run) >= run.limitUsd - MIN_START_USD && !run.tasks.some((t) => t.status === 'running' || t.status === 'landing')) return 'budget'
   const moving = run.tasks.some((t) => t.status === 'running' || t.status === 'landing' || t.status === 'waiting')
   return moving ? 'running' : run.tasks.some((t) => TROUBLE.has(t.status)) ? 'blocked' : 'running'
@@ -239,11 +317,13 @@ export function retryTask(run: PlanRunState, tasks: readonly PlanTask[], key: st
  * dependency. Never a transcript; the code itself is on disk for it to read.
  */
 export function handoffFor(run: PlanRunState, task: PlanTask): string {
-  const lines = (task.needs ?? [])
-    .map((n) => run.tasks.find((t) => t.id === n))
-    .filter((t): t is TaskRun => Boolean(t))
-    .map((t) => `- ${t.id}. ${t.title}${t.summary ? `: ${t.summary.replace(/\s+/g, ' ').slice(0, 300)}` : ''}`)
-  return lines.join('\n')
+  const needs = new Set(task.needs ?? [])
+  const landed = run.tasks.filter((t) => t.status === 'landed' && t.id !== task.id)
+  // What it builds on first, then the rest of what exists, most recent last; capped so the prompt stays small.
+  const order = [...landed.filter((t) => needs.has(t.id)), ...landed.filter((t) => !needs.has(t.id)).slice(-12)]
+  const line = (t: TaskRun): string => `- ${t.id}. ${t.title}${t.summary ? `: ${t.summary.replace(/\s+/g, ' ').slice(0, needs.has(t.id) ? 900 : 400)}` : ''}`
+  const pending = [...needs].map((n) => run.tasks.find((t) => t.id === n)).filter((t): t is TaskRun => Boolean(t) && t!.status !== 'landed')
+  return [...order.map(line), ...pending.map(line)].join('\n')
 }
 
 /** One line for the whole plan: the single status line on the map and the card. */
@@ -251,9 +331,11 @@ export function statusLine(run: PlanRunState): string {
   const total = run.tasks.length
   const landed = landedOf(run)
   const n = (s: TaskStatus): number => run.tasks.filter((t) => t.status === s).length
+  const rated = run.qa?.scores ? `. Rated works ${run.qa.scores.works}, looks ${run.qa.scores.looks}, feels ${run.qa.scores.feels} of 10` : ''
+  if (run.status === 'running' && run.qa?.status === 'running') return `All ${total} landed. Trying the result out (look ${run.qa.round} of ${run.qa.maxRounds})${rated}`
   switch (run.status) {
     case 'finished':
-      return `All ${total} landed`
+      return `All ${total} landed${rated}`
     case 'budget':
       return `${landed} of ${total} landed. Spending limit reached`
     case 'stopped':

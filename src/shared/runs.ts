@@ -33,6 +33,10 @@ export type RunEvent =
       /** Which parallel copy this step belongs to (1-based), out of `copies`. */
       copy?: number
       copies?: number
+      /** What the router chose for this attempt, and why. */
+      model?: string
+      effort?: string
+      why?: string
     })
   | (Base & {
       type: 'node.finished'

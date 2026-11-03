@@ -9,6 +9,12 @@
 //   baseline  the same plan through the older one-session Autopilot playbook, to compare against
 //   existing  a repository with code and no plan: left untouched, and its Plan button opens the interview
 //   failpr  a pull request whose tests fail on GitHub: it does not merge, and the person is told
+//   web     a small browser game at Balanced quality: a playable first version built alone on Opus with a
+//           browser, a polish task, then the app tries the result out and polishes until it is good enough
+//   idea    the whole pipeline from one sentence (--idea "..."), as a person would use it: an empty folder,
+//           the creative director's concepts (the recommended one is picked), the planner's pass, then
+//           the run at Balanced quality with trying out and polish. --limit sets the work limit.
+//           For comparing with one Claude session: scripts/eval-quality.mjs.
 //   chain   three tasks that each need the one before: built in one session unless
 //           AGENT_SHIP_GROUP_TASKS=0, to compare the two
 //   fail    an existing repo: a task that cannot pass blocks its dependent, the rest land
@@ -50,6 +56,70 @@ const SAMPLE_PLAN = `# Slug tool - Plan
 - [ ] 2. **Word count.** Add \`src/words.js\` exporting \`countWords(text)\` (whitespace-separated words; an empty string is 0) and \`test/words.test.js\`.
       Why: the second thing the tool reports.
       Done when: \`npm test\` passes with tests for an empty string, one word, and several words separated by mixed whitespace.
+`
+
+const WEB_PLAN = `# Neon Pop - Plan
+
+- [ ] 1. **Playable reaction game.** A one-screen browser game in \`index.html\`, \`styles.css\` and \`src/game.js\`: press Start, a glowing target appears at a random place inside the play area and shrinks over 1.2 s; clicking it scores and spawns the next one; a miss or a target that vanishes costs a life (3 lives); a 30-second timer; a game-over panel with the score and Restart. Keep the rules as pure functions in \`src/rules.js\` (spawn position inside bounds, score for a hit by how fast it was, lives, time left) so node can test them.
+      Done when: \`npm test\` passes with tests for spawn bounds, scoring by reaction time, losing a life, and the game ending at 0 lives or 0 seconds.
+      In the app: \`npm run dev\` serves it; the page shows a Start button; clicking targets raises the score; after 30 s or 3 lives lost a game-over panel shows the score and a Restart button that works.
+      Kind: slice · Size: M
+      Needs: none
+
+- [ ] 2. **Juice.** Hit feedback that feels great: the target pops with a particle burst and a short scale animation, a quick run of hits builds a combo multiplier shown near the score, a miss shakes the play area briefly, and the game-over panel counts the score up.
+      Done when: \`npm test\` passes with tests for the combo rule (hits within 0.8 s of each other raise it, a miss resets it) in \`src/rules.js\`.
+      In the app: hitting a target bursts it into particles and the combo counter climbs on quick hits; a miss shakes the screen.
+      Kind: polish · Size: S
+      Needs: 1
+`
+
+const WEB_DIRECTION = `# Neon Pop - Direction
+
+What makes this one worth using: the concept, the look and the feel that everything built must match.
+
+## Concept
+
+A thirty-second neon reflex game: pop glowing orbs before they fade. Arcade-tight, instantly readable, one more go.
+
+## Signature moments
+
+- The first pop: the orb bursts into sparks with a crisp flash.
+- A combo of five: the multiplier glows and the background pulses with it.
+- The last second: the timer turns hot pink and ticks.
+- Game over: the score counts up and the best score is beaten or not.
+
+## Look
+
+Dark arcade. Background #0b0d1a with a faint grid; orbs in electric cyan #22e1ff and magenta #ff2bd6; text in #e8ecff; a display font with character (Orbitron or similar from Google Fonts) for numbers, Inter for text. Soft glow (box-shadow / blur) on everything that is alive.
+
+## Feel
+
+Every click answers within one frame. Easing on everything; short, punchy durations (120-250 ms). Misses are felt (shake) but never punishing.
+
+## First minute
+
+One big Start button over a dimmed, gently animated play area, with one line: "Pop the orbs before they fade." The first two orbs are slow.
+
+## Assets
+
+Drawn in code (CSS and canvas). Fonts from Google Fonts.
+`
+
+const WEB_SERVER = `// Serves this folder: npm run dev. Port from PORT, or 5180.
+const http = require('node:http')
+const fs = require('node:fs')
+const path = require('node:path')
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' }
+const port = Number(process.env.PORT) || 5180
+http.createServer((req, res) => {
+  const url = decodeURIComponent((req.url || '/').split('?')[0])
+  const file = path.join(__dirname, url === '/' ? 'index.html' : url)
+  if (!file.startsWith(__dirname)) return res.writeHead(403).end()
+  fs.readFile(file, (err, data) => {
+    if (err) return res.writeHead(404).end('Not found')
+    res.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' }).end(data)
+  })
+}).listen(port, () => console.log('Serving on http://localhost:' + port))
 `
 
 const CHAIN_PLAN = `# Text tool - Plan
@@ -94,7 +164,11 @@ if (fs.existsSync('src/blocker.js')) {
 const RESUME = arg('--resume', '')
 const tmp = RESUME || fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-plan-'))
 const userData = path.join(tmp, 'userdata')
-const project = path.join(tmp, JOURNEY === 'empty' ? 'word-tool' : 'demo-tool')
+const IDEA = arg('--idea', '')
+const LIMIT = arg('--limit', '30')
+/** Journeys that start from an empty folder, as a first-time person would. */
+const FROM_EMPTY = JOURNEY === 'empty' || JOURNEY === 'idea'
+const project = path.join(tmp, JOURNEY === 'empty' ? 'word-tool' : JOURNEY === 'idea' ? 'idea-app' : 'demo-tool')
 fs.mkdirSync(userData, { recursive: true })
 fs.mkdirSync(project, { recursive: true })
 const git = (...a) => execFileSync('git', a, { cwd: project, encoding: 'utf8' }).trim()
@@ -109,14 +183,21 @@ jobs:
       - run: echo "These tests fail on purpose." && exit 1
 `
 
-if (JOURNEY !== 'empty' && !RESUME) {
+if (JOURNEY === 'idea' && !IDEA) throw new Error('The idea journey needs --idea "what to build".')
+if (!FROM_EMPTY && !RESUME) {
   fs.mkdirSync(path.join(project, 'planning'), { recursive: true })
   git('init', '-q', '-b', BASE)
   git('config', 'user.name', 'e2e')
   git('config', 'user.email', 'e2e@example.com')
   git('config', 'core.autocrlf', 'false')
   const test = JOURNEY === 'fail' ? 'node check.js && node --test' : 'node --test'
-  fs.writeFileSync(path.join(project, 'package.json'), JSON.stringify({ name: 'demo-tool', version: '0.1.0', private: true, scripts: { test } }, null, 2))
+  const scripts = JOURNEY === 'web' ? { test, dev: 'node server.js' } : { test }
+  fs.writeFileSync(path.join(project, 'package.json'), JSON.stringify({ name: 'demo-tool', version: '0.1.0', private: true, scripts }, null, 2))
+  if (JOURNEY === 'web') {
+    fs.writeFileSync(path.join(project, 'server.js'), WEB_SERVER)
+    fs.writeFileSync(path.join(project, 'planning', 'DIRECTION.md'), WEB_DIRECTION)
+    fs.writeFileSync(path.join(project, 'planning', 'OVERVIEW.md'), '# Neon Pop - Overview\n\n## Goal\n\nA thirty-second browser reflex game that people replay.\n\n## Must-haves\n\n- Start, play, game over, restart.\n- Score with combo, lives, timer.\n- Feels great to hit a target.\n')
+  }
   fs.writeFileSync(path.join(project, '.gitignore'), 'node_modules\n')
   if (JOURNEY === 'fail') fs.writeFileSync(path.join(project, 'check.js'), CHECK_JS)
   if (JOURNEY === 'failpr') {
@@ -128,7 +209,7 @@ if (JOURNEY !== 'empty' && !RESUME) {
     fs.writeFileSync(path.join(project, 'src', 'index.js'), 'module.exports = {}\n')
   }
   if (JOURNEY === 'existing') fs.rmSync(path.join(project, 'planning'), { recursive: true, force: true })
-  else fs.writeFileSync(path.join(project, 'planning', 'PLAN.md'), JOURNEY === 'fail' ? FAIL_PLAN : JOURNEY === 'chain' ? CHAIN_PLAN : SAMPLE_PLAN)
+  else fs.writeFileSync(path.join(project, 'planning', 'PLAN.md'), JOURNEY === 'fail' ? FAIL_PLAN : JOURNEY === 'chain' ? CHAIN_PLAN : JOURNEY === 'web' ? WEB_PLAN : SAMPLE_PLAN)
   if (JOURNEY === 'baseline') {
     // The playbook exactly as it ships, saved the way the app saves one.
     const bundle = path.join(tmp, 'patterns.cjs')
@@ -223,6 +304,13 @@ try {
       t.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     })()`)
+  const setSelect = (selector, value) =>
+    evalJs(`(() => {
+      const t = document.querySelector(${JSON.stringify(selector)}); if (!t) return false;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(t, ${JSON.stringify(value)});
+      t.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`)
   const planState = () => evalJs(`window.agentShip.listPlanRuns().then(l => l[0] ?? null)`)
 
   if (JOURNEY === 'baseline') {
@@ -271,7 +359,28 @@ try {
 
   // --- getting to the map ---------------------------------------------------------
   const name = path.basename(project)
-  if (JOURNEY === 'empty') {
+  if (JOURNEY === 'idea') {
+    check(await waitFor(() => evalJs(`Boolean(document.querySelector('.fl-welcome'))`), 30000), 'a first run shows the welcome screen')
+    check(await evalJs(`(() => { const b = document.querySelector('.fl-welcome .btn-primary') ?? document.querySelector('.fl-rail-head button'); if (!b) return false; b.click(); return true })()`), 'the Add a project button is there')
+    check(await waitFor(() => evalJs(`Boolean([...document.querySelectorAll('.modal h3')].find(h => h.textContent.includes('Plan')))`), 15000), 'an empty folder opens the interview')
+    await setValue('.modal textarea', IDEA)
+    await click('.modal button', 'Start the interview')
+    check(await waitFor(() => evalJs(`document.querySelectorAll('.iv-option').length >= 2`), 600000), 'the creative director offers concepts')
+    await shot('2-concepts')
+    const concepts = await evalJs(`[...document.querySelectorAll('.iv-option')].map(o => o.textContent.trim().slice(0, 300))`)
+    console.log('--- concepts offered:\n' + concepts.join('\n\n'))
+    const chosen = await evalJs(`(() => { const all = [...document.querySelectorAll('.iv-option')]; const b = all.find(o => /recommend/i.test(o.textContent)) ?? all[0]; const t = b.querySelector('strong')?.textContent ?? ''; b.click(); return t })()`)
+    console.log(`picked: ${chosen}`)
+    await sleep(2000)
+    check(await waitFor(() => evalJs(`!document.querySelector('.iv-thinking')`), 600000), 'picking one gets an answer')
+    // The planner's pass: the person asks to see the plan, and it is laid out first.
+    check(await waitFor(() => click('.modal button', 'Review the plan').then((ok) => ok || click('.modal button', 'Enough')), 30000), 'the person asks for the plan')
+    check(await waitFor(() => evalJs(`Boolean([...document.querySelectorAll('.modal button')].find(b => b.textContent.includes('Write these files')))`), 1200000), 'the planner lays it out and it can be reviewed')
+    const preview = await evalJs(`[...document.querySelectorAll('.iv-files details')].map(d => d.textContent).join('\n')`)
+    console.log('--- the plan it wrote:\n' + preview.slice(0, 6000))
+    await shot('3-plan-preview')
+    await click('.modal button', 'Write these files')
+  } else if (JOURNEY === 'empty') {
     check(await waitFor(() => evalJs(`Boolean(document.querySelector('.fl-welcome'))`), 30000), 'a first run shows the welcome screen')
     await shot('1-welcome')
     // Projects found from real Claude sessions can replace the welcome at any moment; the rail's + is always there.
@@ -399,7 +508,9 @@ try {
     await shot('4c-github-ready')
   }
   await setValue('.pm-settings input', 'npm test')
-  await setValue('.pm-settings input[type=number]', JOURNEY === 'fail' ? '4' : '5')
+  await setValue('.pm-settings input[type=number]', JOURNEY === 'fail' ? '4' : JOURNEY === 'web' ? '30' : JOURNEY === 'idea' ? LIMIT : '5')
+  // Only web and idea try the result out; the rest test the build loop, at the cheapest setting.
+  check(await setSelect('.pm-settings select', JOURNEY === 'web' || JOURNEY === 'idea' ? 'balanced' : 'fast'), 'the quality is set')
   check(await click('.pm-head button', 'Approve and run'), 'approving starts it')
   }
 
@@ -488,7 +599,7 @@ try {
   // --- the result -------------------------------------------------------------------
   await sleep(1000)
   await shot('6-map-final')
-  await evalJs(`document.querySelector('.pm-close').click()`)
+  await evalJs(`document.querySelector('.pm-close')?.click()`)
   await sleep(1000)
   await shot('7-board-final')
   const spent = state.tasks.reduce((s, t) => s + t.costUsd, 0)
@@ -536,6 +647,16 @@ try {
     check(git('worktree', 'list').split('\n').length === 1, 'no scratch worktrees are left behind')
   }
   if (JOURNEY === 'sample') console.log(`most tasks building at once: ${concurrent}`)
+  if (JOURNEY === 'web' || JOURNEY === 'idea') {
+    const runs = await evalJs(`window.agentShip.listRuns().then(l => l.map(r => ({ flow: r.events[0]?.flowSlug, started: r.events.filter(e => e.type === 'node.started' && e.model).map(e => ({ node: e.nodeId, model: e.model, effort: e.effort, why: e.why })) })))`)
+    console.log('--- what the router chose\n' + runs.flatMap((r) => r.started.map((x) => `${r.flow} ${x.node}: ${x.model} ${x.effort} (${x.why})`)).join('\n'))
+    const slice = state.tasks.find((t) => t.id === '1')
+    check(slice.model === 'Opus · xhigh', `the first usable version was built on Opus at xhigh (${slice.model})`)
+    check(runs.some((r) => r.flow === '__planqa__'), 'the result was tried out')
+    check((state.qa?.round ?? 0) >= 1, `at least one look at the result (${state.qa?.round})`)
+    console.log(`--- the last look: ${state.qa?.verdict}, works ${state.qa?.scores?.works}, looks ${state.qa?.scores?.looks}, feels ${state.qa?.scores?.feels}\n${state.qa?.summary}`)
+    console.log(`--- the result is in ${project}${JOURNEY === 'web' ? ': npm run dev, then open http://localhost:5180' : ''}`)
+  }
   if (JOURNEY === 'chain') {
     const builds = await evalJs(`window.agentShip.listRuns().then(l => l.filter(r => r.events.some(e => e.type === 'run.started' && e.flowSlug === '__plantask__')).length)`)
     const grouped = process.env.AGENT_SHIP_GROUP_TASKS !== '0'

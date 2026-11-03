@@ -501,7 +501,7 @@ describe('claude cli arguments', () => {
   it('keeps the variadic allow-list last so it cannot swallow other flags', () => {
     const a = buildClaudeArgs({ ...base, tools: ['Bash(npm test)'], model: 'haiku' })
     const i = a.indexOf('--allowedTools')
-    expect(a.slice(i + 1)).toEqual(['Read', 'Glob', 'Grep', 'Bash(npm test)'])
+    expect(a.slice(i + 1)).toEqual(['Read', 'Glob', 'Grep', 'Bash(npm test)', 'TaskOutput', 'TaskStop'])
     expect(a).toContain('haiku')
   })
 
@@ -531,7 +531,7 @@ describe('claude cli arguments', () => {
     it('limits a read-only free-text step to the tools it may actually use, by name', () => {
       const a = withLean({ access: 'read', tools: ['Bash(git log *)', 'Bash(git diff *)'] })
       const rest = a.slice(a.indexOf('--tools') + 1)
-      expect(rest.slice(0, rest.findIndex((x) => x.startsWith('--')))).toEqual(['Read', 'Glob', 'Grep', 'Bash'])
+      expect(rest.slice(0, rest.findIndex((x) => x.startsWith('--')))).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'TaskOutput', 'TaskStop'])
     })
 
     it('does not narrow built-in tools for an editing step', () => {
@@ -547,7 +547,7 @@ describe('claude cli arguments', () => {
 
     it('still ends with the allow-list, and still never allows prompting', () => {
       const a = withLean({ tools: ['Bash(npm test)'] })
-      expect(a.slice(a.indexOf('--allowedTools') + 1)).toEqual(['Read', 'Glob', 'Grep', 'Bash(npm test)'])
+      expect(a.slice(a.indexOf('--allowedTools') + 1)).toEqual(['Read', 'Glob', 'Grep', 'Bash(npm test)', 'TaskOutput', 'TaskStop'])
       expect(a[a.indexOf('--permission-prompts') + 1]).toBe('none')
     })
 

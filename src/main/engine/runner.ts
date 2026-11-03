@@ -12,12 +12,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parallelSection, renderTemplate, unrunnableReasons, usdCeiling } from '../../shared/blueprint'
 import { brainTools, mcpConfigJson } from '../../shared/brain'
+import { route, type Route } from '../../shared/router'
 import { ranNoTests, repairFeedback } from '../../shared/gateParse'
 import { planProgress, type PlanProgress } from '../../shared/planProgress'
 import { RESOLVER_PROMPT } from '../../shared/patterns'
 import { BASE_MOVED, ENGINE_FULL, foldRun, isResumable, promptVars, type NodeRun, type RunEvent, type RunView } from '../../shared/runs'
-import type { Blueprint, BlueprintNode } from '../../shared/schema'
+import type { Blueprint, BlueprintNode, RouteConfig } from '../../shared/schema'
 import { killTree, type AgentAdapter, type StepResult } from './adapter'
+import { browserChannel } from './browser'
 import { missingPackageHint, syncDependencies, type Installer } from './deps'
 import { projectEnv } from './env'
 import * as git from './gitops'
@@ -333,6 +335,9 @@ export class RunEngine {
     let spent = seed.spent
     let reserved = 0
     const remainingUsd = (): number => ceilingUsd - spent - reserved
+    /** The router's pick for this attempt: retries climb, and a run near its limit steps routine work down. */
+    const routed = (cfg: RouteConfig | undefined, attempt: number): Route | null =>
+      cfg ? route({ ...cfg, attempt, budgetLeft: Number.isFinite(ceilingUsd) && ceilingUsd > 0 ? Math.max(0, remainingUsd()) / ceilingUsd : undefined }) : null
 
     /** The state one walker (the run itself, or one parallel copy) carries. */
     const main: Ctx = {
@@ -435,7 +440,10 @@ export class RunEngine {
       c.feedback = ''
 
       const capUsd = Math.min(node.budget?.maxUsd ?? bp.defaultBudget.maxUsd ?? remaining, remaining)
-      emit({ type: 'node.started', at: this.now(), runId, nodeId: node.id, attempt, cwd: stepCwd, branch: stepBranch, sessionId, ...copyFields(c) })
+      const pick = routed(node.config.route, attempt)
+      const stepModel = pick?.model ?? node.config.model
+      const stepEffort = pick?.effort ?? node.config.effort
+      emit({ type: 'node.started', at: this.now(), runId, nodeId: node.id, attempt, cwd: stepCwd, branch: stepBranch, sessionId, ...copyFields(c), ...(pick ? { model: pick.model, effort: pick.effort, why: pick.why } : {}) })
       // What the step was given beyond its prompt. A brain that is not installed is simply not loaded.
       const brainOn = Boolean(node.config.brain && this.deps.brainDir)
       const mcp = node.config.mcp ?? []
@@ -448,15 +456,16 @@ export class RunEngine {
             cwd: stepCwd,
             sessionId,
             resume: callResume,
-            model: node.config.model,
+            model: stepModel,
+            fallbackModels: pick?.fallback,
             access: node.config.access,
             tools: [...node.config.tools.map((t) => renderTemplate(t, vars)), ...brainTools(brainOn, mcp)],
             maxUsd: cap,
             jsonSchema: node.config.outputSchema,
             pluginDirs: brainOn ? [this.deps.brainDir!] : undefined,
-            mcpConfig: mcp.length ? mcpConfigJson(mcp, process.platform) : undefined,
+            mcpConfig: mcp.length ? mcpConfigJson(mcp, process.platform, browserChannel()) : undefined,
             stableInstructions: node.config.system ? renderTemplate(node.config.system, vars) : undefined,
-            effort: node.config.effort,
+            effort: stepEffort,
             leanTools: node.config.leanTools,
             env: {
               AGENT_SHIP_NAME: node.label || node.config.role,
@@ -564,7 +573,8 @@ export class RunEngine {
       const overTokens = node.budget?.maxTokens ?? bp.defaultBudget.maxTokens
       const tokenBust = Boolean(overTokens && res.tokens > overTokens)
       const passed = res.ok && !tokenBust
-      const summary = clip(res.structured !== undefined ? JSON.stringify(res.structured) : res.result)
+      // A structured answer is data for whatever reads it next: cut short, it would not parse.
+      const summary = res.structured !== undefined ? clip(JSON.stringify(res.structured), 40_000) : clip(res.result)
       const error = passed ? undefined : tokenBust ? `Used ${res.tokens.toLocaleString()} tokens; the limit was ${overTokens!.toLocaleString()}.` : (res.error ?? 'Failed.')
 
       emit({
@@ -670,6 +680,8 @@ export class RunEngine {
           const prompt = renderTemplate(node.config.agentPrompt, promptVars(view(), c.upstream, { branch: c.branch ?? '' }))
           const capUsd = Math.min(node.budget?.maxUsd ?? bp.defaultBudget.maxUsd ?? remaining, remaining)
           const label = node.label || 'Gate'
+          const pick = routed(node.config.agentRoute, attempt)
+          const judgeMcp = node.config.agentMcp ?? []
           reserved += capUsd
           let res: StepResult
           try {
@@ -678,9 +690,12 @@ export class RunEngine {
               cwd: c.cwd,
               sessionId: crypto.randomUUID(),
               resume: false,
-              model: node.config.agentModel,
+              model: pick?.model ?? node.config.agentModel,
+              effort: pick?.effort,
+              fallbackModels: pick?.fallback,
+              mcpConfig: judgeMcp.length ? mcpConfigJson(judgeMcp, process.platform, browserChannel()) : undefined,
               access: 'read',
-              tools: node.config.agentTools,
+              tools: [...node.config.agentTools.map((t) => renderTemplate(t, promptVars(view(), c.upstream, { branch: c.branch ?? '' }))), ...brainTools(false, judgeMcp)],
               maxUsd: capUsd,
               jsonSchema: AGENT_GATE_SCHEMA,
               env: { AGENT_SHIP_NAME: label, AGENT_SHIP_ROLE: 'Gate', AGENT_SHIP_TASK: `${bp.name}: ${label}` },

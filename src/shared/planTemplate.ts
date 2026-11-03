@@ -1,4 +1,4 @@
-// The one shape every project's planning takes. Three documents, each a fixed
+// The one shape every project's planning takes. Four documents, each a fixed
 // list of sections with a one-line hint of what belongs there. "Write a plan",
 // "Paste a plan" and the interview all read this, so a project planned any of
 // those ways looks the same and the Autopilot plan-check can rely on it.
@@ -7,13 +7,15 @@
 export const PLANNING_DIR = 'planning'
 export const OVERVIEW_FILE = `${PLANNING_DIR}/OVERVIEW.md`
 export const DESIGN_FILE = `${PLANNING_DIR}/DESIGN.md`
+/** The concept, look and feel every builder reads before touching anything. */
+export const DIRECTION_FILE = `${PLANNING_DIR}/DIRECTION.md`
 /** What the Floor's Autopilot switch reads and writes by default. */
 export const PLAN_FILE = `${PLANNING_DIR}/PLAN.md`
 /** Where projects set up before the planning/ standard kept their plan. Still
  *  read, never written. */
 export const LEGACY_PLAN_FILE = 'PLAN.md'
 
-export type PlanDocId = 'overview' | 'design' | 'plan'
+export type PlanDocId = 'overview' | 'direction' | 'design' | 'plan'
 
 export interface PlanSection {
   /** Stable id: the interview tracks its progress per section by this. */
@@ -51,6 +53,20 @@ export const PLAN_TEMPLATE: readonly PlanDoc[] = [
     ]
   },
   {
+    id: 'direction',
+    file: DIRECTION_FILE,
+    title: 'Direction',
+    purpose: 'What makes this one worth using: the concept, the look and the feel that everything built must match.',
+    sections: [
+      { id: 'concept', title: 'Concept', hint: 'The idea in one line, and what makes it different from every other one like it.', required: true },
+      { id: 'moments', title: 'Signature moments', hint: 'The three to five moments people will remember, described as they happen.', required: true },
+      { id: 'look', title: 'Look', hint: 'Mood, palette (hex), type, lighting and materials, and references by name.', required: true },
+      { id: 'feel', title: 'Feel', hint: 'How it answers every action: motion, feedback, sound, pacing.', required: true },
+      { id: 'first-minute', title: 'First minute', hint: 'What a newcomer sees and does first, and how they learn without a manual.', required: true },
+      { id: 'assets', title: 'Assets', hint: 'Where visuals and sounds come from: drawn in code, free licensed assets (named sources), or both.', required: false }
+    ]
+  },
+  {
     id: 'design',
     file: DESIGN_FILE,
     title: 'Design',
@@ -83,9 +99,34 @@ export function planDoc(id: PlanDocId): PlanDoc {
  *  "Done when" line is what the final plan-check reads to confirm an item is real. */
 export const PLAN_ITEM_FORMAT = [
   '- [ ] 1. **Short title.** What to build, naming real files, commands and behaviour.',
-  '      Why: one line, or a link to the section of OVERVIEW/DESIGN it comes from.',
-  '      Done when: one concrete, checkable condition (a command that passes, a',
-  '      behaviour that can be observed). Not "works well".'
+  '      Why: one line, or a link to the section of OVERVIEW/DIRECTION/DESIGN it comes from.',
+  '      Done when: one concrete condition a test can check (a command that passes, a behaviour it observes).',
+  '      In the app: what a person does and sees when it works.',
+  '      Kind: slice · Size: M',
+  '      Needs: none'
+].join('\n')
+
+/**
+ * How a plan is cut into items. The interview, "Write a plan" and every planner
+ * follow these, because how the work is cut decides what the builders can make.
+ */
+export const PLAN_RULES = [
+  'How to write the plan\'s items:',
+  '1. Item 1 is the first usable version (Kind: slice): the smallest thing a person can really use or play end to',
+  '   end, with the core loop working and the look from DIRECTION.md already started. Not scaffolding and not one',
+  '   module: something you could hand to a person. Every other item builds on it.',
+  '2. Cut the rest by what a person gets, not by technical layer. Each item adds something a person can see or do,',
+  '   with its logic, its interface and its tests together. Never "physics module", "renderer module", then "wire',
+  '   it together".',
+  '3. Give the signature moments and the finish their own items (Kind: polish): the feedback, motion, sound and',
+  '   details that make it feel good. They are part of the build, not extras.',
+  '4. Each item is small enough for one agent in one session, and has a "Done when" line a test can check, an',
+  '   "In the app" line saying what a person does and sees, a line with "Kind:" (slice, core, feature, ui, polish,',
+  '   integration or mechanical) and "Size:" (S, M or L), and a "Needs:" line naming the items it truly depends on.',
+  '5. Items that change the same shared files (the entry point, the app shell, the main scene) depend on each other',
+  '   instead of running at once. Items that touch unrelated things do not depend on each other.',
+  '6. "Not part of this build loop" is only for what truly needs a person (accounts, payments, publishing). Trying',
+  '   the result out and judging how it looks happen in the loop.'
 ].join('\n')
 
 /** The empty document, headings and hints only: what "Paste a plan" and a

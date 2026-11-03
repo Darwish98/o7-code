@@ -105,6 +105,15 @@ of these are in `PLATFORM_PLAN.md` §7 and §13.
 - [x] **P9. Squash-only repositories and other default branches.** Local commits replay onto GitHub's, and a conflict is undone rather than guessed at. Checked on a real squash-only repository whose default is `trunk`.
 - [x] **P10. Branch protection on real GitHub.** With a required review, a plan stops at "Needs you", nothing merges, and it picks up by itself once allowed. A pull request tested before another merged is tested again first. It never merges if it cannot tell where the base is. `npm run e2e:plan -- --journey protect`.
 
+## Quality (2026-11-03, see QUALITY.md and ADR-002-quality-loop.md)
+
+- [x] **Q1. Model router.** Every agent's model and effort from its role, the task's kind and size, retries, budget and what the project learned, with fallbacks and a reason the person can see.
+- [x] **Q2. Eyes.** Builders and reviewers of anything people see get a browser; reviewers may run the app and the tests.
+- [x] **Q3. Direction and plan rules.** The interview opens with three concepts, writes DIRECTION.md, and closes with an Opus planner pass: a first usable version built alone, then features, polish as its own items.
+- [x] **Q4. Taste.** design-taste, make-it-feel-good and free-assets skills; builders read OVERVIEW and DIRECTION and get web search and free assets.
+- [x] **Q5. Trying the result out.** After everything lands, an Opus judge uses the product, scores works, looks and feels, and adds polish tasks, up to the rounds the chosen quality allows.
+- [ ] **Q6. Prove it.** `scripts/eval-quality.mjs`: the same idea through one Claude session and through the pipeline, judged blind. The pipeline should win, or the app should default to one session.
+
 ## Items
 
 ### The planning standard and the interview (do these first)

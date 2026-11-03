@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addTask, analyzeGraph, applyNeeds, editTask, normalizePlan, parsePlan, removeTask, sequentialNeeds, taskBrief } from './planGraph'
+import { addTask, analyzeGraph, applyNeeds, dependentsOf, editTask, normalizePlan, parsePlan, removeTask, sequentialNeeds, taskBrief } from './planGraph'
 
 const PLAN = `# Slug tool - Plan
 
@@ -146,5 +146,41 @@ describe('edits', () => {
     expect(b).toContain('a test passes')
     expect(b).not.toContain('Needs:')
     expect(b).not.toContain('Scaffold')
+  })
+})
+
+describe('what a task says about itself', () => {
+  const TEXT = `- [ ] 1. **Court.** Add a floor and lines.
+      Done when: a test sees the floor mesh.
+      In the app: the hoop stands on a lit court.
+      Kind: ui · Size: m
+      Needs: none
+
+- [ ] 2. **Docs.**
+      Kind: mechanical
+      Size: S
+      Needs: 1
+`
+
+  it('reads its In the app, Kind and Size lines', () => {
+    const [court, docs] = parsePlan(TEXT)
+    expect(court).toMatchObject({ inApp: 'the hoop stands on a lit court.', kind: 'ui', size: 'M', doneWhen: 'a test sees the floor mesh.' })
+    expect(docs).toMatchObject({ kind: 'mechanical', size: 'S', inApp: '' })
+  })
+
+  it('keeps the labels out of the builder\'s brief, and what a person sees in it', () => {
+    const brief = taskBrief(TEXT, '1')
+    expect(brief).toContain('In the app: the hoop stands on a lit court.')
+    expect(brief).not.toContain('Kind:')
+  })
+
+  it('writes them for a new task, on one line each', () => {
+    const { text, id } = addTask(TEXT, 'Swish effects.', 'a test sees the burst', ['1'], { detail: 'Particles\non a basket.', inApp: 'a basket bursts into light', kind: 'polish', size: 'S' })
+    const t = parsePlan(text).find((x) => x.id === id)!
+    expect(t).toMatchObject({ title: 'Swish effects', detail: 'Particles on a basket.', inApp: 'a basket bursts into light', kind: 'polish', size: 'S', needs: ['1'] })
+  })
+
+  it('counts the open tasks waiting on each', () => {
+    expect(dependentsOf(parsePlan(TEXT))).toEqual({ '1': 1, '2': 0 })
   })
 })

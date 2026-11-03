@@ -7,7 +7,7 @@ import { checkInferred, inferNeeds } from './planDeps'
 import { checksState, createPrivateRepo, githubAccess, mergeBlockedReason, syncBase, type Exec } from './pr'
 import { PlanRunner, type RunStarter } from './planRunner'
 import { parsePlan } from '../shared/planGraph'
-import { buildTaskBlueprint, LAND_FLOW, PLAN_TASK_FLOW } from '../shared/patterns'
+import { buildTaskBlueprint, LAND_FLOW, PLAN_QA_FLOW, PLAN_TASK_FLOW } from '../shared/patterns'
 import { BASE_MOVED, ENGINE_FULL, type RunEvent } from '../shared/runs'
 
 const PLAN = `# Plan
@@ -32,10 +32,10 @@ const PLAN = `# Plan
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 
 /** A stand-in for the engine: records what was started; tests finish runs by hand. */
-function fakeEngine(): RunStarter & { started: { runId: string; flowSlug: string; inputs: Record<string, string> }[]; cancelled: string[]; busy: boolean } {
+function fakeEngine(): RunStarter & { started: { runId: string; flowSlug: string; inputs: Record<string, string>; done?: boolean }[]; cancelled: string[]; busy: boolean } {
   let n = 0
   const engine = {
-    started: [] as { runId: string; flowSlug: string; inputs: Record<string, string> }[],
+    started: [] as { runId: string; flowSlug: string; inputs: Record<string, string>; done?: boolean }[],
     cancelled: [] as string[],
     busy: false,
     start: async (a: { flowSlug: string; inputs: Record<string, string> }) => {
@@ -63,8 +63,12 @@ describe('PlanRunner', () => {
   let engine: ReturnType<typeof fakeEngine>
   let runner: PlanRunner
   const project = (): { id: string; name: string; path: string } => ({ id: 'p', name: 'demo', path: dir })
-  const make = (exec?: Exec): PlanRunner => new PlanRunner({ dir: store, engine, project: (id) => (id === 'p' ? project() : undefined), readEvents: () => [], emit: () => undefined, timers: false, exec })
-  const startPlan = (landVia: 'local' | 'pr' = 'local') => runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia, parallel: 2, limitUsd: 10 })
+  /** What each run's events were, for the runs a test reads back. */
+  let events: Record<string, RunEvent[]> = {}
+  const make = (exec?: Exec): PlanRunner => new PlanRunner({ dir: store, engine, project: (id) => (id === 'p' ? project() : undefined), readEvents: (id) => events[id] ?? [], emit: () => undefined, timers: false, exec })
+  // Fast unless a test is about trying the result out, so the rest finish where the plan does.
+  const startPlan = (landVia: 'local' | 'pr' = 'local', quality: 'fast' | 'balanced' | 'best' = 'fast') =>
+    runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia, parallel: 2, limitUsd: 10, quality })
   const statusOf = (id: string) => runner.get('p')!.tasks.find((t) => t.id === id)!.status
   const settled = async (): Promise<void> => {
     await new Promise((r) => setTimeout(r, 60))
@@ -80,6 +84,7 @@ describe('PlanRunner', () => {
     fs.writeFileSync(path.join(dir, 'planning', 'PLAN.md'), PLAN)
     git(dir, 'commit', '--allow-empty', '-m', 'first')
     engine = fakeEngine()
+    events = {}
     runner = make()
   })
   afterEach(() => {
@@ -233,10 +238,11 @@ describe('PlanRunner', () => {
   it('gives a group the limits of all its tasks together', async () => {
     fs.writeFileSync(path.join(dir, 'planning', 'PLAN.md'), '- [ ] 1. **One.**\n      Needs: none\n\n- [ ] 2. **Two.**\n      Needs: 1\n')
     await startPlan()
-    const one = buildTaskBlueprint('high', 1).nodes.find((n) => n.id === 'build')!
-    const two = buildTaskBlueprint('high', 2).nodes.find((n) => n.id === 'build')!
+    const one = buildTaskBlueprint({ tasks: 1 }).nodes.find((n) => n.id === 'build')!
+    const two = buildTaskBlueprint({ tasks: 2 }).nodes.find((n) => n.id === 'build')!
     expect(two.budget?.maxUsd).toBe(2 * one.budget!.maxUsd!)
-    expect(buildTaskBlueprint('high', 2).nodes.find((n) => n.id === 'review')!.budget?.maxUsd).toBeCloseTo(1.2)
+    const review = (n: number): number => buildTaskBlueprint({ tasks: n }).nodes.find((x) => x.id === 'review')!.budget!.maxUsd!
+    expect(review(2)).toBeCloseTo(2 * review(1))
   })
 
   it('can be told to build every task alone', async () => {
@@ -635,5 +641,118 @@ describe('reading GitHub', () => {
     expect(mergeBlockedReason({ ...base, reviewDecision: 'REVIEW_REQUIRED' }, 'x')).toContain('approving review')
     expect(mergeBlockedReason({ ...base, mergeable: 'CONFLICTING' }, 'x')).toContain('Conflicts')
     expect(mergeBlockedReason(base, 'boom')).toContain('boom')
+  })
+})
+
+describe('PlanRunner, trying the result out', () => {
+  let dir: string
+  let store: string
+  let engine: ReturnType<typeof fakeEngine>
+  let runner: PlanRunner
+  let events: Record<string, RunEvent[]> = {}
+  const settled = async (): Promise<void> => {
+    await new Promise((r) => setTimeout(r, 60))
+  }
+  /** Committing takes a few git calls: wait for what the look leads to, not a fixed time. */
+  const until = async (ok: () => boolean): Promise<void> => {
+    for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 50))
+  }
+  const answer = (runId: string, a: object): void => {
+    events[runId] = [{ type: 'node.finished', at: 1, runId, nodeId: 'qa', attempt: 1, status: 'passed', costUsd: 1, tokens: 100, summary: JSON.stringify(a) } as RunEvent]
+    runner.onEvent(events[runId][0])
+    runner.onEvent(finish(runId, 'passed'))
+  }
+  /** Builds and lands every task that is waiting, until none is. */
+  const landAll = async (): Promise<void> => {
+    for (let i = 0; i < 20; i++) {
+      const open = engine.started.filter((s) => !s.done && s.flowSlug !== PLAN_QA_FLOW)
+      if (!open.length) return
+      for (const s of open) {
+        s.done = true
+        runner.onEvent(finish(s.runId, 'passed', { branch: `b-${s.runId}` }))
+        await settled()
+      }
+    }
+  }
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-planqa-'))
+    store = fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-planqastore-'))
+    git(dir, 'init', '-b', 'main')
+    git(dir, 'config', 'user.name', 'T')
+    git(dir, 'config', 'user.email', 't@t')
+    fs.mkdirSync(path.join(dir, 'planning'))
+    fs.writeFileSync(path.join(dir, 'planning', 'PLAN.md'), '- [ ] 1. **Game.** Make it.\n      Needs: none\n')
+    git(dir, 'commit', '--allow-empty', '-m', 'first')
+    engine = fakeEngine()
+    events = {}
+    runner = new PlanRunner({ dir: store, engine, project: (id) => (id === 'p' ? { id: 'p', name: 'demo', path: dir } : undefined), readEvents: (id) => events[id] ?? [], emit: () => undefined, timers: false })
+  })
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true })
+    fs.rmSync(store, { recursive: true, force: true })
+  })
+
+  it('tries the result out once everything landed, then builds the polish it asks for', async () => {
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'balanced' })
+    await landAll()
+    const look = engine.started.find((s) => s.flowSlug === PLAN_QA_FLOW)!
+    expect(look).toBeTruthy()
+    expect(runner.get('p')!.status).toBe('running')
+    answer(look.runId, {
+      verdict: 'polish',
+      scores: { works: 6, looks: 4, feels: 3 },
+      summary: 'It works but looks bare.',
+      tasks: [
+        { title: 'Court and arena', detail: 'Add a floor.', doneWhen: 'a test sees the floor mesh', inApp: 'the hoop stands on a court', kind: 'ui', size: 'M' },
+        { title: 'Swish effects', detail: 'Particles on a basket.', doneWhen: 'a test sees the burst', inApp: 'a basket bursts into light', kind: 'polish', size: 'S' }
+      ]
+    })
+    await until(() => runner.get('p')!.qa!.status === 'done' && engine.started.some((s) => s.inputs.task?.startsWith('Court and arena')))
+    const plan = fs.readFileSync(path.join(dir, 'planning', 'PLAN.md'), 'utf8')
+    expect(plan).toContain('**Court and arena.**')
+    expect(plan).toContain('In the app: the hoop stands on a court')
+    expect(plan).toMatch(/Swish effects[\s\S]*Needs: 2/)
+    expect(git(dir, 'log', '-1', '--format=%s')).toContain('Polish round 1')
+    const run = runner.get('p')!
+    expect(run.qa).toMatchObject({ round: 1, status: 'done', verdict: 'polish', scores: { works: 6, looks: 4, feels: 3 } })
+    expect(run.tasks.map((t) => t.title)).toEqual(['Game', 'Court and arena', 'Swish effects'])
+    expect(engine.started.some((s) => s.inputs.task?.startsWith('Court and arena'))).toBe(true)
+    // Its cost counts against the limit like any other work.
+    expect(run.qa!.spentUsd).toBe(1)
+
+    await landAll()
+    const second = engine.started.filter((s) => s.flowSlug === PLAN_QA_FLOW)
+    expect(second).toHaveLength(2)
+    expect(second[1].inputs.previous).toContain('It works but looks bare.')
+    answer(second[1].runId, { verdict: 'ship', scores: { works: 9, looks: 8, feels: 8 }, summary: 'Ready.', tasks: [] })
+    await until(() => runner.get('p')!.status === 'finished')
+    expect(runner.get('p')!.status).toBe('finished')
+  })
+
+  it('never takes a look at Fast', async () => {
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'fast' })
+    await landAll()
+    expect(engine.started.some((s) => s.flowSlug === PLAN_QA_FLOW)).toBe(false)
+    expect(runner.get('p')!.status).toBe('finished')
+  })
+
+  it('treats an answer it cannot read as no answer: the product stands as built', async () => {
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'balanced' })
+    await landAll()
+    const look = engine.started.find((s) => s.flowSlug === PLAN_QA_FLOW)!
+    answer(look.runId, { verdict: 'polish', scores: { works: 'great' }, tasks: [] })
+    await until(() => runner.get('p')!.status === 'finished')
+    const run = runner.get('p')!
+    expect(run.qa!.status).toBe('failed')
+    expect(run.status).toBe('finished')
+    expect(engine.started.filter((s) => s.flowSlug === PLAN_QA_FLOW)).toHaveLength(1)
+  })
+
+  it('starts a builder on the router\'s choice, and records it for the person', async () => {
+    fs.writeFileSync(path.join(dir, 'planning', 'PLAN.md'), '- [ ] 1. **Playable core.** One hoop, one ball.\n      Kind: slice\n      Needs: none\n')
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'balanced' })
+    const t = runner.get('p')!.tasks[0]
+    expect(t).toMatchObject({ kind: 'slice', model: 'Opus · xhigh', tries: 1 })
   })
 })

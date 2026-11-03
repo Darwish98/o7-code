@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { buildPlanBlueprint } from './patterns'
-import { DESIGN_FILE, OVERVIEW_FILE, PLAN_FILE, PLAN_ITEM_FORMAT, PLAN_TEMPLATE, planDoc, templateForPrompt, templateMarkdown } from './planTemplate'
+import { DESIGN_FILE, DIRECTION_FILE, OVERVIEW_FILE, PLAN_FILE, PLAN_ITEM_FORMAT, PLAN_TEMPLATE, planDoc, templateForPrompt, templateMarkdown } from './planTemplate'
 
 describe('plan template', () => {
-  it('has three documents, all inside planning/, with unique section ids', () => {
-    expect(PLAN_TEMPLATE.map((d) => d.file)).toEqual([OVERVIEW_FILE, DESIGN_FILE, PLAN_FILE])
+  it('has four documents, all inside planning/, with unique section ids', () => {
+    expect(PLAN_TEMPLATE.map((d) => d.file)).toEqual([OVERVIEW_FILE, DIRECTION_FILE, DESIGN_FILE, PLAN_FILE])
     for (const d of PLAN_TEMPLATE) {
       expect(d.file.startsWith('planning/')).toBe(true)
       const ids = d.sections.map((s) => s.id)

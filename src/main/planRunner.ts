@@ -8,10 +8,35 @@ import { commitPaths } from './projectSetup'
 import * as prs from './pr'
 import type { Exec, MergeMethod } from './pr'
 import { BASE_MOVED, ENGINE_FULL, foldRun, type RunEvent } from '../shared/runs'
-import { buildLandBlueprint, buildTaskBlueprint, LAND_FLOW, PLAN_TASK_FLOW, PLANNING_DIR } from '../shared/patterns'
+import { buildLandBlueprint, buildQaBlueprint, buildTaskBlueprint, LAND_FLOW, PLAN_QA_FLOW, PLAN_TASK_FLOW, PLANNING_DIR } from '../shared/patterns'
 import type { Blueprint } from '../shared/schema'
-import { analyzeGraph, normalizePlan, parsePlan, taskBrief, type PlanTask } from '../shared/planGraph'
-import { chainFrom, followGroups, handoffFor, initialRun, isLead, MIN_START_USD, nextToLand, overallStatus, readyToStart, retryTask, settle, spentOf, syncPlan, type LandVia, type PlanRunState, type TaskRun } from '../shared/planRun'
+import { addTask, analyzeGraph, dependentsOf, normalizePlan, parsePlan, taskBrief, type PlanTask } from '../shared/planGraph'
+import {
+  chainFrom,
+  followGroups,
+  handoffFor,
+  initialRun,
+  isLead,
+  kindOf,
+  MIN_START_USD,
+  nextToLand,
+  overallStatus,
+  QA_MAX_TASKS,
+  qaVerdict,
+  readyToStart,
+  retryTask,
+  settle,
+  sizeOf,
+  spentOf,
+  syncPlan,
+  wantsQa,
+  type LandVia,
+  type ModelPick,
+  type PlanRunState,
+  type QaScores,
+  type TaskRun
+} from '../shared/planRun'
+import { describeRoute, learnFloor, parseQuality, route, type Quality, type TaskKind } from '../shared/router'
 
 const CHECK_POLL_MS = 30_000
 const RETRY_START_MS = 15_000
@@ -54,6 +79,8 @@ export interface StartPlan {
   landVia: LandVia
   parallel: number
   limitUsd: number
+  /** What to spend for. Absent: balanced. */
+  quality?: Quality
 }
 
 /** A pull request whose merged result passed, whose next step depends on GitHub. */
@@ -72,6 +99,26 @@ function smallEnough(plan: string, chain: string[]): string[] {
     kept.push(id)
   }
   return kept
+}
+
+/** Heaviest first: a chain is routed as its most demanding task. */
+const KIND_WEIGHT: readonly TaskKind[] = ['slice', 'core', 'integration', 'ui', 'polish', 'feature', 'mechanical']
+const heaviest = (kinds: TaskKind[]): TaskKind => kinds.reduce((a, b) => (KIND_WEIGHT.indexOf(b) < KIND_WEIGHT.indexOf(a) ? b : a))
+/** Kinds whose result a person sees, whatever the project. */
+const SEEN: ReadonlySet<TaskKind> = new Set(['slice', 'ui', 'polish', 'integration'])
+/** A dependency that means a web page someone looks at. */
+const WEB_DEPS = ['react', 'react-dom', 'vue', 'svelte', 'solid-js', 'preact', 'next', 'nuxt', 'astro', '@angular/core', 'vite', 'three', 'phaser', 'pixi.js', 'babylonjs', '@babylonjs/core', 'lit']
+
+/** Something a person looks at in a browser: its builders and reviewers get one. */
+export function looksLikeWebApp(dir: string): boolean {
+  if (fs.existsSync(path.join(dir, 'index.html'))) return true
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> }
+    const deps = { ...pkg.dependencies, ...pkg.devDependencies }
+    return WEB_DEPS.some((d) => d in deps)
+  } catch {
+    return false
+  }
 }
 
 /** One task's own text, or a short chain's, in build order. Its first line titles the card. */
@@ -143,7 +190,7 @@ export class PlanRunner {
     const committed = await commitPaths(project.path, paths, 'Plan approved', this.exec)
     if (!committed.ok) return { ok: false, error: `Could not commit the plan: ${committed.error}` }
 
-    const state = { ...initialRun(tasks, { ...o, base, parallel: Math.min(3, Math.max(1, Math.round(o.parallel))) }, this.now()), mergeMethods }
+    const state = { ...initialRun(tasks, { ...o, quality: parseQuality(o.quality), base, parallel: Math.min(3, Math.max(1, Math.round(o.parallel))) }, this.now()), mergeMethods }
     this.put(state)
     await this.pump(o.projectId)
     return { ok: true, state: this.runs.get(o.projectId)! }
@@ -163,9 +210,12 @@ export class PlanRunner {
     const run = this.runs.get(projectId)
     if (!run) return
     const ids = run.tasks.flatMap((t) => (t.status === 'running' && t.runId ? [t.runId] : t.status === 'landing' && t.landRunId ? [t.landRunId] : []))
+    if (run.qa?.status === 'running' && run.qa.runId) ids.push(run.qa.runId)
     this.put({
       ...run,
       status: 'stopped',
+      // A look that was cut short is taken again on Continue.
+      ...(run.qa?.status === 'running' ? { qa: { ...run.qa, status: 'idle' as const, runId: undefined, round: Math.max(0, run.qa.round - 1) } } : {}),
       tasks: run.tasks.map((t) => (t.status === 'running' ? { ...t, status: 'waiting' as const, runId: undefined, groupOf: undefined } : t.status === 'landing' && t.landRunId ? { ...t, landRunId: undefined } : t))
     })
     this.clearTimer(projectId)
@@ -176,6 +226,10 @@ export class PlanRunner {
     const run = this.runs.get(projectId)
     if (!run || run.status === 'finished') return
     let next: PlanRunState = { ...run, status: 'running', note: undefined }
+    if (next.qa?.status === 'running' && next.qa.runId) {
+      const view = foldRun(this.deps.readEvents(next.qa.runId))
+      if (!view || view.status === 'interrupted') next = { ...next, qa: { ...next.qa, status: 'idle', runId: undefined, round: Math.max(0, next.qa.round - 1) } }
+    }
     // Whatever was mid-flight when the app closed: finish it if it ended, resume it if it can be.
     for (const t of next.tasks) {
       const id = t.status === 'running' ? t.runId : t.status === 'landing' ? t.landRunId : undefined
@@ -204,6 +258,8 @@ export class PlanRunner {
 
   /** Every run event passes through here. */
   onEvent(e: RunEvent): void {
+    const look = this.findLook(e.runId)
+    if (look) return this.onLookEvent(look, e)
     const hit = this.findRun(e.runId)
     if (!hit) return
     const { run, task, role } = hit
@@ -226,7 +282,9 @@ export class PlanRunner {
 
   private builderFinished(run: PlanRunState, task: TaskRun, e: Extract<RunEvent, { type: 'run.finished' }>): void {
     if (e.status === 'passed') {
-      const branch = e.branch ?? foldRun(this.deps.readEvents(e.runId))?.branch
+      const events = this.deps.readEvents(e.runId)
+      const branch = e.branch ?? foldRun(events)?.branch
+      run = this.learn(run, task, events)
       if (branch) this.put(this.patch(run, task.key, { status: 'landing', branch, reason: undefined }))
       else this.put(this.patch(run, task.key, { status: 'failed', reason: 'It finished without leaving a branch.' }))
     } else if (e.status === 'interrupted') {
@@ -290,26 +348,38 @@ export class PlanRunner {
       const taken = new Set<string>()
       const byId = new Map(tasks.map((x) => [x.id, x]))
       const text = ready.length ? fs.readFileSync(path.join(project.path, run.planFile), 'utf8') : ''
+      const dependents = dependentsOf(tasks)
+      const web = looksLikeWebApp(project.path)
       for (const t of ready) {
         const plan = byId.get(t.id)
         if (!plan || taken.has(t.id)) continue
         // A short chain is built in one session: later tasks reuse what the first one read and cached.
-        const chain = process.env.AGENT_SHIP_GROUP_TASKS === '0' ? [t.id] : smallEnough(text, chainFrom(run, tasks, t.id))
+        // The first usable version is never grouped: it gets a session of its own.
+        const alone = process.env.AGENT_SHIP_GROUP_TASKS === '0' || kindOf(plan) === 'slice'
+        const chain = alone ? [t.id] : smallEnough(text, chainFrom(run, tasks, t.id)).filter((id, i) => i === 0 || kindOf(byId.get(id)!) !== 'slice')
         for (const id of chain) taken.add(id)
         const group = chain.map((id) => byId.get(id)!)
+        const kind = heaviest(group.map(kindOf))
+        const size = group.length > 1 ? 'L' : sizeOf(plan)
+        // A task tried before starts where its last try ended up; one of a kind that needed more before starts there too.
+        const tries = t.tries ?? 0
+        const retried = tries ? route({ role: 'build', quality: run.quality, kind, size, attempt: tries + 1 }) : undefined
+        const floor = retried ? learnFloor(run.floors?.[kind], retried) : run.floors?.[kind]
+        const opts = { tasks: chain.length, quality: run.quality, kind, size, dependents: Math.max(...group.map((g) => dependents[g.id] ?? 0)), floor, ui: web || SEEN.has(kind) } as const
+        const first = route({ role: 'build', quality: opts.quality, kind, size, dependents: opts.dependents, floor })
         const r = await this.deps.engine.start({
           projectId,
           projectName: project.name,
           projectPath: project.path,
           flowSlug: PLAN_TASK_FLOW,
-          blueprint: buildTaskBlueprint(process.env.AGENT_SHIP_TASK_EFFORT === 'medium' ? 'medium' : 'high', chain.length),
+          blueprint: buildTaskBlueprint(opts),
           // A chain spends the shares of all its tasks, never more than is left.
           limitUsd: run.limitUsd > 0 ? Math.max(MIN_START_USD, Math.min(left, share * chain.length)) : undefined,
           inputs: { plan: run.planFile, base: run.base, test: run.test, task: briefOf(text, group), handoff: handoffFor(run, plan) || 'None: this task builds on nothing earlier.' }
         })
         run = this.runs.get(projectId)!
         if (r.ok) {
-          run = this.patch(run, t.key, { status: 'running', runId: r.runId, reason: undefined })
+          run = this.patch(run, t.key, { status: 'running', runId: r.runId, reason: undefined, kind, model: describeRoute(first), tries: tries + 1 })
           // The rest follow their leader: settle fills in their status and reason.
           for (const member of group.slice(1)) run = this.patch(run, member.key, { groupOf: t.key })
         }
@@ -325,10 +395,96 @@ export class PlanRunner {
     const landing = run.status === 'running' ? nextToLand(run) : null
     if (landing) await this.startLanding(project, run, landing)
     run = this.runs.get(projectId)!
+    if (run.status === 'running' && wantsQa(run)) {
+      await this.startLook(project, run)
+      run = this.runs.get(projectId)!
+    }
     if (run.tasks.some(awaitsGitHub)) this.later(projectId, this.deps.pollMs ?? CHECK_POLL_MS, true)
 
     run = settle(run, tasks)
     this.put({ ...run, status: overallStatus(run) })
+  }
+
+  /**
+   * A task that passed only after climbing (a retry, a stronger model) teaches the run:
+   * later tasks of its kind start at what finally worked.
+   */
+  private learn(run: PlanRunState, task: TaskRun, events: readonly RunEvent[]): PlanRunState {
+    const last = [...events].reverse().find((x): x is Extract<RunEvent, { type: 'node.started' }> => x.type === 'node.started' && x.nodeId === 'build' && Boolean(x.model))
+    if (!last?.model || !last.effort || !task.kind) return run
+    const used = { model: last.model, effort: last.effort } as ModelPick
+    run = this.patch(run, task.key, { model: describeRoute(used) })
+    if (last.attempt <= 1 && (task.tries ?? 1) <= 1) return run
+    return { ...run, floors: { ...run.floors, [task.kind]: learnFloor(run.floors?.[task.kind], used) } }
+  }
+
+  /** Everything landed: use the product, score it, and queue what would make it better. */
+  private async startLook(project: PlanProject, run: PlanRunState): Promise<void> {
+    if (!this.deps.engine.hasRoom()) return this.later(project.id, RETRY_START_MS)
+    const qa = run.qa!
+    const previous = qa.round
+      ? `Your last look, before the latest round of polish: ${qa.summary ?? ''} Scores then: works ${qa.scores?.works}, looks ${qa.scores?.looks}, feels ${qa.scores?.feels}. Check that round's tasks really landed well before judging again.`
+      : ''
+    const left = run.limitUsd > 0 ? run.limitUsd - spentOf(run) : undefined
+    const r = await this.deps.engine.start({
+      projectId: project.id,
+      projectName: project.name,
+      projectPath: project.path,
+      flowSlug: PLAN_QA_FLOW,
+      blueprint: buildQaBlueprint({ quality: run.quality, maxTasks: QA_MAX_TASKS }),
+      limitUsd: left,
+      inputs: { plan: run.planFile, previous, maxTasks: String(QA_MAX_TASKS) }
+    })
+    run = this.runs.get(project.id)!
+    if (r.ok) this.put({ ...run, qa: { ...run.qa!, round: run.qa!.round + 1, runId: r.runId, status: 'running' } })
+    else if (r.error === ENGINE_FULL) this.later(project.id, RETRY_START_MS)
+    else this.put({ ...run, qa: { ...run.qa!, status: 'failed', maxRounds: run.qa!.round }, note: `Could not try the result: ${r.error}` })
+  }
+
+  private findLook(runId: string): PlanRunState | null {
+    for (const run of this.runs.values()) if (run.qa?.runId === runId) return run
+    return null
+  }
+
+  private onLookEvent(run: PlanRunState, e: RunEvent): void {
+    const qa = run.qa!
+    if (e.type === 'node.finished' || e.type === 'gate.result') {
+      if (e.costUsd || e.tokens) this.put({ ...run, qa: { ...qa, spentUsd: qa.spentUsd + (e.costUsd ?? 0), tokens: qa.tokens + (e.tokens ?? 0) } })
+      return
+    }
+    if (e.type !== 'run.finished' || run.status === 'stopped') return
+    void this.lookFinished(run.projectId, e).then(() => this.pump(run.projectId))
+  }
+
+  /** Reads the look's answer; polish tasks go into the plan, committed, and are built like any other. */
+  private async lookFinished(projectId: string, e: Extract<RunEvent, { type: 'run.finished' }>): Promise<void> {
+    let run = this.runs.get(projectId)!
+    const project = this.deps.project(projectId)
+    if (e.status === 'interrupted') return this.put({ ...run, status: 'interrupted' })
+    const answer = e.status === 'passed' ? lookAnswer(this.deps.readEvents(e.runId)) : null
+    if (!project || !answer) {
+      // One look that went wrong is not worth more money: the product stands as built.
+      return this.put({ ...run, qa: { ...run.qa!, status: 'failed', runId: undefined, maxRounds: run.qa!.round }, note: `Trying the result out did not finish: ${e.reason}` })
+    }
+    const verdict = qaVerdict(answer.scores, answer.verdict, answer.tasks.length)
+    const lastRound = run.qa!.round >= run.qa!.maxRounds
+    if (verdict === 'polish' && !lastRound) {
+      const file = path.join(project.path, run.planFile)
+      let text = fs.readFileSync(file, 'utf8')
+      let prev: string | null = null
+      // In a chain, so one round's polish is built in order and each sees the last.
+      for (const t of answer.tasks.slice(0, QA_MAX_TASKS)) {
+        const added = addTask(text, t.title, t.doneWhen, prev ? [prev] : [], { detail: t.detail, inApp: t.inApp, kind: t.kind, size: t.size })
+        text = added.text
+        prev = added.id
+      }
+      fs.writeFileSync(file, text)
+      const committed = await commitPaths(project.path, [run.planFile], `Polish round ${run.qa!.round}: ${answer.tasks.length} tasks from trying the result`, this.exec)
+      run = this.runs.get(projectId)!
+      if (!committed.ok) return this.put({ ...run, qa: { ...run.qa!, status: 'failed', runId: undefined }, note: `Could not commit the polish tasks: ${committed.error}` })
+    }
+    run = this.runs.get(projectId)!
+    this.put({ ...run, qa: { ...run.qa!, status: 'done', runId: undefined, verdict, scores: answer.scores, summary: answer.summary } })
   }
 
   private async startLanding(project: PlanProject, run: PlanRunState, task: TaskRun): Promise<void> {
@@ -538,4 +694,33 @@ export class PlanRunner {
       }
     }
   }
+}
+
+interface LookAnswer {
+  verdict: 'ship' | 'polish'
+  scores: QaScores
+  summary: string
+  tasks: { title: string; detail: string; doneWhen: string; inApp: string; kind: string; size: string }[]
+}
+
+const score = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) ? Math.max(1, Math.min(10, Math.round(x))) : 0)
+const text = (x: unknown): string => (typeof x === 'string' ? x.trim() : '')
+
+/** The look's structured answer, from its run's events. Anything malformed is no answer: never a guess. */
+export function lookAnswer(events: readonly RunEvent[]): LookAnswer | null {
+  const done = [...events].reverse().find((e): e is Extract<RunEvent, { type: 'node.finished' }> => e.type === 'node.finished' && e.nodeId === 'qa' && e.status === 'passed')
+  if (!done) return null
+  let raw: unknown
+  try {
+    raw = JSON.parse(done.summary)
+  } catch {
+    return null
+  }
+  const o = raw as { verdict?: unknown; scores?: Record<string, unknown>; summary?: unknown; tasks?: unknown }
+  const scores = { works: score(o.scores?.works), looks: score(o.scores?.looks), feels: score(o.scores?.feels) }
+  if (!scores.works || !scores.looks || !scores.feels) return null
+  const tasks = (Array.isArray(o.tasks) ? o.tasks : [])
+    .map((t: Record<string, unknown>) => ({ title: text(t?.title), detail: text(t?.detail), doneWhen: text(t?.doneWhen), inApp: text(t?.inApp), kind: text(t?.kind), size: text(t?.size) }))
+    .filter((t) => t.title && t.doneWhen)
+  return { verdict: o.verdict === 'ship' ? 'ship' : 'polish', scores, summary: text(o.summary), tasks }
 }

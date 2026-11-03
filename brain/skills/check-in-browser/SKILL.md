@@ -9,14 +9,20 @@ Unit tests can pass while the page is blank, the button does nothing, or the lay
 When the task changes something a user sees:
 
 1. **Start the app** with the project's own dev command (look in `package.json` scripts: `dev`,
-   `start`, `preview`) and note the URL it prints. Start it in the background if your tools allow,
-   and stop it when you are done.
-2. **Open it with the browser tools** (`mcp__playwright__...`): navigate to the page you changed.
-3. **Use it like the task says a user would.** Click the button, fill the form, follow the link.
-   Take the accessibility snapshot or a screenshot and read it: is the thing you built there, with
-   the right text, in the right state?
+   `start`, `preview`). Run it with the Bash tool's `run_in_background` option, never with `&`, then
+   read its output for the URL it prints (wait a few seconds if it has not printed one yet). Pass a
+   fixed port when the tool allows (`npm run dev -- --port 5173 --strictPort`), so you know where to
+   look. If that port is taken, pick another; do not stop someone else's server.
+2. **Open it with the browser tools** (`mcp__playwright__...`, found with ToolSearch): navigate to
+   the URL. Pages must be served over http; `file:` URLs are blocked.
+3. **Use it like the task says a user would**, following its "In the app" line. Click the button,
+   fill the form, drag, play. Take a screenshot and look at it as a stranger would: is the thing you
+   built there, in the right state, and does it look and read well? Use the accessibility snapshot to
+   find elements, and screenshots to judge how it looks.
 4. **Check the console** for errors the page logged.
 5. **Fix what is wrong, then check again.** Then run the tests.
+6. **Stop the server with the TaskStop tool.** Your session cannot end while a background task
+   runs: it waits until the server times out, and your reply becomes a note about the server.
 
 In your reply, say what you checked in the browser and what you saw, in one sentence.
 

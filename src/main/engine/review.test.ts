@@ -226,3 +226,68 @@ describe('the brain’s test guard', () => {
     expect(run({ tool_name: 'Read', tool_input: { file_path: 'a.ts' } })).toBe('')
   })
 })
+
+describe('routed steps', () => {
+  /** The same flow, with the router choosing for builder and reviewer, and the reviewer given a browser. */
+  function routed(): Blueprint {
+    const bp = flow()
+    for (const n of bp.nodes) {
+      if (n.kind === 'agent') n.config = { ...n.config, route: { role: 'build', kind: 'feature' } }
+      if (n.kind === 'gate' && n.id === 'review') n.config = { ...n.config, agentRoute: { role: 'review', kind: 'ui' }, agentMcp: ['browser'] }
+    }
+    return bp
+  }
+
+  it('picks each attempt\'s model and effort, climbing after a rejection, and says why', async () => {
+    let reviews = 0
+    const fake = new Fake((req) => {
+      if (isBuild(req)) {
+        fs.appendFileSync(path.join(req.cwd, 'login.ts'), `// edit ${Date.now()}\n`)
+        return ok({ result: 'Built it.' })
+      }
+      reviews++
+      return ok({ structured: reviews === 1 ? { done: false, reason: 'BLOCKER: no test.' } : { done: true, reason: 'Fine.' } })
+    })
+    const { engine, events } = harness(fake)
+    const s = await start(engine, routed())
+    if (!s.ok) throw new Error(s.error)
+    await engine.whenDone(s.runId)
+
+    expect(foldRun(events)!.status).toBe('passed')
+    const builds = fake.reqs.filter(isBuild)
+    expect(builds.map((b) => [b.model, b.effort])).toEqual([
+      ['sonnet', 'high'],
+      ['sonnet', 'xhigh']
+    ])
+    const started = events.filter((e): e is Extract<RunEvent, { type: 'node.started' }> => e.type === 'node.started' && e.nodeId === 'build')
+    expect(started[1]).toMatchObject({ model: 'sonnet', effort: 'xhigh' })
+    expect(started[1].why).toMatch(/second try/)
+
+    // The reviewer of something people see: a stronger model, and a browser to look with.
+    const review = fake.reqs.find(isReview)!
+    expect(review).toMatchObject({ model: 'opus', effort: 'medium', fallbackModels: ['sonnet'] })
+    expect(review.mcpConfig).toContain('@playwright/mcp')
+    expect(review.tools).toContain('mcp__playwright')
+  })
+})
+
+describe('the CLI arguments for routing', () => {
+  it('names the fallback models, and keeps server tools out of the built-in tool list', () => {
+    const lean = { ...NO_LEAN, tools: true, fallback: true }
+    const args = buildClaudeArgs({ prompt: 'x', cwd: '.', sessionId: 's', resume: false, model: 'fable', fallbackModels: ['opus', 'sonnet'], access: 'read', tools: ['Bash(npm run *)', 'mcp__playwright'], maxUsd: 1, jsonSchema: '', env: {}, timeoutMs: 1, signal: new AbortController().signal, mcpConfig: '{}' }, lean)
+    expect(args.join(' ')).toContain('--fallback-model opus,sonnet')
+    const tools = args.slice(args.indexOf('--tools') + 1, args.indexOf('--permission-mode'))
+    // A step with Bash can stop the server it starts: a headless session waits for every background task.
+    expect(tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'TaskOutput', 'TaskStop', 'ToolSearch'])
+    expect(args.slice(args.indexOf('--allowedTools') + 1)).toContain('mcp__playwright')
+  })
+
+  it('gives a builder web lookups only when its step allows them, and subagents with the brain', () => {
+    const lean = { ...NO_LEAN, tools: true }
+    const req = { prompt: 'x', cwd: '.', sessionId: 's', resume: false, model: 'opus', access: 'edit' as const, tools: ['WebSearch', 'Bash(npm *)'], maxUsd: 1, jsonSchema: '', env: {}, timeoutMs: 1, signal: new AbortController().signal, leanTools: true, pluginDirs: ['brain'] }
+    const tools = (a: string[]): string[] => a.slice(a.indexOf('--tools') + 1, a.indexOf('--permission-mode'))
+    expect(tools(buildClaudeArgs(req, lean))).toEqual(expect.arrayContaining(['WebSearch', 'Skill', 'Agent']))
+    expect(tools(buildClaudeArgs(req, lean))).not.toContain('WebFetch')
+    expect(tools(buildClaudeArgs({ ...req, tools: [], pluginDirs: undefined }, lean))).not.toContain('WebSearch')
+  })
+})

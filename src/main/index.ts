@@ -31,6 +31,7 @@ import { SessionControl } from './control'
 import { createPrivateRepo, githubAccess, loadPrs, openPullRequest, prReadiness, recordPr } from './pr'
 import { inferNeeds } from './planDeps'
 import { PlanRunner } from './planRunner'
+import { parseQuality } from '../shared/router'
 import { initRepo, inspectProject } from './projectSetup'
 import { parsePlan } from '../shared/planGraph'
 import type { ControlAction } from '../shared/mind'
@@ -546,12 +547,12 @@ function registerIpcHandlers(): void {
     return inferNeeds(new ClaudeCodeAdapter(), project.path, parsePlan(String(a.text ?? '')))
   })
   ipcMain.handle('planRun:list', () => planRunner?.list() ?? [])
-  ipcMain.handle('planRun:start', async (_evt, a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number }) => {
+  ipcMain.handle('planRun:start', async (_evt, a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number; quality?: string }) => {
     const project = projectById(a.projectId)
     const file = project ? findPlan(project.path) : null
     if (!planRunner || !project || !file) return { ok: false as const, error: 'This project has no plan.' }
     if (!BRANCH_NAME.test(String(a.base)) || String(a.base).startsWith('-')) return { ok: false as const, error: 'That is not a branch name.' }
-    return planRunner.start({ projectId: project.id, planFile: file, base: a.base, test: String(a.test ?? ''), landVia: a.landVia === 'pr' ? 'pr' : 'local', parallel: Number(a.parallel) || 2, limitUsd: Number(a.limitUsd) || 0 })
+    return planRunner.start({ projectId: project.id, planFile: file, base: a.base, test: String(a.test ?? ''), landVia: a.landVia === 'pr' ? 'pr' : 'local', parallel: Number(a.parallel) || 2, limitUsd: Number(a.limitUsd) || 0, quality: parseQuality(a.quality) })
   })
   ipcMain.handle('planRun:stop', (_evt, projectId: string) => planRunner?.stop(String(projectId)))
   ipcMain.handle('planRun:resume', (_evt, projectId: string) => planRunner?.resume(String(projectId)))

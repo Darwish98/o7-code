@@ -1,9 +1,10 @@
 // Shipped blueprints. "Supervisor" and "Land a branch" are the two behaviours
 // the app once hard-coded (a fixed orchestrator card and a merge agent),
 // re-expressed as data the engine runs.
-import { DESIGN_FILE, OVERVIEW_FILE, PLAN_FILE, PLANNING_DIR, templateForPrompt } from './planTemplate'
+import { DESIGN_FILE, DIRECTION_FILE, OVERVIEW_FILE, PLAN_FILE, PLAN_RULES, PLANNING_DIR, templateForPrompt } from './planTemplate'
 import { SCHEMA_VERSION } from './blueprint'
-import type { Blueprint, BlueprintEdge, BlueprintNode } from './schema'
+import type { Quality, TaskKind, TaskSize } from './router'
+import type { Blueprint, BlueprintEdge, BlueprintNode, RouteConfig } from './schema'
 
 const at = (col: number, row = 0): { x: number; y: number } => ({ x: col * 290, y: row * 170 })
 
@@ -454,8 +455,14 @@ const BUILDER_TOOLS = [
   'Bash(cd *)', 'Bash(ls*)', 'Bash(pwd)', 'Bash(cat *)', 'Bash(mkdir *)', 'Bash(git status*)', 'Bash(git diff*)', 'Bash(git log*)'
 ]
 
+/** A plan task's builder also looks things up and fetches free assets a look needs. */
+const TASK_BUILDER_TOOLS = [...BUILDER_TOOLS, 'Bash(curl *)', 'WebSearch', 'WebFetch']
+
 /** What the reviewer may run: reading the branch's history and diff, nothing that changes anything. */
 const REVIEWER_TOOLS = ['Bash(git diff*)', 'Bash(git log*)', 'Bash(git show*)', 'Bash(git status*)']
+
+/** A plan task's reviewer may also start the app, to look at what a person would see. */
+const TASK_REVIEWER_TOOLS = [...REVIEWER_TOOLS, 'Bash(npm run *)', 'Bash(npm start*)', 'Bash(npx *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash({{test}})']
 
 /** Agent Ship's brain and current library docs, for a step that builds. */
 const withBrain = (n: BlueprintNode): BlueprintNode => (n.kind === 'agent' ? { ...n, config: { ...n.config, brain: true, mcp: ['docs'] } } : n)
@@ -546,40 +553,57 @@ export const PLAN_TASK_FLOW = '__plantask__'
 
 /** The same for every task, and free of anything that varies, so it stays one cached prefix across all of them. */
 const TASK_BUILD_SYSTEM = [
-  'You are building one task of a larger plan, or a short chain of them in order, in your own branch. Other agents',
-  'are building other tasks at the same time, so stay inside your tasks: do not start on, or restructure for, anything else.',
+  "You are a senior engineer with a designer's eye, building one task of a larger plan (or a short chain of them, in",
+  'order) in your own branch. Other agents build other tasks at the same time: keep your changes to what your task',
+  'needs, and do not restructure code that other tasks own.',
   '',
-  'Read only what the task needs. Read planning/LESSONS.md if it exists (rules this project learned from its',
-  'mistakes: follow them), and planning/DESIGN.md when the task depends on how the pieces fit.',
+  'Know the product before you touch it. Read planning/OVERVIEW.md (what this is and for whom), planning/DIRECTION.md',
+  'if it exists (the concept, look and feel everything must match), planning/LESSONS.md if it exists (rules this',
+  'project learned from its mistakes: follow them), and planning/DESIGN.md when your task depends on how the pieces',
+  'fit. "Earlier work" in your prompt says what already exists.',
   '',
-  'Work with your skills: spec-first (turn the "Done when" line into a failing test, then build),',
-  'verify-before-done (run the test command and the task\'s own `Check:` command if it has one, and read the',
-  'output), debug-systematically when something fails, current-docs before using a library API this repository',
-  'does not already use, and check-in-browser for anything a user sees.',
+  'The bar is a person using it, not the tests. Tests are the floor: turn the "Done when" line into a failing test',
+  'first, then build until it passes. Then make the result good. Anything a person sees should look deliberate and',
+  'match DIRECTION.md, respond to what they do, and make it obvious what to do next. When the task has an "In the',
+  'app" line, that is what a person must be able to do and see. Do not stop at the literal minimum when a small,',
+  'in-scope touch makes it clearly better, and never hand over something you would be embarrassed to show.',
+  '',
+  'See it before you call it done. For anything a person sees: start the app with its dev command using the Bash',
+  "tool's run_in_background option (never `&`), open it with the browser tools, do what the \"In the app\" line says,",
+  'take a screenshot and look at it critically: layout, contrast, scale, motion, and whether a newcomer would know',
+  'what to do. Read the console for errors. Fix what is wrong and look again. When you are done, stop the server',
+  'with TaskStop: your session cannot end while it runs.',
+  '',
+  'Use what helps. Your skills: spec-first, verify-before-done, debug-systematically, current-docs, check-in-browser,',
+  'and for what people see, design-taste, make-it-feel-good and free-assets. Web search, for techniques and',
+  'references. Subagents, for research that would otherwise fill your context. Free assets whose licence allows it',
+  '(CC0 textures, HDRIs, models and sounds, open fonts) are welcome when DIRECTION.md asks for a look code alone will',
+  "not reach: put them in the project's assets folder and record each source and licence in ASSETS.md.",
   '',
   'When a task is built and verified, tick it in the plan file (change its `- [ ]` to `- [x]`, nothing else in that',
-  'file) before starting the next one you were given. At the end, reply in two sentences: what you built, and what you',
-  'verified and how. The tasks after yours are told exactly those two sentences. If you fixed a mistake this project',
-  'could make again, add one rule to planning/LESSONS.md.',
+  'file) before starting the next one you were given. End with a handoff of at most five sentences: what you built and',
+  'where it lives, how to use or extend it, and what you verified and how (what you saw in the browser, too). Later',
+  'tasks are told exactly this. If you fixed a mistake this project could make again, add one rule to',
+  'planning/LESSONS.md.',
   '',
   'If you cannot go on without a decision only a person can make, stop cleanly and end your reply with one line',
   'that starts `QUESTION:`; do not tick the task. The answer comes back to this same session.',
   '',
-  'Commands: you can run the project\'s whole toolchain (install, build, test, scripts). Run each command plainly',
+  "Commands: you can run the project's whole toolchain (install, build, test, scripts). Run each command plainly",
   'from the project root: commands with `cd`, pipes, `&&` or redirects are refused. If you are unsure a package or',
   'version exists, look it up instead of guessing. Do not run `git commit` or `git push`: your work is committed',
   'for you.',
   '',
   'How your work is checked afterwards: the test command runs on your branch and FAILS if no tests run at all; an',
-  'independent reviewer reads your diff against the task; the merged result is tested again before it lands. So',
-  'the project needs a working test setup and real tests for what you built. Declare every package you import.',
-  'Never edit the test script or switch tests off: such edits are refused.'
+  'independent reviewer reads your diff and, for anything a person sees, opens it in a browser; the merged result is',
+  'tested again before it lands. Declare every package you import. Never edit the test script or switch tests off:',
+  'such edits are refused.'
 ].join('\n')
 
 const TASK_BUILD_PROMPT = [
   'The plan file is {{plan}}. The test command is `{{test}}`.',
   '',
-  'Earlier tasks you build on:',
+  'Earlier work (what already exists; the tasks yours needs come first):',
   '{{handoff}}',
   '',
   'YOUR TASK, OR TASKS IN ORDER:',
@@ -587,31 +611,71 @@ const TASK_BUILD_PROMPT = [
 ].join('\n')
 
 const TASK_REVIEW_PROMPT = [
-  'You are the reviewer. Another agent just built this task on this branch. You did not write it and you change',
-  'nothing: judge only what is on disk.',
+  'You are the reviewer. Another agent just built this on this branch. You did not write it and you change nothing:',
+  'judge only what is on disk and what the app does.',
   '',
   'The task, or tasks in order:',
   '{{task}}',
   '',
-  'Look at `git diff {{base}}...HEAD --stat`, then the diff itself. Read planning/LESSONS.md if it exists.',
-  'Accept only if the change does what the task\'s "Done when" says; there are tests that would fail without the',
-  'change; no test was weakened, skipped or deleted; no rule in LESSONS.md is broken; and nothing is dangerous',
-  '(secrets in code, destructive commands, swallowed errors). Nothing changed at all: reject.',
+  'The tests already passed on this branch. Read planning/OVERVIEW.md, and planning/DIRECTION.md and',
+  'planning/LESSONS.md if they exist. Look at `git diff {{base}}...HEAD --stat`, then the diff itself.',
+  '',
+  'If the change is something a person sees and you have browser tools, look at it: start the app with its dev',
+  "command using the Bash tool's run_in_background option, open it, do what the task's \"In the app\" line says, and",
+  'take a screenshot. Stop the server with TaskStop before you answer.',
+  '',
+  'Reject when: it does not do what "Done when" and "In the app" say; no test would fail without the change; a test',
+  'was weakened, skipped or deleted; a rule in LESSONS.md is broken; it is dangerous (secrets in code, destructive',
+  'commands, swallowed errors); or, in the browser, it is broken, logs errors, is confusing to use, or clearly clashes',
+  'with DIRECTION.md. Nothing changed at all: reject. Do not reject over taste alone when it is in line with the',
+  'direction.',
   '',
   'Reply with JSON {"done": boolean, "reason": string}. done = true when there are no blockers. When false, reason',
   'lists each blocker with its file and what to do, briefly. Do not praise and do not restate the diff.'
 ].join('\n')
 
+/** How a plan task is built and checked: the router's inputs, and whether a person sees the result. */
+export interface TaskBuildOptions {
+  /** Tasks in a chain built in one session. */
+  tasks?: number
+  quality?: Quality
+  kind?: TaskKind
+  size?: TaskSize
+  /** Tasks that wait on this one. */
+  dependents?: number
+  /** The least this project has needed for this kind of task. */
+  floor?: RouteConfig['floor']
+  /** Something a person sees: the builder and the reviewer get a browser. */
+  ui?: boolean
+}
+
+/** Dollars and minutes a builder may use, by how much rides on the task. Caps, not targets: the run's limit still rules. */
+const TASK_CAPS: Record<TaskKind, { usd: number; minutes: number }> = {
+  slice: { usd: 12, minutes: 90 },
+  core: { usd: 6, minutes: 60 },
+  integration: { usd: 6, minutes: 60 },
+  ui: { usd: 6, minutes: 60 },
+  polish: { usd: 6, minutes: 60 },
+  feature: { usd: 4, minutes: 45 },
+  mechanical: { usd: 2, minutes: 30 }
+}
+
 /**
- * One plan task, built and checked: a fresh, narrowly scoped session gets only its
- * own task and a line about each dependency. It ends with a branch that passed;
- * the plan scheduler lands those one at a time.
+ * One plan task, built and checked: a fresh session gets its own task, what already exists, and the
+ * product's direction. The router picks each step's model and effort from the task's kind; a retry
+ * climbs. It ends with a branch that passed; the plan scheduler lands those one at a time.
  */
-export function buildTaskBlueprint(effort: 'low' | 'medium' | 'high' = 'high', tasks = 1): Blueprint {
+export function buildTaskBlueprint(o: TaskBuildOptions = {}): Blueprint {
   // A chain built in one session gets the limits of its tasks together, not of one of them.
-  const n = Math.max(1, tasks)
-  const build = withBrain(withMinutes(agent('build', 'Builder', TASK_BUILD_PROMPT, 1, { worktree: true, edit: true, model: 'sonnet', maxTokens: 3_000_000 * n, maxUsd: 3 * n, tools: BUILDER_TOOLS }), 45 * n))
-  if (build.kind === 'agent') build.config = { ...build.config, system: TASK_BUILD_SYSTEM, effort, leanTools: true }
+  const n = Math.max(1, o.tasks ?? 1)
+  const kind = o.kind ?? 'feature'
+  const caps = TASK_CAPS[kind]
+  const routeOf = (role: 'build' | 'review'): RouteConfig => ({ role, quality: o.quality, kind, size: o.size, dependents: o.dependents, ...(role === 'build' && o.floor ? { floor: o.floor } : {}) })
+  const build = withMinutes(agent('build', 'Builder', TASK_BUILD_PROMPT, 1, { worktree: true, edit: true, maxTokens: 8_000_000 * n, maxUsd: caps.usd * n, tools: TASK_BUILDER_TOOLS }), caps.minutes * n)
+  if (build.kind === 'agent') {
+    build.config = { ...build.config, system: TASK_BUILD_SYSTEM, leanTools: true, brain: true, mcp: o.ui ? ['docs', 'browser'] : ['docs'], route: routeOf('build') }
+  }
+  const heavy = kind !== 'feature' && kind !== 'mechanical'
   return {
     schemaVersion: SCHEMA_VERSION,
     name: 'Plan task',
@@ -637,8 +701,11 @@ export function buildTaskBlueprint(effort: 'low' | 'medium' | 'high' = 'high', t
         config: { check: 'command', command: '{{test}}', requireTests: true, instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
       },
       {
-        id: 'review', kind: 'gate', label: 'Independent review', position: at(2.5), budget: { maxRetries: 3, maxUsd: 0.6 * n },
-        config: { check: 'agent', repairOnFail: true, command: '', instructions: '', agentPrompt: TASK_REVIEW_PROMPT, agentModel: 'sonnet', agentTools: REVIEWER_TOOLS }
+        id: 'review', kind: 'gate', label: 'Independent review', position: at(2.5), budget: { maxRetries: 3, maxUsd: (heavy ? 1.5 : 0.8) * n, maxMinutes: 20 },
+        config: {
+          check: 'agent', repairOnFail: true, command: '', instructions: '', agentPrompt: TASK_REVIEW_PROMPT, agentModel: 'sonnet',
+          agentTools: TASK_REVIEWER_TOOLS, agentRoute: routeOf('review'), ...(o.ui ? { agentMcp: ['browser' as const] } : {})
+        }
       }
     ],
     edges: [
@@ -650,6 +717,97 @@ export function buildTaskBlueprint(effort: 'low' | 'medium' | 'high' = 'high', t
       edge('tests', 'build', 'verdict', 'fail'),
       edge('review', 'build', 'verdict', 'fail')
     ]
+  }
+}
+
+/** Looking at the finished product, and saying what would make it something people love. */
+export const PLAN_QA_FLOW = '__planqa__'
+
+const QA_PROMPT = [
+  'You are the toughest fair critic this product will meet: a QA lead and a creative director in one. Every task in',
+  'the plan has been built and landed. Use the real thing and say what stands between it and something people love.',
+  '',
+  'Read planning/OVERVIEW.md (the promise), planning/DIRECTION.md if it exists (the concept, look and feel), and',
+  '{{plan}} (what was built).',
+  '{{previous}}',
+  '',
+  "Then use it. Start the app with its dev command using the Bash tool's run_in_background option, and open it with",
+  'the browser tools. Go through it as a first-time user would: the first minute, every must-have in OVERVIEW.md,',
+  'and the signature moments in DIRECTION.md. Take screenshots and look at them hard. Read the console. If it does',
+  'not start at all, that is the first thing to fix. Stop the server with TaskStop before you answer.',
+  '',
+  'Score three things from 1 to 10 as a demanding user would, not as the author:',
+  '- works: everything promised works, with no errors, dead ends or confusing steps;',
+  '- looks: deliberate and consistent with DIRECTION.md, nothing generic, placeholder or unfinished;',
+  '- feels: responsive and satisfying, with the moments people will remember.',
+  'Ask yourself: what feels generic? What is the one thing a person will remember? What would a great studio add?',
+  '',
+  '"ship" only when every score is 8 or more and nothing important is missing. Otherwise "polish", with at most',
+  '{{maxTasks}} tasks, the most valuable first: fix what is broken, then the first minute, then the signature',
+  'moments, then finish. Each task is small enough for one agent in one session and concrete (name the screen, file',
+  'or behaviour), with a "doneWhen" a test can check and an "inApp" saying what a person will see. Give each a kind',
+  '(polish, ui, feature, integration, core) and a size (S, M, L).',
+  '',
+  'Reply only with the JSON the schema asks for. "summary" is three sentences at most, for the person who asked for',
+  'this product: how it is now, and what the next round would change.'
+].join('\n')
+
+const QA_SCHEMA = JSON.stringify({
+  type: 'object',
+  properties: {
+    verdict: { type: 'string', enum: ['ship', 'polish'] },
+    scores: {
+      type: 'object',
+      properties: { works: { type: 'integer', minimum: 1, maximum: 10 }, looks: { type: 'integer', minimum: 1, maximum: 10 }, feels: { type: 'integer', minimum: 1, maximum: 10 } },
+      required: ['works', 'looks', 'feels']
+    },
+    summary: { type: 'string' },
+    tasks: {
+      type: 'array',
+      maxItems: 8,
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          detail: { type: 'string' },
+          doneWhen: { type: 'string' },
+          inApp: { type: 'string' },
+          kind: { type: 'string', enum: ['polish', 'ui', 'feature', 'integration', 'core'] },
+          size: { type: 'string', enum: ['S', 'M', 'L'] }
+        },
+        required: ['title', 'detail', 'doneWhen', 'inApp', 'kind', 'size']
+      }
+    }
+  },
+  required: ['verdict', 'scores', 'summary', 'tasks']
+})
+
+/** What a look at the product may run: the app itself, never anything that changes the project. */
+const QA_TOOLS = ['Bash(npm run *)', 'Bash(npm start*)', 'Bash(npx *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(git log*)', 'Bash(git diff*)']
+
+/**
+ * One look at the finished product, on the base branch everything landed on: it reads
+ * nothing but the project, uses the app in a browser, and answers with scores and polish
+ * tasks. The plan scheduler adds those to the plan and builds them like any other.
+ */
+export function buildQaBlueprint(o: { quality?: Quality; maxTasks: number }): Blueprint {
+  const look = withMinutes(agent('qa', 'Try it out', QA_PROMPT, 1, { maxTokens: 6_000_000, maxUsd: o.quality === 'best' ? 8 : 4, tools: QA_TOOLS }), 45)
+  if (look.kind === 'agent') {
+    look.config = { ...look.config, outputSchema: QA_SCHEMA, brain: true, mcp: ['browser'], route: { role: 'qa', quality: o.quality } }
+  }
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    name: 'Try the result',
+    description: 'Uses the finished product like a demanding user, scores it, and says what to polish next.',
+    version: 1,
+    defaultBudget: { maxUsd: 4 },
+    inputs: [
+      { name: 'plan', label: 'Plan file', required: true },
+      { name: 'previous', label: 'Earlier looks', required: false },
+      { name: 'maxTasks', label: 'Most tasks', required: true }
+    ],
+    nodes: [trigger(), look],
+    edges: [edge('start', 'qa', 'control')]
   }
 }
 
@@ -677,11 +835,19 @@ export function buildPlanBlueprint(): Blueprint {
     'Keep every document proportional to the idea - a small idea gets short',
     `documents, not padding. Skip ${DESIGN_FILE} only if the idea is too small to`,
     'have a "design" (e.g. a single script). Be specific in the plan: name real',
-    'files, commands and behaviour, not vague goals. Each plan item must be small',
-    'enough that a single agent could build, test and land it in one pass. Write each',
-    'as `- [ ] N. **Title.**` with a "Done when:" line and a "Needs:" line indented under',
-    'it, and a blank line between items. "Needs:" names the item numbers it truly depends',
-    'on (or "none"): items that touch unrelated things get built at the same time.',
+    'files, commands and behaviour, not vague goals.',
+    '',
+    `Think like a creative director as well as an engineer. ${DIRECTION_FILE} says what`,
+    'makes this one worth using: a concept with a hook, the signature moments people',
+    'will remember, a look (palette in hex, type, lighting and materials, real',
+    'references), a feel, and the first minute. Make it bold and specific: every',
+    'builder reads it before touching anything. Free, properly licensed assets',
+    '(CC0 textures, HDRIs, models, sounds, open fonts) are available to the builders.',
+    '',
+    PLAN_RULES,
+    '',
+    'Write each item as `- [ ] N. **Title.**` with its lines indented under it, and a',
+    'blank line between items.',
     '',
     'If the idea is ambiguous, record the assumption you made under Assumptions in',
     `${OVERVIEW_FILE} rather than leaving it open.`,
@@ -691,14 +857,17 @@ export function buildPlanBlueprint(): Blueprint {
     '',
     'When you are done, reply with a one-line confirmation of which files you wrote.'
   ].join('\n')
+  // The plan decides what the builders can make: the router gives it the strongest planning setup.
+  const write = withMinutes(agent('write', 'Planner', prompt, 1, { edit: true, maxTokens: 2_000_000, maxUsd: 4, tools: ['WebSearch', 'WebFetch'] }), 30)
+  if (write.kind === 'agent') write.config = { ...write.config, route: { role: 'planner' } }
   return {
     schemaVersion: SCHEMA_VERSION,
     name: 'Write a plan',
     description: `Expands an idea into a plan (or summarises one that already exists) and saves it to ${PLAN_FILE}.`,
     version: 1,
-    defaultBudget: { maxUsd: 2 },
+    defaultBudget: { maxUsd: 4 },
     inputs: [{ name: 'idea', label: 'The idea', required: true }],
-    nodes: [trigger(), agent('write', 'Planner', prompt, 1, { model: 'sonnet', edit: true, maxTokens: 600_000, maxUsd: 2 })],
+    nodes: [trigger(), write],
     edges: [edge('start', 'write', 'control')]
   }
 }

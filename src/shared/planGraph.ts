@@ -5,6 +5,8 @@
 //
 //   - [ ] 3. **Login form.** Add the form.
 //         Done when: `npm test` passes with a test for a bad password.
+//         In the app: a wrong password shows a clear message under the field.
+//         Kind: ui · Size: S
 //         Needs: 1, 2
 
 export interface PlanTask {
@@ -17,6 +19,12 @@ export interface PlanTask {
   detail: string
   done: boolean
   doneWhen: string
+  /** What a person must be able to do and see in the running app. Empty when the task has no such line. */
+  inApp: string
+  /** As written on its `Kind:` line (slice, core, feature, ui, polish, integration, mechanical), if any. */
+  kind?: string
+  /** As written on its `Size:` line (S, M, L), if any. */
+  size?: string
   /** Ids. `null` when the item has no `Needs:` line: nobody has said yet, as opposed to `[]`, "needs nothing". */
   needs: string[] | null
   /** Lines of the file this item occupies: [start, end). */
@@ -29,6 +37,11 @@ const NUMBERED = /^(\d+)[.)]\s+(.*)$/
 const BOLD = /^\*\*(.+?)\*\*\s*(.*)$/
 const NEEDS_LINE = /^\s*Needs:\s*(.*)$/i
 const DONE_WHEN_LINE = /^\s*Done when:\s*(.*)$/i
+const IN_APP_LINE = /^\s*In the app:\s*(.*)$/i
+/** `Kind:` and `Size:` may share a line ("Kind: ui · Size: M") or have one each. */
+const KIND = /\bKind:\s*([A-Za-z]+)/i
+const SIZE = /\bSize:\s*([A-Za-z]+)/i
+const LABEL_LINE = /^\s*(?:Kind|Size):/i
 const HEADING = /^#{1,6}\s/
 const DETAIL_INDENT = '      '
 
@@ -64,7 +77,7 @@ export function parsePlan(text: string): PlanTask[] {
       const own = /^\s*\d+[.)]/.exec(line)
       const id = numbered?.[1] ?? own?.[0].replace(/\D/g, '') ?? String(tasks.length + 1)
       const { title, detail } = splitTitle(numbered?.[2] ?? box[3])
-      current = { id, key: taskKey(title), title, detail, done: box[2] !== ' ', doneWhen: '', needs: null, start: i, end: i + 1 }
+      current = { id, key: taskKey(title), title, detail, done: box[2] !== ' ', doneWhen: '', inApp: '', needs: null, start: i, end: i + 1 }
       tasks.push(current)
       blank = false
       continue
@@ -82,8 +95,15 @@ export function parsePlan(text: string): PlanTask[] {
     blank = false
     const needs = NEEDS_LINE.exec(line)
     const doneWhen = DONE_WHEN_LINE.exec(line)
-    if (needs) (current as PlanTask).needs = parseNeeds(needs[1])
-    else if (doneWhen) (current as PlanTask).doneWhen = doneWhen[1].trim()
+    const inApp = IN_APP_LINE.exec(line)
+    const t = current as PlanTask
+    if (needs) t.needs = parseNeeds(needs[1])
+    else if (doneWhen) t.doneWhen = doneWhen[1].trim()
+    else if (inApp) t.inApp = inApp[1].trim()
+    else if (LABEL_LINE.test(line)) {
+      t.kind = KIND.exec(line)?.[1].toLowerCase() ?? t.kind
+      t.size = SIZE.exec(line)?.[1].toUpperCase() ?? t.size
+    }
     ;(current as PlanTask).end = i + 1
   }
   return tasks
@@ -223,12 +243,24 @@ export function applyNeeds(text: string, needs: Readonly<Record<string, readonly
   return out
 }
 
-export function addTask(text: string, title: string, doneWhen: string, needs: readonly string[]): { text: string; id: string } {
+/** What else a new item may carry, beyond its title, "Done when" and needs. */
+export interface NewTaskExtras {
+  detail?: string
+  inApp?: string
+  kind?: string
+  size?: string
+}
+
+export function addTask(text: string, title: string, doneWhen: string, needs: readonly string[], extras: NewTaskExtras = {}): { text: string; id: string } {
   const eol = text.includes('\r\n') ? '\r\n' : '\n'
   const tasks = parsePlan(text)
   const id = String(Math.max(0, ...tasks.map((t) => Number(t.id)).filter((n) => Number.isFinite(n))) + 1)
-  const item = [`- [ ] ${id}. **${title.trim()}.**`]
-  if (doneWhen.trim()) item.push(`${DETAIL_INDENT}Done when: ${doneWhen.trim()}`)
+  const oneLine = (x: string | undefined): string => (x ?? '').replace(/\s+/g, ' ').trim()
+  const item = [`- [ ] ${id}. **${oneLine(title).replace(/[.:]+$/, '')}.**${oneLine(extras.detail) ? ` ${oneLine(extras.detail)}` : ''}`]
+  if (doneWhen.trim()) item.push(`${DETAIL_INDENT}Done when: ${oneLine(doneWhen)}`)
+  if (oneLine(extras.inApp)) item.push(`${DETAIL_INDENT}In the app: ${oneLine(extras.inApp)}`)
+  const labels = [extras.kind && `Kind: ${oneLine(extras.kind)}`, extras.size && `Size: ${oneLine(extras.size)}`].filter(Boolean)
+  if (labels.length) item.push(`${DETAIL_INDENT}${labels.join(' · ')}`)
   item.push(`${DETAIL_INDENT}Needs: ${needs.length ? needs.join(', ') : 'none'}`)
   const lines = text.split(/\r?\n/)
   const last = tasks.at(-1)
@@ -259,9 +291,17 @@ export function taskBrief(text: string, id: string): string {
   const body = text
     .split(/\r?\n/)
     .slice(t.start, t.end)
-    .filter((l) => !NEEDS_LINE.test(l))
+    .filter((l) => !NEEDS_LINE.test(l) && !LABEL_LINE.test(l))
     .join('\n')
     .replace(BOX_LINE, '$3')
     .replace(/^\s*\d+[.)]\s*/, '')
   return `${t.title}\n${body.trim()}`
+}
+
+/** How many open tasks wait, directly, on each task. */
+export function dependentsOf(tasks: readonly PlanTask[]): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const t of tasks) out[t.id] = 0
+  for (const t of tasks) if (!t.done) for (const n of t.needs ?? []) if (n in out) out[n]++
+  return out
 }

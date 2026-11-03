@@ -181,6 +181,35 @@ describe('"enough" and the person editing', () => {
     expect(f.assumptions).toEqual(['Single user'])
   })
 
+  it('opens with the creative director, asks on the interviewer, and closes with the lead planner', async () => {
+    const fake = new Fake((_r, n) => (n < 3 ? turn(`q${n}`, [{ key: 'overview/goal', status: 'partial', content: 'g' }]) : turn('Plan.', ALL_REQUIRED)))
+    const m = new InterviewManager(fake)
+    const s = await start(m)
+    await m.answer(s.id, 'the second concept')
+    const f = await m.finish(s.id)
+    const [director, interviewer, planner] = fake.reqs
+    expect(director).toMatchObject({ model: 'opus', effort: 'high', tools: ['WebSearch'] })
+    expect(director.prompt).toMatch(/three genuinely different concepts/)
+    expect(interviewer).toMatchObject({ model: 'opus', effort: 'medium', tools: [] })
+    expect(planner).toMatchObject({ model: 'opus', effort: 'xhigh' })
+    expect(planner.prompt).toMatch(/Item 1 is the first usable version/)
+    expect(planner.fallbackModels).toEqual(['sonnet'])
+    expect(f.planned).toBe(true)
+    // Once laid out, the plan is what is reviewed: asking again does not re-plan.
+    await m.finish(s.id)
+    expect(fake.reqs).toHaveLength(3)
+  })
+
+  it('lays the plan out even when every section was already ready', async () => {
+    const fake = new Fake((_r, n) => turn(n === 1 ? 'All set.' : 'Planned.', ALL_REQUIRED))
+    const m = new InterviewManager(fake)
+    const s = await start(m)
+    expect(s.buildable).toBe(true)
+    const f = await m.finish(s.id)
+    expect(fake.reqs).toHaveLength(2)
+    expect(f.planned).toBe(true)
+  })
+
   it('if the closing turn still leaves gaps the interview ends and the gaps are reported, not invented', async () => {
     let n = 0
     const m = new InterviewManager(new Fake(() => (++n === 1 ? turn('q', [{ key: 'overview/goal', status: 'partial', content: 'g' }]) : turn('Best effort.'))))
@@ -216,7 +245,7 @@ describe('the package', () => {
     sections = applied.sections
     const { files, warnings } = compilePackage(sections, applied.assumptions, 'Habits')
     expect(warnings).toEqual([])
-    expect(files.map((f) => f.path)).toEqual(['planning/OVERVIEW.md', 'planning/DESIGN.md', 'planning/PLAN.md'])
+    expect(files.map((f) => f.path)).toEqual(['planning/OVERVIEW.md', 'planning/DIRECTION.md', 'planning/DESIGN.md', 'planning/PLAN.md'])
     const overview = files[0].content
     expect(overview).toMatch(/^# Habits - Overview/)
     expect(overview).toContain('Settled goal.')
@@ -226,7 +255,8 @@ describe('the package', () => {
 
   it('leaves the design file out when nothing was said about the mechanism', () => {
     const { files } = compilePackage(emptySections(), [], 'X')
-    expect(files.map((f) => f.path)).toEqual(['planning/OVERVIEW.md', 'planning/PLAN.md'])
+    // The direction is always written: what it leaves open is marked, for a person to settle.
+    expect(files.map((f) => f.path)).toEqual(['planning/OVERVIEW.md', 'planning/DIRECTION.md', 'planning/PLAN.md'])
   })
 
   it('writes the files, refuses to overwrite existing ones unless told to', async () => {

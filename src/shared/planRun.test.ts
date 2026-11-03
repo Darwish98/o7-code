@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parsePlan } from './planGraph'
-import { chainFrom, handoffFor, initialRun, landedOf, nextToLand, overallStatus, readyToStart, retryTask, settle, statusLine, syncPlan, type PlanRunState, type TaskStatus } from './planRun'
+import { chainFrom, handoffFor, initialRun, kindOf, landedOf, nextToLand, overallStatus, qaVerdict, readyToStart, retryTask, settle, statusLine, syncPlan, wantsQa, type PlanRunState, type TaskStatus } from './planRun'
 
 const TEXT = `- [ ] 1. **Scaffold.**
       Needs: none
@@ -109,10 +109,36 @@ describe('failure', () => {
 })
 
 describe('progress', () => {
-  it('finishes when all have landed', () => {
-    const r = { ...start(), tasks: start().tasks.map((t) => ({ ...t, status: 'landed' as const })) }
+  it('finishes when all have landed, at Fast, where nothing tries the result out', () => {
+    const fast = initialRun(tasks, { ...OPTS, quality: 'fast' }, 1)
+    const r = { ...fast, tasks: fast.tasks.map((t) => ({ ...t, status: 'landed' as const })) }
     expect(overallStatus(r)).toBe('finished')
     expect(landedOf(r)).toBe(5)
+  })
+
+  it('tries the result out before finishing, until it is good enough or the rounds are used up', () => {
+    const all = { ...start(), tasks: start().tasks.map((t) => ({ ...t, status: 'landed' as const })) }
+    expect(wantsQa(all)).toBe(true)
+    expect(overallStatus(all)).toBe('running')
+    const looking = { ...all, qa: { ...all.qa!, round: 1, status: 'running' as const } }
+    expect(wantsQa(looking)).toBe(false)
+    expect(overallStatus(looking)).toBe('running')
+    expect(statusLine(looking)).toContain('Trying the result out')
+    const shipped = { ...all, qa: { ...all.qa!, round: 1, status: 'done' as const, verdict: 'ship' as const, scores: { works: 9, looks: 8, feels: 8 } } }
+    expect(overallStatus(shipped)).toBe('finished')
+    expect(statusLine({ ...shipped, status: 'finished' })).toContain('looks 8')
+    const usedUp = { ...all, qa: { ...all.qa!, round: all.qa!.maxRounds, status: 'done' as const, verdict: 'polish' as const } }
+    expect(overallStatus(usedUp)).toBe('finished')
+    // Not with too little of the limit left to look properly.
+    const broke = { ...all, tasks: all.tasks.map((t, i) => (i ? t : { ...t, costUsd: 9.5 })) }
+    expect(wantsQa(broke)).toBe(false)
+  })
+
+  it('ships only when every score is at the bar, and never with work left undone', () => {
+    expect(qaVerdict({ works: 9, looks: 8, feels: 8 }, 'ship', 2)).toBe('ship')
+    expect(qaVerdict({ works: 9, looks: 7, feels: 9 }, 'ship', 2)).toBe('polish')
+    expect(qaVerdict({ works: 9, looks: 9, feels: 9 }, 'polish', 2)).toBe('polish')
+    expect(qaVerdict({ works: 3, looks: 3, feels: 3 }, 'polish', 0)).toBe('ship')
   })
 
   it('stops at the spending limit once nothing is in flight', () => {
@@ -121,14 +147,17 @@ describe('progress', () => {
     expect(overallStatus(put(r, '5', 'running'))).toBe('running')
   })
 
-  it('hands over one line per direct dependency, never more', () => {
+  it('hands over what a task builds on first, then the rest of what exists, in brief', () => {
     let r = put(start(), '2', 'landed', { summary: 'Built the API.\nIt has tests.' })
-    r = put(r, '3', 'landed', { summary: 'x'.repeat(900) })
-    r = put(r, '1', 'landed', { summary: 'NOT A DIRECT DEPENDENCY' })
-    const h = handoffFor(r, tasks[3])
-    expect(h).toContain('- 2. API: Built the API. It has tests.')
-    expect(h).not.toContain('NOT A DIRECT')
-    expect(h.length).toBeLessThan(400)
+    r = put(r, '3', 'landed', { summary: 'x'.repeat(2000) })
+    r = put(r, '1', 'landed', { summary: 'y'.repeat(2000) })
+    const lines = handoffFor(r, tasks[3]).split('\n')
+    expect(lines[0]).toBe('- 2. API: Built the API. It has tests.')
+    expect(lines[1].startsWith('- 3. UI:')).toBe(true)
+    // What it needs gets more room than what merely exists.
+    expect(lines[2].startsWith('- 1. Scaffold:')).toBe(true)
+    expect(lines[1].length).toBeGreaterThan(lines[2].length)
+    expect(lines[1].length).toBeLessThan(1000)
   })
 })
 
@@ -242,5 +271,37 @@ describe('building a chain in one session', () => {
     r = settle({ ...r, tasks: r.tasks.map((t) => (t.id === '1' ? { ...t, status: 'landing' as TaskStatus, branch: 'b1' } : t.id === '2' ? { ...t, status: 'running' as TaskStatus, groupOf: 'a' } : t)) }, chain)
     expect(r.tasks[1].status).toBe('landing')
     expect(nextToLand(r)?.id).toBe('1')
+  })
+})
+
+describe('the first usable version', () => {
+  const SLICED = parsePlan(`- [ ] 1. **Playable core.** One hoop, one ball, shoot and score.
+      Kind: slice
+      Needs: none
+
+- [ ] 2. **Levels.**
+      Needs: 1
+
+- [ ] 3. **Docs.**
+      Needs: none
+`)
+  const run = (): PlanRunState => initialRun(SLICED, OPTS, 1)
+
+  it('is read from its Kind line, or guessed from its words', () => {
+    expect(kindOf(SLICED[0])).toBe('slice')
+    expect(kindOf(SLICED[2])).toBe('mechanical')
+  })
+
+  it('is built alone: nothing starts beside it or while it runs', () => {
+    expect(readyToStart(run(), SLICED).map((t) => t.id)).toEqual(['1'])
+    const building = settle({ ...run(), tasks: run().tasks.map((t) => (t.id === '1' ? { ...t, status: 'running' as const } : t)) }, SLICED)
+    expect(readyToStart(building, SLICED)).toEqual([])
+    const done = settle({ ...run(), tasks: run().tasks.map((t) => (t.id === '1' ? { ...t, status: 'landed' as const } : t)) }, SLICED)
+    expect(readyToStart(done, SLICED).map((t) => t.id)).toEqual(['2', '3'])
+  })
+
+  it('waits for anything already running before it starts', () => {
+    const busy = settle({ ...run(), tasks: run().tasks.map((t) => (t.id === '3' ? { ...t, status: 'running' as const } : t)) }, SLICED)
+    expect(readyToStart(busy, SLICED)).toEqual([])
   })
 })

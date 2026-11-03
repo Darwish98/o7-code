@@ -32,6 +32,8 @@ export function InterviewPane({
   const [st, setSt] = useState<InterviewState | null>(null)
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState(false)
+  /** The lead planner's closing pass is running: it takes minutes, not seconds, so say what it is doing. */
+  const [planning, setPlanning] = useState(false)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null)
   const [preview, setPreview] = useState<{ files: PackageFile[]; warnings: string[] } | null>(null)
@@ -87,9 +89,11 @@ export function InterviewPane({
   async function enough(): Promise<void> {
     if (!st || pending) return
     setPending(true)
+    setPlanning(true)
     setError('')
     const next = take(await window.agentShip.interviewFinish(st.id))
     setPending(false)
+    setPlanning(false)
     if (next && !next.error) void review()
   }
 
@@ -214,7 +218,7 @@ export function InterviewPane({
                 {m.text}
               </div>
             ))}
-            {pending && <div className="iv-msg iv-agent iv-thinking">Thinking…</div>}
+            {pending && <div className="iv-msg iv-agent iv-thinking">{planning ? 'The lead planner is laying out the build. This takes a few minutes…' : 'Thinking…'}</div>}
           </div>
           {options.length > 0 && canAnswer && (
             <div className={`iv-options${options.some((o) => o.preview) ? ' iv-options-visual' : ''}`} role="group" aria-label="Options">
@@ -326,7 +330,13 @@ export function InterviewPane({
           </button>
         )}
         {(st?.buildable || ended) && (
-          <button type="button" className={`btn${st?.buildable ? ' btn-primary' : ''}`} disabled={pending} onClick={() => void review()}>
+          <button
+            type="button"
+            className={`btn${st?.buildable ? ' btn-primary' : ''}`}
+            disabled={pending}
+            onClick={() => void (st?.planned || st?.status === 'finished' ? review() : enough())}
+            title={st?.planned ? undefined : 'The lead planner first lays the build out from everything said.'}
+          >
             Review the plan
           </button>
         )}

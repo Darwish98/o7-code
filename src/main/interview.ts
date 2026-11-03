@@ -19,35 +19,49 @@ import {
   type InterviewState,
   type PackageFile
 } from '../shared/interview'
-import { PLAN_TEMPLATE, templateForPrompt } from '../shared/planTemplate'
+import { PLAN_RULES, PLAN_TEMPLATE, templateForPrompt } from '../shared/planTemplate'
+import { route, type Quality } from '../shared/router'
 
-export const INTERVIEW_CAP_USD = 1.5
-export const INTERVIEW_TURN_CAP_USD = 0.3
+/** The whole interview, the planner's pass included. A plan is the cheapest place to buy quality. */
+export const INTERVIEW_CAP_USD = 8
 export const INTERVIEW_MAX_TURNS = 14
 /** A turn is never started with less than this left, as the run engine does. */
 const MIN_TURN_USD = 0.02
-const TURN_TIMEOUT_MS = 240_000
 const MAX_ANSWER_CHARS = 8_000
+
+/** Who speaks in a turn: the creative director opens, the interviewer asks, the lead planner closes. */
+type TurnRole = 'director' | 'interview' | 'planner'
+/** A turn's own limits, by how much it has to think and write. */
+const TURN_LIMITS: Record<TurnRole, { usd: number; ms: number }> = {
+  director: { usd: 1.5, ms: 420_000 },
+  interview: { usd: 0.6, ms: 300_000 },
+  planner: { usd: 3, ms: 900_000 }
+}
+/** Each turn's own cap, for tests and older callers that set one figure for all. */
+export const INTERVIEW_TURN_CAP_USD = TURN_LIMITS.interview.usd
 
 const KNOWN_KEYS: ReadonlySet<string> = new Set(PLAN_TEMPLATE.flatMap((d) => d.sections.map((s) => `${d.id}/${s.id}`)))
 const sectionKeys = (): string => [...KNOWN_KEYS].join(', ')
 
 function interviewerPrompt(idea: string, projectName: string): string {
   return [
-    `You are interviewing a person who has an idea${projectName ? ` for a project called "${projectName}"` : ''} and wants to leave with a complete, detailed,`,
-    'buildable plan. You are the best product consultant they have ever worked with. Your job is to pin the idea down, not to collect answers.',
+    `You are two people in one: a creative director who makes ideas bigger and better, and a product lead who makes them buildable. The person has an idea${projectName ? ` for a project called "${projectName}"` : ''}.`,
+    'They will leave with a plan that a team of AI agents builds without them, so everything that matters must be written down, including what makes it special.',
     '',
     'How you work:',
     '- First, look at the repository you are in (Read, Glob, Grep: the code, README, git history, any existing documents). Never ask what you can find out yourself.',
-    '- Ask ONE question per turn, the one that closes the biggest remaining gap in the plan. Keep your message short.',
-    '- Make ideas concrete. For every vague claim ("fast", "simple", "secure"), ask what it means as a number or an observable behaviour. Prefer scenario questions ("what happens when...") and ask for a real example.',
-    '- When a decision exists, put 2-3 options in `options` with the trade-off of each, and mark the one you would pick as recommended. The person may choose, reject or answer in their own words.',
-    '- When the choice is something you can see (a screen layout, a visual style, a user flow), add a `preview` to EACH option so they can choose by looking: a layout as boxes on a 12x8 grid, a palette as hex colours, a flow as 2-5 short steps. Keep it small. Skip it when a picture adds nothing, which is most questions.',
-    '- Challenge them: point out answers that conflict, scope that will not fit one build, and ask what they would cut. Give non-goals as much attention as goals.',
+    '- Your FIRST question is the concept. Offer three genuinely different concepts in `options`: bold, specific takes on their idea, not three sizes of the same thing. For each, give a name as the label, and in `detail` a one-line hook, the signature moments a person would remember, and the look and feel. Give each a `preview` that shows it: a palette of its colours, or a flow of its signature moments. Mark the one you would pick. They may pick one, mix them, or answer in their own words. Search the web when references would help (what the best products of this kind do, what would feel fresh).',
+    '- After that, ask ONE question per turn: the one that closes the biggest remaining gap. Keep your message short.',
+    '- Expand as well as pin down. When the idea is thin, propose what would make it remarkable and ask whether they want it. Ask what people should feel, which references they love, and who it is for. Make vague words concrete: "realistic" means which references, what lighting, which materials; "fast" means a number.',
+    '- When a choice is something you can see (a look, a screen layout, a flow), add a `preview` to EACH option: a layout as boxes on a 12x8 grid, a palette as hex colours, a flow as 2-5 short steps.',
+    '- Challenge them: point out answers that conflict and scope that will not fit one build, and say what you would cut. Give non-goals as much attention as goals.',
     '- When you have to assume something, say so in `assumptions` (a full sentence each) so it can be corrected, and ask them to confirm the important ones.',
     '- After EVERY turn, return in `sections` each plan section that changed, with its full updated markdown and a status: "partial" while it is incomplete, "ready" only when it is specific enough to build from. Keep earlier answers: a section you rewrite must still contain what was already settled.',
-    '- The plan items must each be small enough for one agent to build, test and land in one pass, in build order, and each must end with a concrete, checkable "Done when" line and a "Needs:" line naming the item numbers it truly depends on ("Needs: 1, 2", or "Needs: none"). Items that touch unrelated things should not depend on each other: they get built at the same time. Write each as `- [ ] N. **Title.**`, with those lines indented under it and a blank line between items.',
+    '- The Direction document is as important as the plan: every builder reads it before touching anything. Its look names a palette in hex, type, lighting and materials, and real references; its feel says how the product answers every action.',
+    '- Do not limit the look to what code can draw: the builders can use free, properly licensed assets (CC0 textures, HDRIs, models, sounds, open fonts).',
     '- Stop asking once every required section is ready. Then say so plainly in your message.',
+    '',
+    PLAN_RULES,
     '',
     'The plan has these documents and sections (use exactly these keys in `sections`):',
     templateForPrompt(),
@@ -68,10 +82,16 @@ function answerPrompt(answer: string, edited: string[]): string {
   return lines.join('\n')
 }
 
-const FINISH_PROMPT = [
-  'The person wants to stop here ("enough"). Do not ask another question.',
-  'Complete EVERY section that is not yet ready now, using sensible choices. For each thing you decided without being told, add it to `assumptions`.',
-  'Set the status of every section you write to "ready". Use `message` for one short closing summary of what the plan now says and what you assumed.'
+/** The closing turn: the lead planner lays the build out from everything that was said. */
+const PLAN_PASS_PROMPT = [
+  'The person is ready for the plan. Do not ask another question. You are now the lead planner, and this plan decides what the builders can make.',
+  'Complete every section that is not ready yet, using sensible choices, and add each thing you decided without being told to `assumptions`.',
+  'Make planning/DIRECTION.md specific enough that a builder could match it exactly. Then write plan/items from scratch, following these rules:',
+  '',
+  PLAN_RULES,
+  '',
+  'Check the plan before you return it: every must-have in OVERVIEW and every signature moment in DIRECTION is delivered by some item, item 1 is a version a person could really use, and no item is a technical layer on its own.',
+  'Return every section you wrote, each with status "ready". Use `message` for a short summary: how many items, what the first usable version is, and what you assumed.'
 ].join('\n')
 
 interface Live {
@@ -82,6 +102,7 @@ interface Live {
   /** A turn has succeeded, so the session exists and can be resumed. */
   started: boolean
   abort: AbortController | null
+  quality: Quality
 }
 
 export interface StartInterview {
@@ -89,6 +110,8 @@ export interface StartInterview {
   projectPath: string
   projectName: string
   idea: string
+  /** What to spend for. Absent: balanced. */
+  quality?: Quality
 }
 
 export type WriteResult = { ok: true; files: string[] } | { ok: false; error: string; existing?: string[] }
@@ -122,9 +145,10 @@ export class InterviewManager {
       maxTurns: this.opts.maxTurns ?? INTERVIEW_MAX_TURNS,
       ...readinessOf(sections)
     }
-    const live: Live = { state, projectPath: a.projectPath, projectName: a.projectName, sessionId: crypto.randomUUID(), started: false, abort: null }
+    const live: Live = { state, projectPath: a.projectPath, projectName: a.projectName, sessionId: crypto.randomUUID(), started: false, abort: null, quality: a.quality ?? 'balanced' }
     this.live.set(id, live)
-    return this.turn(live, interviewerPrompt(a.idea, a.projectName), a.idea.trim() ? { role: 'user', text: a.idea.trim() } : null)
+    // With an idea to work from, the first turn is the concept: the creative director's.
+    return this.turn(live, interviewerPrompt(a.idea, a.projectName), a.idea.trim() ? { role: 'user', text: a.idea.trim() } : null, false, a.idea.trim() ? 'director' : 'interview')
   }
 
   async answer(id: string, text: string): Promise<InterviewState> {
@@ -145,15 +169,19 @@ export class InterviewManager {
     return this.turn(live, answerPrompt(answer, edited), { role: 'user', text: answer })
   }
 
-  /** "Enough": one last turn that fills every gap and marks what it assumed. */
+  /**
+   * "Enough", or "Review the plan": the lead planner fills every gap, marks what it assumed,
+   * and lays the build out by the plan rules. Once per interview: after it, what is reviewed is that plan.
+   */
   async finish(id: string): Promise<InterviewState> {
     const live = this.live.get(id)
     if (!live) return this.missing()
     if (live.state.status === 'working') return this.fail(live, 'The interviewer is still thinking.')
-    if (live.state.status === 'finished') return live.state
-    if (live.state.buildable) return live.state
+    if (live.state.status === 'finished' || live.state.planned) return live.state
     if (!live.started) return this.stop(live, 'Nothing has been discussed yet.')
-    return this.turn(live, FINISH_PROMPT, null, true)
+    const next = await this.turn(live, PLAN_PASS_PROMPT, null, true, 'planner')
+    if (!next.error) live.state = { ...live.state, planned: true }
+    return live.state
   }
 
   edit(id: string, key: string, text: string): InterviewState | null {
@@ -203,25 +231,31 @@ export class InterviewManager {
 
   // --- internals -----------------------------------------------------------------
 
-  private async turn(live: Live, prompt: string, userMessage: { role: 'user'; text: string } | null, closing = false): Promise<InterviewState> {
+  private async turn(live: Live, prompt: string, userMessage: { role: 'user'; text: string } | null, closing = false, role: TurnRole = 'interview'): Promise<InterviewState> {
     const s = live.state
     const cap = s.capUsd - s.spentUsd
     if (cap < MIN_TURN_USD) return this.stop(live, 'The interview has used its spending limit.')
     const before = s
     live.state = { ...s, status: 'working', error: undefined, messages: userMessage ? [...s.messages, userMessage] : s.messages }
     live.abort = new AbortController()
+    // The same session throughout, so it keeps the whole conversation; the model can change from turn to turn.
+    const pick = route({ role, quality: live.quality })
+    const limits = TURN_LIMITS[role]
     const res = await this.adapter.run({
       prompt,
       cwd: live.projectPath,
       sessionId: live.sessionId,
       resume: live.started,
-      model: 'sonnet',
+      model: pick.model,
+      effort: pick.effort,
+      fallbackModels: pick.fallback,
       access: 'read',
-      tools: [],
-      maxUsd: Math.min(this.opts.turnCapUsd ?? INTERVIEW_TURN_CAP_USD, cap),
+      // Concepts and plans are better for knowing what the best of their kind do.
+      tools: role === 'interview' ? [] : ['WebSearch'],
+      maxUsd: Math.min(this.opts.turnCapUsd ?? limits.usd, cap),
       jsonSchema: TURN_SCHEMA,
       env: {},
-      timeoutMs: TURN_TIMEOUT_MS,
+      timeoutMs: limits.ms,
       signal: live.abort.signal
     })
     live.abort = null

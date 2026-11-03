@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { addTask, analyzeGraph, applyNeeds, editTask, normalizePlan, parsePlan, removeTask, type PlanTask, type TaskEdit } from '../../../shared/planGraph'
 import { landedOf, spentOf, statusLine, tokensOf, type LandVia, type PlanRunState, type TaskRun, type TaskStatus } from '../../../shared/planRun'
+import { parseQuality, type Quality } from '../../../shared/router'
 import { formatUsd } from '../../../shared/runs'
 import { Icon, type IconName } from '../components/Icon'
 import { PipBadge, type PipState, type PipTone } from '../components/Pip'
+
+/** What each quality spends on, in one line for the person choosing. */
+const QUALITY_HINT: Record<Quality, string> = {
+  fast: 'Cheapest: Sonnet builds, Opus only where a mistake would cost most, and no time spent trying the result out.',
+  balanced: 'Opus plans, builds the first usable version and judges the result; up to two rounds of polish after trying it out.',
+  best: 'The most capable model for ideas, planning and judging, Opus for building, and up to four rounds of polish.'
+}
 
 const COL_W = 252
 const ROW_H = 92
@@ -76,6 +84,7 @@ export function PlanMap({
   const [test, setTest] = useState('')
   const [limit, setLimit] = useState('10')
   const [parallel, setParallel] = useState(2)
+  const [quality, setQuality] = useState<Quality>(run?.quality ?? 'balanced')
   const [access, setAccess] = useState<{ ok: boolean; code?: string; reason?: string } | null>(null)
   const [repoName, setRepoName] = useState(projectName.replace(/[^A-Za-z0-9._-]+/g, '-'))
   const asked = useRef(false)
@@ -194,7 +203,7 @@ export function PlanMap({
     if (!defaults) return
     setBusy(true)
     setError('')
-    const r = await window.agentShip.startPlanRun({ projectId, base: defaults.base, test: test.trim(), landVia: via, parallel, limitUsd: Number(limit) || 0 })
+    const r = await window.agentShip.startPlanRun({ projectId, base: defaults.base, test: test.trim(), landVia: via, parallel, limitUsd: Number(limit) || 0, quality })
     setBusy(false)
     if (!r.ok) setError(r.error)
   }
@@ -282,8 +291,16 @@ export function PlanMap({
             Test command
             <input value={test} onChange={(e) => setTest(e.target.value)} spellCheck={false} placeholder="npm test" />
           </label>
-          <label>
-            Spending limit ($)
+          <label title={QUALITY_HINT[quality]}>
+            Quality
+            <select value={quality} onChange={(e) => setQuality(parseQuality(e.target.value))}>
+              <option value="fast">Fast</option>
+              <option value="balanced">Balanced</option>
+              <option value="best">Best</option>
+            </select>
+          </label>
+          <label title="What the work would cost at API prices. On a Pro or Max plan you are not charged this: it caps how much work the run does, and the work uses your plan's allowance.">
+            Work limit ($, API prices)
             <input className="pm-short" type="number" min="1" value={limit} onChange={(e) => setLimit(e.target.value)} />
           </label>
           <label>
@@ -419,9 +436,9 @@ export function PlanMap({
                   </p>
                 )}
                 {currentRun.summary && <p>{currentRun.summary}</p>}
-                {currentRun.costUsd > 0 && (
-                  <p className="pm-side-cost">
-                    {formatUsd(currentRun.costUsd)} · {currentRun.tokens.toLocaleString()} tokens
+                {(currentRun.costUsd > 0 || currentRun.model) && (
+                  <p className="pm-side-cost" title={currentRun.kind ? `Routed as ${currentRun.kind} work` : undefined}>
+                    {[currentRun.model, currentRun.costUsd > 0 ? `${formatUsd(currentRun.costUsd)} · ${currentRun.tokens.toLocaleString()} tokens` : ''].filter(Boolean).join(' · ')}
                   </p>
                 )}
                 <div className="pm-side-actions">
