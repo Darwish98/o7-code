@@ -19,6 +19,8 @@ export interface FloorData {
   flowsByRoom: Map<string, FlowSummary[]>
   plans: PlanRunState[]
   refreshRoom: (roomId: string) => Promise<void>
+  /** Drops a forgotten project's plan from what is shown. */
+  dropPlan: (projectId: string) => void
 }
 
 /**
@@ -132,10 +134,13 @@ export function useFloorData(active: boolean): FloorData {
     for (const [projectId, list] of branchesByRoom) {
       for (const b of list) branches.push({ projectId, branch: b.branch, ahead: b.ahead, lastCommitAt: b.lastCommitAt, subject: b.subject })
     }
-    return deriveFloor({ now, runs, sessions, branches, acknowledged, plans })
+    // Only projects still on the Floor: a removed project's runs and plan are not its business any more.
+    return deriveFloor({ now, runs, sessions, branches, acknowledged, plans, projects: new Set(rooms.map((r) => r.id)) })
     // `world` ticks every 15s, which keeps relative ages honest.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agents, runs, branchesByRoom, acknowledged, world, handledAt, plans])
+  }, [agents, runs, branchesByRoom, acknowledged, world, handledAt, plans, rooms])
 
-  return { world, model, rooms, gitByRoom, branchesByRoom, flowsByRoom, plans, refreshRoom }
+  const dropPlan = useCallback((projectId: string) => setPlans((prev) => prev.filter((p) => p.projectId !== projectId)), [])
+
+  return { world, model, rooms, gitByRoom, branchesByRoom, flowsByRoom, plans, refreshRoom, dropPlan }
 }

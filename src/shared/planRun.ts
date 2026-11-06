@@ -49,6 +49,8 @@ export interface TaskRun {
   model?: string
   /** Build runs started for it. A task tried again starts where the last try ended up. */
   tries?: number
+  /** It stopped because it ran out of its share of the limit, not because the work was wrong: Continue tries it again. */
+  outOfMoney?: boolean
   landAttempts: number
   costUsd: number
   tokens: number
@@ -113,6 +115,8 @@ export interface PlanRunState {
   floors?: Partial<Record<TaskKind, ModelPick>>
   /** Looking at the finished product, and polishing it. */
   qa?: QaState
+  /** A task is ready, but what is left of the limit is too little to start it. */
+  needsMoney?: boolean
 }
 
 export const spentOf = (r: PlanRunState): number => r.tasks.reduce((s, t) => s + t.costUsd, 0) + (r.qa?.spentUsd ?? 0)
@@ -294,7 +298,8 @@ export function nextToLand(run: PlanRunState): TaskRun | null {
 export function overallStatus(run: PlanRunState): PlanRunStatus {
   if (run.status !== 'running' && run.status !== 'blocked') return run.status
   if (run.tasks.every((t) => t.status === 'landed')) return run.qa?.status === 'running' || wantsQa(run) ? 'running' : 'finished'
-  if (run.limitUsd > 0 && spentOf(run) >= run.limitUsd - MIN_START_USD && !run.tasks.some((t) => t.status === 'running' || t.status === 'landing')) return 'budget'
+  const inFlight = run.tasks.some((t) => t.status === 'running' || t.status === 'landing')
+  if (run.limitUsd > 0 && !inFlight && (run.needsMoney || spentOf(run) >= run.limitUsd - MIN_START_USD || run.tasks.some((t) => t.outOfMoney && t.status === 'failed'))) return 'budget'
   const moving = run.tasks.some((t) => t.status === 'running' || t.status === 'landing' || t.status === 'waiting')
   return moving ? 'running' : run.tasks.some((t) => TROUBLE.has(t.status)) ? 'blocked' : 'running'
 }
@@ -306,7 +311,7 @@ export function retryTask(run: PlanRunState, tasks: readonly PlanTask[], key: st
   const list = run.tasks.map((t) =>
     t.key === key && (t.status === 'failed' || t.status === 'attention')
       ? // A branch that passed its checks only needs landing again, not rebuilding.
-        { ...t, status: t.branch ? ('landing' as const) : ('waiting' as const), reason: undefined, runId: t.branch ? t.runId : undefined, landRunId: undefined, prNumber: undefined, prUrl: undefined, provenSha: undefined, provenBase: undefined, landAttempts: 0 }
+        { ...t, status: t.branch ? ('landing' as const) : ('waiting' as const), reason: undefined, outOfMoney: undefined, runId: t.branch ? t.runId : undefined, landRunId: undefined, prNumber: undefined, prUrl: undefined, provenSha: undefined, provenBase: undefined, landAttempts: 0 }
       : t
   )
   return settle({ ...run, status: 'running', note: undefined, tasks: list }, tasks)
@@ -337,7 +342,7 @@ export function statusLine(run: PlanRunState): string {
     case 'finished':
       return `All ${total} landed${rated}`
     case 'budget':
-      return `${landed} of ${total} landed. Spending limit reached`
+      return `${landed} of ${total} landed. The work limit is used up: raise it to continue`
     case 'stopped':
       return `${landed} of ${total} landed. Stopped`
     case 'interrupted':

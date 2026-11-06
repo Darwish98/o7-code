@@ -30,6 +30,7 @@ import { listSessions, readMind, weeklyUsage } from './transcripts'
 import { SessionControl } from './control'
 import { createPrivateRepo, githubAccess, loadPrs, openPullRequest, prReadiness, recordPr } from './pr'
 import { inferNeeds } from './planDeps'
+import { forgetProject } from './forget'
 import { PlanRunner } from './planRunner'
 import { parseQuality } from '../shared/router'
 import { initRepo, inspectProject } from './projectSetup'
@@ -257,6 +258,16 @@ function registerIpcHandlers(): void {
   ipcMain.handle('shipyard:removeProject', (_evt, id: string) =>
     shipyard.removeProject(userDataDir(), id)
   )
+
+  // Removes the project and everything Agent Ship kept about it: runs, plan progress, scratch copies.
+  ipcMain.handle('shipyard:forgetProject', async (_evt, a: { id: string; path: string }) => {
+    const id = String(a.id)
+    const done = runStore && engine && planRunner ? await forgetProject(id, { store: runStore, engine, plans: planRunner, worktreeRoot: worktreeRootFor(userDataDir()) }) : { runs: 0, copies: 0 }
+    shipyard.removeProject(userDataDir(), id)
+    shipyard.hideProjectPath(userDataDir(), String(a.path))
+    log.info('forget', `forgot ${id}: ${done.runs} run(s), ${done.copies} scratch copy(ies)`)
+    return done
+  })
 
   ipcMain.handle('shipyard:hiddenProjects', () => shipyard.loadHiddenProjects(userDataDir()))
   ipcMain.handle('shipyard:hideProjectPath', (_evt, projectPath: string) => shipyard.hideProjectPath(userDataDir(), String(projectPath)))
@@ -555,7 +566,7 @@ function registerIpcHandlers(): void {
     return planRunner.start({ projectId: project.id, planFile: file, base: a.base, test: String(a.test ?? ''), landVia: a.landVia === 'pr' ? 'pr' : 'local', parallel: Number(a.parallel) || 2, limitUsd: Number(a.limitUsd) || 0, quality: parseQuality(a.quality) })
   })
   ipcMain.handle('planRun:stop', (_evt, projectId: string) => planRunner?.stop(String(projectId)))
-  ipcMain.handle('planRun:resume', (_evt, projectId: string) => planRunner?.resume(String(projectId)))
+  ipcMain.handle('planRun:resume', (_evt, projectId: string, limitUsd?: number) => planRunner?.resume(String(projectId), limitUsd === undefined ? undefined : Number(limitUsd)))
   ipcMain.handle('planRun:retry', (_evt, a: { projectId: string; key: string }) => planRunner?.retry(String(a.projectId), String(a.key)))
   ipcMain.handle('github:access', async (_evt, projectId: string) => {
     const project = projectById(projectId)

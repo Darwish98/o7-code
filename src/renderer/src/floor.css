@@ -2609,6 +2609,33 @@ button.pl-stage:hover {
   width: 70px;
 }
 
+/* The limit is used up: a higher one, then Continue, side by side in the header. */
+.pm-raise {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pm-raise label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.pm-raise input {
+  height: 30px;
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+}
+
 .pm-seg {
   display: inline-flex;
   padding: 2px;
@@ -2919,4 +2946,73 @@ button.pl-stage:hover {
 .ps-wide {
   max-height: 94vh;
   overflow-y: auto;
+}
+
+/* Removing a project: keep its history, or forget everything. */
+.rpd {
+  width: 440px;
+}
+
+.rpd-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0 4px;
+}
+
+.rpd-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px;
+  font-family: inherit;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.rpd-choice:hover:not(:disabled),
+.rpd-choice:focus-visible {
+  border-color: var(--border-strong);
+}
+
+.rpd-choice:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.rpd-choice > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--text-muted);
+}
+
+.rpd-choice span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rpd-choice strong {
+  font-size: 13.5px;
+}
+
+.rpd-choice small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.rpd-forget strong,
+.rpd-forget > svg {
+  color: var(--low);
+}
+
+.rpd-forget:hover:not(:disabled),
+.rpd-forget:focus-visible {
+  border-color: var(--low);
 }

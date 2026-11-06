@@ -20,6 +20,7 @@ import { LandDialog, type LandTarget } from './LandDialog'
 import { NewTaskDialog } from './NewTaskDialog'
 import { PlanMap } from './PlanMap'
 import { PlanSetupDialog, type PlanSetupTarget } from './PlanSetupDialog'
+import { RemoveProjectDialog } from './RemoveProjectDialog'
 import { useFloorData } from './useFloorData'
 
 const LANE_META: Record<Lane, { title: string; blurb: string; empty: string }> = {
@@ -48,9 +49,11 @@ function typingOrModal(e: KeyboardEvent): boolean {
 
 export function Floor({ active, onStats }: { active: boolean; /** The lane counts, for the rail's Pip. */ onStats?: (s: BoardStats) => void }): JSX.Element {
   const data = useFloorData(active)
-  const { world, model, rooms, gitByRoom, flowsByRoom, plans, refreshRoom } = data
+  const { world, model, rooms, gitByRoom, flowsByRoom, plans, refreshRoom, dropPlan } = data
   const nav = useNav()
-  const { runs, acknowledge, cancel } = useRuns()
+  const { runs, acknowledge, cancel, forget } = useRuns()
+  /** The project whose Remove was pressed: asked whether to keep or forget its history. */
+  const [removing, setRemoving] = useState<Room | null>(null)
 
   const [project, setProject] = useState<'all' | string>('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -265,11 +268,17 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
   }
 
   const removeProject = async (room: Room): Promise<void> => {
-    const live = runs.some((r) => r.projectId === room.id && isActive(r.status))
-    const note = live ? ' It has a run in progress; that run keeps going.' : ''
-    if (!window.confirm(`Remove "${room.name}" from Agent Ship?${note} Nothing on disk is deleted: its files, branches, flows and past runs stay as they are. You can add it again any time.`)) return
     if (project === room.id) setProject('all')
     await world.removeRoom(room)
+  }
+
+  /** Removes the project and erases everything Agent Ship kept about it. */
+  const forgetProject = async (room: Room): Promise<void> => {
+    if (project === room.id) setProject('all')
+    await window.agentShip.forgetProject(room.id, room.path)
+    forget(room.id)
+    dropPlan(room.id)
+    await world.refreshProjects()
   }
 
   /** The project's own live Autopilot run, if it has one - this alone is what
@@ -484,7 +493,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
                     {room.ephemeral ? 'not added yet' : git?.isRepo ? `${git.branch}${git.dirtyFiles ? ` · ${git.dirtyFiles} changed` : ''}` : 'not a git repo'}
                   </span>
                 </button>
-                <button type="button" className="fl-proj-remove" onClick={() => void removeProject(room)} title="Remove from Agent Ship (nothing on disk is deleted)" aria-label={`Remove ${room.name}`}>
+                <button type="button" className="fl-proj-remove" onClick={() => setRemoving(room)} title="Remove from Agent Ship (nothing on disk is deleted)" aria-label={`Remove ${room.name}`}>
                   <Icon name="x" size={12} />
                 </button>
               </div>
@@ -691,6 +700,15 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
       {landing && <LandDialog target={landing} onClose={() => setLanding(null)} />}
       {committing && <CommitLandDialog target={committing} onClose={() => setCommitting(null)} />}
       {landingAll && <LandAllDialog items={landingAll} onClose={() => setLandingAll(null)} />}
+      {removing && (
+        <RemoveProjectDialog
+          name={removing.name}
+          live={runs.some((r) => r.projectId === removing.id && isActive(r.status)) || ['running', 'blocked'].includes(planRunFor(removing.id)?.status ?? '')}
+          onRemove={() => removeProject(removing)}
+          onForget={() => forgetProject(removing)}
+          onClose={() => setRemoving(null)}
+        />
+      )}
       {planMap && (
         <PlanMap
           projectId={planMap}

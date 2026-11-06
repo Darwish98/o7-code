@@ -32,16 +32,16 @@ const PLAN = `# Plan
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 
 /** A stand-in for the engine: records what was started; tests finish runs by hand. */
-function fakeEngine(): RunStarter & { started: { runId: string; flowSlug: string; inputs: Record<string, string>; done?: boolean }[]; cancelled: string[]; busy: boolean } {
+function fakeEngine(): RunStarter & { started: { runId: string; flowSlug: string; inputs: Record<string, string>; limitUsd?: number; done?: boolean }[]; cancelled: string[]; busy: boolean } {
   let n = 0
   const engine = {
-    started: [] as { runId: string; flowSlug: string; inputs: Record<string, string>; done?: boolean }[],
+    started: [] as { runId: string; flowSlug: string; inputs: Record<string, string>; limitUsd?: number; done?: boolean }[],
     cancelled: [] as string[],
     busy: false,
-    start: async (a: { flowSlug: string; inputs: Record<string, string> }) => {
+    start: async (a: { flowSlug: string; inputs: Record<string, string>; limitUsd?: number }) => {
       if (engine.busy) return { ok: false as const, error: ENGINE_FULL }
       const runId = `run-${++n}`
-      engine.started.push({ runId, flowSlug: a.flowSlug, inputs: a.inputs })
+      engine.started.push({ runId, flowSlug: a.flowSlug, inputs: a.inputs, limitUsd: a.limitUsd })
       return { ok: true as const, runId }
     },
     hasRoom: () => !engine.busy,
@@ -54,7 +54,7 @@ function fakeEngine(): RunStarter & { started: { runId: string; flowSlug: string
   return engine
 }
 
-const finish = (runId: string, status: 'passed' | 'failed', extra: { branch?: string; reason?: string } = {}): RunEvent =>
+const finish = (runId: string, status: 'passed' | 'failed' | 'budget', extra: { branch?: string; reason?: string } = {}): RunEvent =>
   ({ type: 'run.finished', at: 1, runId, status, reason: extra.reason ?? '', branch: extra.branch }) as RunEvent
 
 describe('PlanRunner', () => {
@@ -112,6 +112,35 @@ describe('PlanRunner', () => {
     await settled()
     const api = engine.started.find((s) => s.inputs.task?.startsWith('API'))!
     expect(api.inputs.handoff).toBe('- 1. Scaffold: Built the scaffold.')
+  })
+
+  it('never starts a task with too little of the limit to build anything', async () => {
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 0.4, quality: 'fast' })
+    await settled()
+    expect(engine.started).toHaveLength(0)
+    expect(runner.get('p')!.status).toBe('budget')
+  })
+
+  it('stops at the limit when a task runs out of money, and Continue with a higher limit tries it again', async () => {
+    await startPlan()
+    expect(engine.started.every((s) => (s.limitUsd ?? 0) >= 0.5)).toBe(true)
+    runner.onEvent({ type: 'node.finished', at: 1, runId: 'run-1', nodeId: 'build', attempt: 1, status: 'failed', costUsd: 9.5, tokens: 1 } as RunEvent)
+    runner.onEvent(finish('run-1', 'budget', { reason: '"Builder" hit its dollar limit.' }))
+    runner.onEvent(finish('run-2', 'passed', { branch: 'b5' }))
+    await settled()
+    runner.onEvent(finish(engine.started.find((s) => s.flowSlug === LAND_FLOW)!.runId, 'passed'))
+    await settled()
+    expect(runner.get('p')!.tasks[0]).toMatchObject({ status: 'failed', outOfMoney: true })
+    expect(runner.get('p')!.status).toBe('budget')
+    // The same limit buys nothing more.
+    const before = engine.started.length
+    await runner.resume('p')
+    expect(engine.started).toHaveLength(before)
+    expect(runner.get('p')!.status).toBe('budget')
+    await runner.resume('p', 20)
+    expect(runner.get('p')!.limitUsd).toBe(20)
+    expect(engine.started.at(-1)!.inputs.task).toMatch(/^Scaffold/)
+    expect(runner.get('p')!.status).toBe('running')
   })
 
   it('lands one at a time, and only then starts what depended on it', async () => {

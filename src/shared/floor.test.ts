@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { deriveFloor, whoClearedIt, HOOK_FRESH_MS, HOOK_RECENT_MS, sessionActivity, verificationOf, type BranchLite, type SessionLite } from './floor'
-import { fromPattern, PATTERNS } from './patterns'
+import { fromPattern, PATTERNS, PLAN_TASK_FLOW } from './patterns'
+import { parsePlan } from './planGraph'
+import { initialRun, retryTask } from './planRun'
 import { foldRun, type RunEvent, type RunView } from './runs'
 
 const NOW = new Date('2026-09-21T12:00:00Z').getTime()
@@ -70,6 +72,29 @@ describe('lanes', () => {
     const f = derive({ runs: [r], acknowledged: new Set([r.runId]) })
     expect(f.byLane.needs).toHaveLength(0)
     expect(f.byLane.done).toHaveLength(1)
+  })
+
+  it('shows a plan task once: its failed try while it is the task, and only the task once it moves on', () => {
+    const failed = { ...makeRun({ end: 'budget', buildFailed: true }), flowSlug: PLAN_TASK_FLOW }
+    const plan = initialRun(parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), { projectId: 'p1', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 5 }, 1)
+    const stuck = { ...plan, tasks: plan.tasks.map((t) => ({ ...t, status: 'failed' as const, runId: failed.runId })) }
+    const now = derive({ runs: [failed], plans: [stuck] })
+    expect(now.byLane.needs.map((i) => i.run?.runId)).toEqual([failed.runId])
+    expect(now.byLane.planned).toHaveLength(0)
+    // Tried again: it waits in Planned, and the old try no longer asks for attention.
+    const again = derive({ runs: [failed], plans: [retryTask(stuck, parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), stuck.tasks[0].key)] })
+    expect(again.byLane.needs).toHaveLength(0)
+    expect(again.byLane.planned.map((i) => i.title)).toEqual(['Build it'])
+  })
+
+  it('shows nothing of a project that is no longer on the Floor', () => {
+    const kept = makeRun({ end: 'failed', gatePass: false, project: 'p1' })
+    const removed = makeRun({ end: 'failed', gatePass: false, project: 'gone' })
+    const plan = initialRun(parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), { projectId: 'gone', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 5 }, 1)
+    const all = derive({ runs: [kept, removed], plans: [plan], branches: [branch({ projectId: 'gone' })] })
+    expect(all.items.some((i) => i.projectId === 'gone')).toBe(true)
+    const onFloor = derive({ runs: [kept, removed], plans: [plan], branches: [branch({ projectId: 'gone' })], projects: new Set(['p1']) })
+    expect(onFloor.items.map((i) => i.projectId)).toEqual(['p1'])
   })
 
   it('does not raise the alarm for a run the user cancelled themselves', () => {

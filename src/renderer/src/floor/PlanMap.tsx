@@ -83,6 +83,8 @@ export function PlanMap({
   const [via, setVia] = useState<LandVia>(run?.landVia ?? 'local')
   const [test, setTest] = useState('')
   const [limit, setLimit] = useState('10')
+  /** The new work limit offered when the old one is used up: half again, and at least $5 more. */
+  const [raise, setRaise] = useState('')
   const [parallel, setParallel] = useState(2)
   const [quality, setQuality] = useState<Quality>(run?.quality ?? 'balanced')
   const [access, setAccess] = useState<{ ok: boolean; code?: string; reason?: string } | null>(null)
@@ -237,6 +239,27 @@ export function PlanMap({
       <button type="button" className="btn" onClick={() => void window.agentShip.stopPlanRun(projectId)}>
         <Icon name="pause" size={14} /> Stop
       </button>
+    )
+  } else if (run?.status === 'budget' && run.limitUsd > 0) {
+    const suggested = Math.ceil(Math.max(run.limitUsd * 1.5, run.limitUsd + 5))
+    const value = raise || String(suggested)
+    const enough = Number(value) > run.limitUsd
+    action = (
+      <span className="pm-raise">
+        <label title="What the work would cost at API prices. On a Pro or Max plan you are not charged this.">
+          Limit $
+          <input className="pm-short" type="number" min={Math.ceil(run.limitUsd) + 1} value={value} onChange={(e) => setRaise(e.target.value)} />
+        </label>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!enough}
+          title={enough ? undefined : `Set a limit above ${formatUsd(run.limitUsd)} to continue.`}
+          onClick={() => void window.agentShip.resumePlanRun(projectId, Number(value))}
+        >
+          <Icon name="play" size={14} /> Continue
+        </button>
+      </span>
     )
   } else if (run && run.status !== 'finished') {
     action = (

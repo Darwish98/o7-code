@@ -661,6 +661,12 @@ const TASK_CAPS: Record<TaskKind, { usd: number; minutes: number }> = {
 }
 
 /**
+ * The least a plan task is started with: a quarter of what one of its kind may spend. Less, and the
+ * builder only loads its context before the limit stops it, which spends money and builds nothing.
+ */
+export const minTaskUsd = (kind: TaskKind, tasks = 1): number => (TASK_CAPS[kind].usd / 4) * tasks
+
+/**
  * One plan task, built and checked: a fresh session gets its own task, what already exists, and the
  * product's direction. The router picks each step's model and effort from the task's kind; a retry
  * climbs. It ends with a branch that passed; the plan scheduler lands those one at a time.

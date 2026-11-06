@@ -2,7 +2,7 @@
 // for "what needs a human" can be tested without a window. See
 // planning/FLOOR_DESIGN.md for why work is organised into these four lanes.
 import type { PlanRunState, TaskRun } from './planRun'
-import { LAND_FLOW } from './patterns'
+import { LAND_FLOW, PLAN_TASK_FLOW } from './patterns'
 import { isActive, type NodeState, type RunView } from './runs'
 
 export type Lane = 'needs' | 'planned' | 'running' | 'ready' | 'done'
@@ -56,6 +56,8 @@ export interface FloorInput {
   acknowledged: ReadonlySet<string>
   /** Approved plans. Their tasks are on the board from the start, even before any agent runs. */
   plans?: readonly PlanRunState[]
+  /** The projects on the Floor. When given, work in any other (a project the person removed) is not shown. */
+  projects?: ReadonlySet<string>
 }
 
 export type Verification =
@@ -355,6 +357,8 @@ function runItem(run: RunView, acknowledged: ReadonlySet<string>): WorkItem {
 }
 
 export function deriveFloor(input: FloorInput): FloorModel {
+  const on = (projectId: string): boolean => !input.projects || input.projects.has(projectId)
+  if (input.projects) input = { ...input, runs: input.runs.filter((r) => on(r.projectId)), sessions: input.sessions.filter((x) => on(x.projectId)), branches: input.branches.filter((b) => on(b.projectId)), plans: input.plans?.filter((p) => on(p.projectId)) }
   const { now, runs, sessions, branches, acknowledged } = input
   const items: WorkItem[] = []
 
@@ -384,8 +388,14 @@ export function deriveFloor(input: FloorInput): FloorModel {
     return isActive(r.status) || r.startedAt >= b.lastCommitAt ? r : undefined
   }
 
+  // Each plan task's current build run. An earlier try that failed is history once the task has
+  // moved on (tried again, or waiting for more money): the task's own card says where it stands.
+  const planProjects = new Set((input.plans ?? []).map((p) => p.projectId))
+  const currentTries = new Set((input.plans ?? []).flatMap((p) => p.tasks.flatMap((t) => (t.runId ? [t.runId] : []))))
+
   for (const run of runs) {
     const isLand = run.flowSlug === LAND_FLOW
+    if (run.flowSlug === PLAN_TASK_FLOW && (run.status === 'failed' || run.status === 'budget') && planProjects.has(run.projectId) && !currentTries.has(run.runId)) continue
     // Testing a merge for a pull request moved nothing. GitHub lands it; the task's own card tells that story.
     if (isLand && run.status === 'passed' && !run.blueprint.nodes.some((n) => n.kind === 'land')) continue
     if (isLand) {

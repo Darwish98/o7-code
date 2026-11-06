@@ -383,6 +383,20 @@ export class RunEngine {
 
     const outEdge = (n: NonNullable<Seed['node']>, when: 'pass' | 'fail' | 'next') => nextNode(bp, n, when)
 
+    /** What the agent judges on the way forward from a step may spend: a builder that used it all would leave its reviewer nothing to answer with. */
+    const judgesAfter = (from: string): number => {
+      let total = 0
+      const seen = new Set([from])
+      for (let n = bp.nodes.find((x) => x.id === from); n; ) {
+        const next = nextNode(bp, n, 'pass')
+        if (!next || seen.has(next.id)) break
+        seen.add(next.id)
+        if (next.kind === 'gate' && next.config.check === 'agent') total += next.budget?.maxUsd ?? bp.defaultBudget.maxUsd ?? 0
+        n = next
+      }
+      return total
+    }
+
     /** Prompts see this copy's own results for the nodes it has run, not whichever copy finished last. */
     const viewFor = (c: Ctx): Pick<RunView, 'inputs' | 'nodes' | 'blueprint'> => {
       const v = view()
@@ -439,7 +453,9 @@ export class RunEngine {
           : base
       c.feedback = ''
 
-      const capUsd = Math.min(node.budget?.maxUsd ?? bp.defaultBudget.maxUsd ?? remaining, remaining)
+      // Keep the judges' money back, though never more than half of what is left: the work comes first.
+      const held = Number.isFinite(remaining) ? Math.min(judgesAfter(node.id), remaining / 2) : 0
+      const capUsd = Math.min(node.budget?.maxUsd ?? bp.defaultBudget.maxUsd ?? remaining, remaining - held)
       const pick = routed(node.config.route, attempt)
       const stepModel = pick?.model ?? node.config.model
       const stepEffort = pick?.effort ?? node.config.effort

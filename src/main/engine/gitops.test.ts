@@ -58,3 +58,41 @@ describe('scratch copies that link a shared node_modules', () => {
     expect(cacheIntact()).toBe(true)
   })
 })
+
+describe('merging notes every task adds to', () => {
+  const lessons = (lines: string[]): void => {
+    fs.mkdirSync(path.join(repo, 'planning'), { recursive: true })
+    fs.writeFileSync(path.join(repo, 'planning', 'LESSONS.md'), ['# Lessons', ...lines, ''].join('\n'))
+  }
+
+  it('keeps both sides of a LESSONS.md conflict, with no agent, but leaves a real conflict alone', async () => {
+    lessons(['- one'])
+    g('add', '-A')
+    g('commit', '-q', '-m', 'lessons')
+    g('checkout', '-q', '-b', 'task')
+    lessons(['- one', '- from the task'])
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'task')
+    g('commit', '-q', '-am', 'task')
+    g('checkout', '-q', 'main')
+    lessons(['- one', '- from main'])
+    g('commit', '-q', '-am', 'main')
+
+    // Only the notes conflict: merged without asking anyone.
+    g('checkout', '-q', '-b', 'notes-only', 'main')
+    const clean = await git.mergeNoFf(repo, 'task')
+    expect(clean.ok).toBe(true)
+    const merged = fs.readFileSync(path.join(repo, 'planning', 'LESSONS.md'), 'utf8')
+    expect(merged).toContain('- from the task')
+    expect(merged).toContain('- from main')
+    expect(merged).not.toMatch(/<<<<<<<|>>>>>>>/)
+    expect(g('status', '--porcelain')).toBe('')
+
+    // A real conflict as well: only that one is left for the resolver, the notes are already done.
+    g('checkout', '-q', '-b', 'both', 'main')
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'main')
+    g('commit', '-q', '-am', 'main edits a')
+    const r = await git.mergeNoFf(repo, 'task')
+    expect(r).toMatchObject({ ok: false, conflicts: ['a.txt'] })
+    await git.abortMerge(repo)
+  })
+})

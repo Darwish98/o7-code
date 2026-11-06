@@ -140,6 +140,8 @@ const api = {
   hideProjectPath: (path: string): Promise<string[]> => ipcRenderer.invoke('shipyard:hideProjectPath', path),
   removeProject: (id: string): Promise<Project[]> =>
     ipcRenderer.invoke('shipyard:removeProject', id),
+  /** Removes the project and everything Agent Ship kept about it. Nothing in the folder itself changes. */
+  forgetProject: (id: string, path: string): Promise<{ runs: number; copies: number }> => ipcRenderer.invoke('shipyard:forgetProject', { id, path }),
 
   getSettings: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),
   setSettings: (patch: Partial<Settings>): Promise<Settings> =>
@@ -239,7 +241,7 @@ const api = {
   listPlanRuns: (): Promise<PlanRunState[]> => ipcRenderer.invoke('planRun:list'),
   startPlanRun: (a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number; quality?: 'fast' | 'balanced' | 'best' }): Promise<{ ok: true; state: PlanRunState } | { ok: false; error: string }> => ipcRenderer.invoke('planRun:start', a),
   stopPlanRun: (projectId: string): Promise<void> => ipcRenderer.invoke('planRun:stop', projectId),
-  resumePlanRun: (projectId: string): Promise<void> => ipcRenderer.invoke('planRun:resume', projectId),
+  resumePlanRun: (projectId: string, limitUsd?: number): Promise<void> => ipcRenderer.invoke('planRun:resume', projectId, limitUsd),
   retryPlanTask: (projectId: string, key: string): Promise<void> => ipcRenderer.invoke('planRun:retry', { projectId, key }),
   onPlanState: (cb: (state: PlanRunState) => void): (() => void) => {
     const listener = (_e: unknown, state: PlanRunState): void => cb(state)

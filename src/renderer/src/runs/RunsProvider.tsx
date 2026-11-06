@@ -13,6 +13,8 @@ interface RunsApi {
   decide: (runId: string, approve: boolean, note: string) => Promise<void>
   acknowledged: ReadonlySet<string>
   acknowledge: (runId: string) => void
+  /** Drops every run of a forgotten project; their records are already deleted. */
+  forget: (projectId: string) => void
 }
 
 const Ctx = createContext<RunsApi | null>(null)
@@ -82,6 +84,10 @@ export function RunsProvider({ children }: { children: ReactNode }): JSX.Element
     })
   }, [])
 
+  const forget = useCallback((projectId: string) => {
+    setEvents((prev) => new Map([...prev].filter(([, e]) => !(e[0]?.type === 'run.started' && e[0].projectId === projectId))))
+  }, [])
+
   const api = useMemo<RunsApi>(
     () => ({
       runs,
@@ -91,9 +97,10 @@ export function RunsProvider({ children }: { children: ReactNode }): JSX.Element
       resume: (id) => window.agentShip.resumeRun(id),
       decide: async (id, approve, note) => void (await window.agentShip.decideGate(id, approve, note)),
       acknowledged: acked,
-      acknowledge
+      acknowledge,
+      forget
     }),
-    [runs, runFor, acked, acknowledge]
+    [runs, runFor, acked, acknowledge, forget]
   )
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>

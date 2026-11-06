@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { fromPattern, PATTERNS } from '../../shared/patterns'
+import { buildTaskBlueprint, fromPattern, PATTERNS } from '../../shared/patterns'
 import { foldRun, type RunEvent } from '../../shared/runs'
 import { usdCeiling } from '../../shared/blueprint'
 import type { AgentAdapter, StepRequest, StepResult } from './adapter'
@@ -81,6 +81,30 @@ describe("a spending limit the person sets", () => {
   it('without a limit, the flow\'s own worst case is the ceiling, as before', async () => {
     const { v } = await start()
     expect(v!.ceilingUsd).toBe(usdCeiling(shipped()))
+  })
+
+  it("keeps the reviewer's money back from the builder, so a builder that spends all it may still leaves the review its share", async () => {
+    // A builder that spends every cent it is allowed, and a reviewer that answers.
+    const caps: Record<string, number> = {}
+    const adapter: AgentAdapter = {
+      run: async (req) => {
+        const who = req.access === 'edit' ? 'build' : 'review'
+        // The first pass is what is checked: what each was offered before anything was spent on retries.
+        caps[who] ??= req.maxUsd
+        if (who === 'build') {
+          fs.writeFileSync(path.join(req.cwd, 'f.txt'), 'x')
+          return ok({ costUsd: req.maxUsd, sessionId: req.sessionId })
+        }
+        return ok({ costUsd: 0.1, structured: { pass: true, reason: 'fine' } })
+      }
+    }
+    const engine = new RunEngine({ adapter, worktreeRoot: path.join(root, 'wt'), depsRoot: path.join(root, 'deps'), emit: () => undefined })
+    const bp = buildTaskBlueprint({ kind: 'feature' })
+    const review = bp.nodes.find((n) => n.id === 'review')!.budget!.maxUsd!
+    const r = await engine.start({ projectId: 'p', projectName: 'repo', projectPath: repo, flowSlug: 'task', blueprint: bp, inputs: { plan: 'planning/PLAN.md', base: 'main', test: `node -e "0"`, task: 'One', handoff: 'None' }, limitUsd: 2 })
+    if (r.ok) await engine.whenDone(r.runId)
+    expect(caps.build).toBeCloseTo(2 - review)
+    expect(caps.review).toBeCloseTo(review)
   })
 
   it('refuses a limit that is not a sensible amount', async () => {

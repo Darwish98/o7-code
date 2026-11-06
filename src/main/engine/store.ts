@@ -65,6 +65,28 @@ export class RunStore {
       .filter((r) => r.events.length > 0)
   }
 
+  /** Every run of one project, however old: its id and whether it is still going. */
+  runsOf(projectId: string): { runId: string; active: boolean }[] {
+    if (!fs.existsSync(this.dir)) return []
+    return fs
+      .readdirSync(this.dir)
+      .filter((n) => n.endsWith('.jsonl'))
+      .map((n) => n.slice(0, -'.jsonl'.length))
+      .flatMap((runId) => {
+        const events = this.read(runId)
+        const first = events[0]
+        if (first?.type !== 'run.started' || first.projectId !== projectId) return []
+        const view = foldRun(events)
+        return [{ runId, active: Boolean(view && isActive(view.status)) }]
+      })
+  }
+
+  /** Deletes a run's record for good. */
+  remove(runId: string): void {
+    const f = this.file(runId)
+    if (f) fs.rmSync(f, { force: true })
+  }
+
   /** Runs that were mid-flight when the app died can never finish. Say so. */
   markInterrupted(now = Date.now()): string[] {
     const fixed: string[] = []

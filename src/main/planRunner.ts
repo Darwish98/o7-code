@@ -8,7 +8,7 @@ import { commitPaths } from './projectSetup'
 import * as prs from './pr'
 import type { Exec, MergeMethod } from './pr'
 import { BASE_MOVED, ENGINE_FULL, foldRun, type RunEvent } from '../shared/runs'
-import { buildLandBlueprint, buildQaBlueprint, buildTaskBlueprint, LAND_FLOW, PLAN_QA_FLOW, PLAN_TASK_FLOW, PLANNING_DIR } from '../shared/patterns'
+import { buildLandBlueprint, buildQaBlueprint, buildTaskBlueprint, LAND_FLOW, minTaskUsd, PLAN_QA_FLOW, PLAN_TASK_FLOW, PLANNING_DIR } from '../shared/patterns'
 import type { Blueprint } from '../shared/schema'
 import { addTask, analyzeGraph, dependentsOf, normalizePlan, parsePlan, taskBrief, type PlanTask } from '../shared/planGraph'
 import {
@@ -222,10 +222,16 @@ export class PlanRunner {
     for (const id of ids) this.deps.engine.cancel(id)
   }
 
-  async resume(projectId: string): Promise<void> {
+  /** Picks the run up again. A higher limit, when given, buys another go for every task that ran out of money. */
+  async resume(projectId: string, limitUsd?: number): Promise<void> {
     const run = this.runs.get(projectId)
     if (!run || run.status === 'finished') return
-    let next: PlanRunState = { ...run, status: 'running', note: undefined }
+    let next: PlanRunState = { ...run, status: 'running', note: undefined, needsMoney: false }
+    if (limitUsd !== undefined && Number.isFinite(limitUsd) && limitUsd > run.limitUsd) next = { ...next, limitUsd }
+    if (next.limitUsd > run.limitUsd || next.limitUsd <= 0) {
+      const tasks = this.readTasks(next)
+      for (const t of next.tasks) if (t.outOfMoney && t.status === 'failed') next = retryTask(next, tasks, t.key)
+    }
     if (next.qa?.status === 'running' && next.qa.runId) {
       const view = foldRun(this.deps.readEvents(next.qa.runId))
       if (!view || view.status === 'interrupted') next = { ...next, qa: { ...next.qa, status: 'idle', runId: undefined, round: Math.max(0, next.qa.round - 1) } }
@@ -289,6 +295,8 @@ export class PlanRunner {
       else this.put(this.patch(run, task.key, { status: 'failed', reason: 'It finished without leaving a branch.' }))
     } else if (e.status === 'interrupted') {
       this.put({ ...run, status: 'interrupted' })
+    } else if (e.status === 'budget') {
+      this.put(this.patch(run, task.key, { status: 'failed', outOfMoney: true, reason: `Ran out of its share of the work limit. Raise the limit and Continue to try it again. ${e.reason}` }))
     } else {
       this.put(this.patch(run, task.key, { status: 'failed', reason: e.reason }))
     }
@@ -340,7 +348,8 @@ export class PlanRunner {
     if (run.status === 'blocked') run = { ...run, status: 'running' }
     this.runs.set(projectId, run)
 
-    const left = run.limitUsd - spentOf(run)
+    let left = run.limitUsd - spentOf(run)
+    run = { ...run, needsMoney: false }
     if (left > MIN_START_USD || run.limitUsd <= 0) {
       const ready = readyToStart(run, tasks)
       // Whatever is left is shared, so tasks in parallel cannot together pass the limit.
@@ -367,14 +376,23 @@ export class PlanRunner {
         const floor = retried ? learnFloor(run.floors?.[kind], retried) : run.floors?.[kind]
         const opts = { tasks: chain.length, quality: run.quality, kind, size, dependents: Math.max(...group.map((g) => dependents[g.id] ?? 0)), floor, ui: web || SEEN.has(kind) } as const
         const first = route({ role: 'build', quality: opts.quality, kind, size, dependents: opts.dependents, floor })
+        // A chain spends the shares of all its tasks, never more than is left, and never starts with too little to build anything.
+        const need = minTaskUsd(kind, chain.length)
+        const limitUsd = run.limitUsd > 0 ? Math.min(left, Math.max(share * chain.length, need)) : undefined
+        if (limitUsd !== undefined && limitUsd < need) {
+          for (const id of chain) taken.delete(id)
+          run = { ...run, needsMoney: true }
+          this.runs.set(projectId, run)
+          continue
+        }
+        if (limitUsd !== undefined) left -= limitUsd
         const r = await this.deps.engine.start({
           projectId,
           projectName: project.name,
           projectPath: project.path,
           flowSlug: PLAN_TASK_FLOW,
           blueprint: buildTaskBlueprint(opts),
-          // A chain spends the shares of all its tasks, never more than is left.
-          limitUsd: run.limitUsd > 0 ? Math.max(MIN_START_USD, Math.min(left, share * chain.length)) : undefined,
+          limitUsd,
           inputs: { plan: run.planFile, base: run.base, test: run.test, task: briefOf(text, group), handoff: handoffFor(run, plan) || 'None: this task builds on nothing earlier.' }
         })
         run = this.runs.get(projectId)!
@@ -654,6 +672,14 @@ export class PlanRunner {
 
   private now(): number {
     return this.deps.now ? this.deps.now() : Date.now()
+  }
+
+  /** The project is forgotten: its plan run stops, and no record of it is kept. */
+  forget(projectId: string): void {
+    if (this.runs.get(projectId)) this.stop(projectId)
+    this.runs.delete(projectId)
+    this.clearTimer(projectId)
+    fs.rmSync(this.file(projectId), { force: true })
   }
 
   // --- memory --------------------------------------------------------------------

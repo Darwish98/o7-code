@@ -533,6 +533,13 @@ export function installDevMock(): void {
       }
       return [...projects]
     },
+    forgetProject: async (id, p) => {
+      const gone = projects.find((x) => x.id === id)
+      if (gone) projects.splice(projects.indexOf(gone), 1)
+      hiddenProjectPaths = [...new Set([...hiddenProjectPaths, p])]
+      mockRuns.delete(id)
+      return { runs: 0, copies: 0 }
+    },
     getSettings: async () => settings,
     setSettings: async (patch) => (settings = { ...settings, ...patch }),
     listSessions: async () => sessions,
@@ -639,9 +646,9 @@ export function installDevMock(): void {
       const r = mockRuns.get(projectId)
       if (r) emitPlan({ ...r, status: 'stopped' })
     },
-    resumePlanRun: async (projectId) => {
+    resumePlanRun: async (projectId, limitUsd) => {
       const r = mockRuns.get(projectId)
-      if (r) emitPlan({ ...r, status: 'running' })
+      if (r) emitPlan({ ...r, status: 'running', needsMoney: false, limitUsd: limitUsd && limitUsd > r.limitUsd ? limitUsd : r.limitUsd })
       simulatePlan(projectId)
     },
     retryPlanTask: async (projectId, key) => {

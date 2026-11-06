@@ -174,6 +174,22 @@ export async function sweepWorktrees(root: string, keep: (dirName: string) => bo
   return out
 }
 
+/**
+ * Removes the scratch copies of some runs, named by the start of their run ids. Ones whose
+ * project folder is gone cannot be removed through git, so their directories are deleted,
+ * after unlinking any shared node_modules so nothing reaches the real dependencies.
+ */
+export async function removeRunCopies(root: string, runIds: readonly string[]): Promise<number> {
+  const ours = (name: string): boolean => runIds.some((id) => name.startsWith(`${id.slice(0, 8)}-`))
+  const swept = await sweepWorktrees(root, (name) => !ours(name))
+  for (const dir of swept.skipped) {
+    if (!ours(path.basename(dir))) continue
+    unlinkDependencies(path.join(dir, 'node_modules'))
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 })
+  }
+  return swept.removed.length + swept.skipped.filter((d) => ours(path.basename(d)) && !fs.existsSync(d)).length
+}
+
 export async function identityArgs(cwd: string): Promise<string[]> {
   const have = async (key: string): Promise<boolean> => {
     try {
@@ -230,13 +246,46 @@ export async function unmergedPaths(cwd: string): Promise<string[]> {
   return out.split('\n').map((l) => l.trim()).filter(Boolean)
 }
 
+/**
+ * Notes that every task adds lines to. Two tasks that each learned something conflict at the end
+ * of the file every time; the answer is always both lines, so no agent is asked.
+ */
+export const APPEND_ONLY: readonly string[] = ['planning/LESSONS.md']
+
+/** Resolves a conflicted append-only file by keeping both sides' lines. False if it cannot (deleted on one side). */
+async function keepBoth(cwd: string, file: string): Promise<boolean> {
+  // One temp file per stage (base, ours, theirs), named on one line; "." for a stage that is missing.
+  const r = await gitRaw(cwd, ['checkout-index', '--stage=all', '--temp', '--', file])
+  const names = r.out.split('\t')[0]?.split(' ') ?? []
+  if (r.code !== 0 || names.length !== 3) return false
+  const [base, ours, theirs] = names.map((n) => (n === '.' ? null : path.join(cwd, n)))
+  const temps = [base, ours, theirs].filter((n): n is string => Boolean(n))
+  try {
+    if (!ours || !theirs) return false
+    const empty = base ?? path.join(cwd, `.agentship-empty-${process.pid}`)
+    if (!base) fs.writeFileSync(empty, '')
+    if (!base) temps.push(empty)
+    await gitRaw(cwd, ['merge-file', '--union', ours, empty, theirs])
+    fs.copyFileSync(ours, path.join(cwd, file))
+    return (await gitRaw(cwd, ['add', '--', file])).code === 0
+  } finally {
+    for (const t of temps) fs.rmSync(t, { force: true })
+  }
+}
+
 /** A real merge commit (never a fast-forward), so landing is one revertable step. */
 export async function mergeNoFf(cwd: string, source: string): Promise<{ ok: true } | { ok: false; conflicts: string[]; message: string }> {
   const r = await gitRaw(cwd, [...(await identityArgs(cwd)), 'merge', '--no-ff', '--no-edit', source])
   if (r.code === 0) return { ok: true }
-  const conflicts = await unmergedPaths(cwd)
+  let conflicts = await unmergedPaths(cwd)
   // A failure with no conflicted files is not a conflict (unrelated histories, bad ref...).
   if (conflicts.length === 0) throw new Error(r.err || r.out || 'git merge failed')
+  for (const file of conflicts.filter((f) => APPEND_ONLY.includes(f))) await keepBoth(cwd, file)
+  conflicts = await unmergedPaths(cwd)
+  if (conflicts.length === 0) {
+    await concludeMerge(cwd)
+    return { ok: true }
+  }
   return { ok: false, conflicts, message: r.out }
 }
 

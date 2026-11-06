@@ -147,6 +147,15 @@ describe('progress', () => {
     expect(overallStatus(put(r, '5', 'running'))).toBe('running')
   })
 
+  it('stops at the limit, not at Needs you, when what is left cannot start a task or one ran out of money', () => {
+    expect(overallStatus({ ...start(), needsMoney: true })).toBe('budget')
+    const broke = put(start(), '1', 'failed', { outOfMoney: true })
+    expect(overallStatus(broke)).toBe('budget')
+    expect(statusLine({ ...broke, status: 'budget' })).toMatch(/raise it to continue/)
+    // Trying it again forgets that it ran out.
+    expect(retryTask(broke, tasks, broke.tasks[0].key).tasks[0].outOfMoney).toBeUndefined()
+  })
+
   it('hands over what a task builds on first, then the rest of what exists, in brief', () => {
     let r = put(start(), '2', 'landed', { summary: 'Built the API.\nIt has tests.' })
     r = put(r, '3', 'landed', { summary: 'x'.repeat(2000) })
