@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addTask, analyzeGraph, applyNeeds, dependentsOf, editTask, normalizePlan, parsePlan, removeTask, sequentialNeeds, taskBrief } from './planGraph'
+import { addTask, analyzeGraph, applyNeeds, dependentsOf, editTask, normalizePlan, parsePlan, removeTask, sequentialNeeds, taskBrief, untickAll } from './planGraph'
 
 const PLAN = `# Slug tool - Plan
 
@@ -182,5 +182,15 @@ describe('what a task says about itself', () => {
 
   it('counts the open tasks waiting on each', () => {
     expect(dependentsOf(parsePlan(TEXT))).toEqual({ '1': 1, '2': 0 })
+  })
+})
+
+describe('starting a plan over', () => {
+  it('unticks every task and changes nothing else', () => {
+    const text = '# Plan\r\n\r\n- [x] 1. **One.** Done [x] in prose.\r\n      Done when: it works.\r\n- [X] 2. **Two.**\r\n- [ ] 3. **Three.**\r\n'
+    const out = untickAll(text)
+    expect(parsePlan(out).map((t) => t.done)).toEqual([false, false, false])
+    expect(out).toContain('Done [x] in prose.')
+    expect(out).toBe(text.replace('- [x] 1.', '- [ ] 1.').replace('- [X] 2.', '- [ ] 2.'))
   })
 })

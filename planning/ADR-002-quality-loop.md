@@ -18,15 +18,15 @@ session would likely have done better: the pipeline traded quality for paralleli
 
 | Role | Fast | Balanced | Best |
 |---|---|---|---|
-| Creative director (first interview turn) | Opus medium | Opus high | Fable high |
+| Creative director (first interview turn) | Opus medium | Opus high | Opus xhigh |
 | Interviewer | Sonnet medium | Opus medium | Opus high |
-| Planner (closing pass, Write a plan) | Opus high | Opus xhigh | Fable xhigh |
-| First usable version (`Kind: slice`) | Opus high | Opus xhigh | Fable xhigh |
-| Core, integration, UI, polish | Sonnet high or xhigh | Opus high | Opus xhigh (polish: Fable) |
+| Planner (closing pass, Write a plan) | Opus high | Opus xhigh | Opus max |
+| First usable version (`Kind: slice`) | Opus high | Opus xhigh | Opus max |
+| Core, integration, UI, polish | Sonnet high or xhigh | Opus high | Opus xhigh |
 | Feature | Sonnet medium | Sonnet high | Opus high |
 | Mechanical | Haiku high | Sonnet medium | Sonnet high |
 | Review of work that shapes what follows | Sonnet high | Opus medium | Opus high |
-| Trying the result out (QA and critic) | Sonnet high | Opus high | Fable high |
+| Trying the result out (QA and critic) | Sonnet high | Opus high | Opus xhigh |
 
 How the router adjusts a choice:
 
@@ -34,6 +34,8 @@ How the router adjusts a choice:
 - **Size** (`S`, `M` or `L`) moves effort down or up one step.
 - **Foundations:** a task that three or more others wait on is treated as core.
 - **Retries:** attempt 2 thinks harder, and attempt 3 moves up a model, within the quality's ceiling.
+- **Ceiling:** every setting tops out at the latest Opus; Best may climb to max effort. The router never picks Fable
+  (owner's decision, 6 Nov).
 - **Budget:** near the limit, routine work steps down. The planner, the director, QA and the slice
   are never cheapened.
 - **Learning:** when a task passed only after climbing, later tasks of its kind start where it

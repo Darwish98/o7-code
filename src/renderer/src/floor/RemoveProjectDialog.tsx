@@ -3,7 +3,7 @@ import { Icon } from '../components/Icon'
 
 /**
  * Taking a project off the Floor, two ways: keep its history (adding it back brings everything
- * back), or forget everything Agent Ship kept about it. Neither touches the folder itself.
+ * back), or forget everything Agent Ship kept about it, plan ticks included. Neither touches its code or branches.
  */
 export function RemoveProjectDialog({
   name,
@@ -39,7 +39,7 @@ export function RemoveProjectDialog({
     <div className="modal" role="dialog" aria-modal="true" aria-label={`Remove ${name}`} onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="modal-box rdlg rpd">
         <h3>Remove {name}?</h3>
-        <div className="modal-subtitle">Its folder, files and branches are never touched.</div>
+        <div className="modal-subtitle">Its code and branches are never touched.</div>
         <div className="rpd-choices">
           <button type="button" className="rpd-choice" disabled={Boolean(busy)} onClick={() => void act('remove')}>
             <Icon name="x" size={16} />
@@ -53,7 +53,7 @@ export function RemoveProjectDialog({
             <span>
               <strong>{busy === 'forget' ? 'Forgetting…' : 'Forget everything'}</strong>
               <small>
-                Also erases its tasks, plan progress and run history{live ? ', and stops the work in progress' : ''}. Adding it again starts fresh.
+                Also erases its run history{live ? ', stops the work in progress' : ''} and unticks every task in its plan. Adding it again builds the plan from task 1.
               </small>
             </span>
           </button>

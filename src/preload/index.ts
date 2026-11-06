@@ -243,6 +243,8 @@ const api = {
   stopPlanRun: (projectId: string): Promise<void> => ipcRenderer.invoke('planRun:stop', projectId),
   resumePlanRun: (projectId: string, limitUsd?: number): Promise<void> => ipcRenderer.invoke('planRun:resume', projectId, limitUsd),
   retryPlanTask: (projectId: string, key: string): Promise<void> => ipcRenderer.invoke('planRun:retry', { projectId, key }),
+  /** Stops any run, drops its progress and unticks every task, so the plan builds again from task 1. */
+  startOverPlan: (projectId: string): Promise<boolean> => ipcRenderer.invoke('planRun:startOver', projectId),
   onPlanState: (cb: (state: PlanRunState) => void): (() => void) => {
     const listener = (_e: unknown, state: PlanRunState): void => cb(state)
     ipcRenderer.on('plan-state', listener)

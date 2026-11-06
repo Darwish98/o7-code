@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { commitPaths, initRepo, inspectProject, isSecretFile } from './projectSetup'
+import { commitPaths, initRepo, inspectProject, isSecretFile, projectRoot } from './projectSetup'
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 
@@ -19,6 +19,17 @@ describe('project setup', () => {
     expect(git(dir, 'log', '--format=%s')).toBe('Initial commit')
     expect(git(dir, 'ls-files')).toBe('.gitignore')
     expect(await inspectProject(dir)).toEqual({ inRepo: true, hasCommit: true, empty: true })
+  })
+
+  it('adds the repository a folder is inside, not the folder itself', async () => {
+    await initRepo(dir)
+    fs.mkdirSync(path.join(dir, 'planning'))
+    expect((await projectRoot(path.join(dir, 'planning'))).toLowerCase()).toBe(fs.realpathSync.native(dir).toLowerCase())
+    expect(await projectRoot(dir)).toBe(path.resolve(dir))
+  })
+
+  it('keeps a folder that is in no repository as it is', async () => {
+    expect(await projectRoot(dir)).toBe(path.resolve(dir))
   })
 
   it('commits existing files, but never secrets', async () => {

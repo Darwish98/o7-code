@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { LEGACY_PLAN_FILE, PLAN_FILE } from '../shared/patterns'
+import { untickAll } from '../shared/planGraph'
 
 const MAX_PLAN_CHARS = 200_000
 
@@ -32,5 +33,20 @@ export function savePlan(projectPath: string, content: string): { ok: true } | {
     return { ok: true }
   } catch (err) {
     return { ok: false, error: (err as Error).message }
+  }
+}
+
+/** Every task in the project's plan back to not done, so it builds again from the start. False when there is no plan. */
+export function untickPlan(projectPath: string): boolean {
+  const rel = findPlan(projectPath)
+  if (!rel) return false
+  try {
+    const file = path.join(projectPath, rel)
+    const text = fs.readFileSync(file, 'utf8')
+    const fresh = untickAll(text)
+    if (fresh !== text) fs.writeFileSync(file, fresh)
+    return true
+  } catch {
+    return false
   }
 }

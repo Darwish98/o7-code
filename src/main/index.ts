@@ -22,7 +22,7 @@ import { commandExists } from './engine/tools'
 import { hookCommand } from './hookcommand'
 import { installHooks } from './hooks'
 import { installCrashLogging, log, logPath } from './log'
-import { findPlan, savePlan } from './plan'
+import { findPlan, savePlan, untickPlan } from './plan'
 import { InterviewManager } from './interview'
 import { startServer, type AgentEvent } from './server'
 import * as shipyard from './shipyard'
@@ -33,7 +33,7 @@ import { inferNeeds } from './planDeps'
 import { forgetProject } from './forget'
 import { PlanRunner } from './planRunner'
 import { parseQuality } from '../shared/router'
-import { initRepo, inspectProject } from './projectSetup'
+import { initRepo, inspectProject, projectRoot } from './projectSetup'
 import { parsePlan } from '../shared/planGraph'
 import type { ControlAction } from '../shared/mind'
 
@@ -237,13 +237,26 @@ function registerIpcHandlers(): void {
           properties: ['openDirectory', 'createDirectory']
         })
     if (result.canceled || !result.filePaths[0]) return shipyard.loadProjects(userDataDir())
+    // A folder inside a repository means the repository: runs work on all of it, and its plan is at the top.
+    const picked0 = path.resolve(result.filePaths[0])
+    const folder = await projectRoot(picked0)
+    const real = (d: string): string => {
+      try {
+        return fs.realpathSync.native(d).toLowerCase()
+      } catch {
+        return d.toLowerCase()
+      }
+    }
+    if (real(folder) !== real(picked0) && !picked) {
+      void dialog.showMessageBox(mainWindow, { type: 'info', message: `Added ${path.basename(folder)}`, detail: `${path.basename(picked0)} is a folder inside the ${path.basename(folder)} repository, so the whole repository was added: ${folder}` })
+    }
     // A folder with no git becomes a repository, so a new idea can start from an empty directory.
-    const made = await initRepo(result.filePaths[0])
+    const made = await initRepo(folder)
     if (!made.ok) {
       void dialog.showMessageBox(mainWindow, { type: 'warning', message: 'Could not set this folder up', detail: made.error })
       return shipyard.loadProjects(userDataDir())
     }
-    return shipyard.addProject(userDataDir(), result.filePaths[0])
+    return shipyard.addProject(userDataDir(), folder)
   })
   ipcMain.handle('project:state', async (_evt, projectId: string) => {
     const project = projectById(projectId)
@@ -263,6 +276,9 @@ function registerIpcHandlers(): void {
   ipcMain.handle('shipyard:forgetProject', async (_evt, a: { id: string; path: string }) => {
     const id = String(a.id)
     const done = runStore && engine && planRunner ? await forgetProject(id, { store: runStore, engine, plans: planRunner, worktreeRoot: worktreeRootFor(userDataDir()) }) : { runs: 0, copies: 0 }
+    // The ticks in its plan are progress Agent Ship recorded: adding it again builds the plan from the start.
+    const project = projectById(id)
+    if (project) untickPlan(project.path)
     shipyard.removeProject(userDataDir(), id)
     shipyard.hideProjectPath(userDataDir(), String(a.path))
     log.info('forget', `forgot ${id}: ${done.runs} run(s), ${done.copies} scratch copy(ies)`)
@@ -568,6 +584,13 @@ function registerIpcHandlers(): void {
   ipcMain.handle('planRun:stop', (_evt, projectId: string) => planRunner?.stop(String(projectId)))
   ipcMain.handle('planRun:resume', (_evt, projectId: string, limitUsd?: number) => planRunner?.resume(String(projectId), limitUsd === undefined ? undefined : Number(limitUsd)))
   ipcMain.handle('planRun:retry', (_evt, a: { projectId: string; key: string }) => planRunner?.retry(String(a.projectId), String(a.key)))
+  // The plan builds again from task 1: any run stops, its progress is dropped, and every task is unticked.
+  ipcMain.handle('planRun:startOver', (_evt, projectId: string) => {
+    const project = projectById(String(projectId))
+    if (!project) return false
+    planRunner?.forget(project.id)
+    return untickPlan(project.path)
+  })
   ipcMain.handle('github:access', async (_evt, projectId: string) => {
     const project = projectById(projectId)
     return project ? githubAccess(project.path) : { ok: false as const, code: 'no-remote' as const, reason: 'Unknown project.' }

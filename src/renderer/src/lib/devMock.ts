@@ -13,7 +13,7 @@ import { slugify, usdCeiling } from '../../../shared/blueprint'
 import { applyTurn, compilePackage, editSection, emptySections, readinessOf, type InterviewOption, type InterviewState } from '../../../shared/interview'
 import { parseMind, type SessionControlState } from '../../../shared/mind'
 import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
-import { parsePlan, sequentialNeeds } from '../../../shared/planGraph'
+import { parsePlan, sequentialNeeds, untickAll } from '../../../shared/planGraph'
 import { initialRun, overallStatus, readyToStart, retryTask, settle, type PlanRunState, type TaskRun } from '../../../shared/planRun'
 import { buildLandBlueprint, buildPlanBlueprint, fromPattern, LAND_FLOW, PATTERNS, PLAN_FLOW } from '../../../shared/patterns'
 import type { RunEvent } from '../../../shared/runs'
@@ -655,6 +655,11 @@ export function installDevMock(): void {
       const r = mockRuns.get(projectId)
       if (r) emitPlan(retryTask(r, parsePlan(mockPlans[projectId] ?? ''), key))
       simulatePlan(projectId)
+    },
+    startOverPlan: async (projectId) => {
+      mockRuns.delete(projectId)
+      if (mockPlans[projectId]) mockPlans[projectId] = untickAll(mockPlans[projectId])
+      return Boolean(mockPlans[projectId])
     },
     githubAccess: async (projectId) => (projectId === 'p1' ? { ok: true, defaultBranch: 'main', methods: ['merge'] } : { ok: false, code: 'no-remote', reason: 'This project has no GitHub repository yet.' }),
     createGithubRepo: async () => ({ ok: true, url: 'https://github.com/demo/repo' }),

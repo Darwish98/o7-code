@@ -10,7 +10,7 @@ import { PipBadge, type PipState, type PipTone } from '../components/Pip'
 const QUALITY_HINT: Record<Quality, string> = {
   fast: 'Cheapest: Sonnet builds, Opus only where a mistake would cost most, and no time spent trying the result out.',
   balanced: 'Opus plans, builds the first usable version and judges the result; up to two rounds of polish after trying it out.',
-  best: 'The most capable model for ideas, planning and judging, Opus for building, and up to four rounds of polish.'
+  best: 'The latest Opus everywhere it matters, at max effort for the plan and the first usable version, and up to four rounds of polish. Never Fable.'
 }
 
 const COL_W = 252
@@ -65,7 +65,8 @@ export function PlanMap({
   defaults,
   onClose,
   onInterview,
-  onOpenRun
+  onOpenRun,
+  onStartOver
 }: {
   projectId: string
   projectName: string
@@ -74,6 +75,8 @@ export function PlanMap({
   onClose: () => void
   onInterview: () => void
   onOpenRun: (key: string) => void
+  /** The plan was started over: whatever is shown of its old run is gone. */
+  onStartOver: () => void
 }): JSX.Element {
   const [text, setText] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
@@ -201,6 +204,18 @@ export function PlanMap({
     if (text !== null) save(editTask(text, id, change))
   }
 
+  /** Every task back to not done and any old run forgotten: the plan builds again from task 1. */
+  async function startOver(): Promise<void> {
+    if (!window.confirm('Start this plan over? Every task is unticked and the old run’s progress is dropped, so it builds again from task 1. The code already in the project stays.')) return
+    setBusy(true)
+    setError('')
+    await window.agentShip.startOverPlan(projectId)
+    onStartOver()
+    const p = await window.agentShip.readPlan(projectId)
+    if (p) setText(normalizePlan(p.text))
+    setBusy(false)
+  }
+
   async function approve(): Promise<void> {
     if (!defaults) return
     setBusy(true)
@@ -294,6 +309,11 @@ export function PlanMap({
             {formatUsd(spentOf(run))}
             {landedOf(run) > 0 && <small>{formatUsd(spentOf(run) / landedOf(run))} per task</small>}
           </span>
+        )}
+        {!live && (run || tasks.some((t) => t.done)) && (
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void startOver()} title="Untick every task and drop the old run, so the plan builds again from task 1">
+            <Icon name="retry" size={14} /> Start over
+          </button>
         )}
         {action}
         <button ref={closeRef} type="button" className="btn btn-ghost pm-close" aria-label="Close" title="Close" onClick={onClose}>
@@ -402,7 +422,7 @@ export function PlanMap({
                 const pos = place.out.get(t.id)!
                 const loop = graph.cycle?.includes(t.id)
                 const needs = t.needs ?? []
-                const detail = r?.reason ?? (r && r.status !== 'waiting' ? look.label : !t.doneWhen ? 'Add how to tell it is done' : needs.length ? `Waits for ${needs.join(', ')}` : 'Can start right away')
+                const detail = r?.reason ?? (r && r.status !== 'waiting' ? look.label : t.done ? 'Done' : !t.doneWhen ? 'Add how to tell it is done' : needs.length ? `Waits for ${needs.join(', ')}` : 'Can start right away')
                 return (
                   <button
                     key={t.key + t.id}

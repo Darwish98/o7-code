@@ -80,6 +80,15 @@ export async function inspectProject(dir: string, exec: Exec = realExec): Promis
   return { inRepo, hasCommit, empty: isEmptyFolder(dir) }
 }
 
+/**
+ * The folder to add as the project: the top of the repository `dir` is inside, since runs work on the
+ * whole repository and plans live at its top. `dir` itself when it is the top, or not in one.
+ */
+export async function projectRoot(dir: string, exec: Exec = realExec): Promise<string> {
+  const top = await exec('git', ['rev-parse', '--show-toplevel'], dir)
+  return top.code === 0 && top.stdout.trim() ? path.resolve(top.stdout.trim()) : path.resolve(dir)
+}
+
 export async function commitPaths(dir: string, paths: string[], message: string, exec: Exec = realExec): Promise<{ ok: boolean; error?: string }> {
   const add = await exec('git', ['add', '--', ...paths], dir)
   if (add.code !== 0) return { ok: false, error: add.stderr.trim() }

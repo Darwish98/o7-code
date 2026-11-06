@@ -721,6 +721,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
             setPlanMap(null)
           }}
           onOpenRun={() => setPlanMap(null)}
+          onStartOver={() => dropPlan(planMap)}
         />
       )}
       {planSetup && (

@@ -9,12 +9,21 @@ describe('the model router', () => {
     expect(route({ role: 'qa' })).toMatchObject({ model: 'opus', effort: 'high' })
   })
 
-  it('reaches for the most capable model only when asked for the best', () => {
-    for (const role of ['planner', 'director', 'qa'] as const) {
-      expect(route({ role, quality: 'balanced' }).model).not.toBe('fable')
-      expect(route({ role, quality: 'best' }).model).toBe('fable')
+  it('at Best, uses the latest Opus at its most thorough where it matters, and never Fable', () => {
+    expect(route({ role: 'planner', quality: 'best' })).toMatchObject({ model: 'opus', effort: 'max' })
+    expect(route({ role: 'build', kind: 'slice', quality: 'best' })).toMatchObject({ model: 'opus', effort: 'max' })
+    expect(route({ role: 'director', quality: 'best' })).toMatchObject({ model: 'opus', effort: 'xhigh' })
+    expect(route({ role: 'qa', quality: 'best' })).toMatchObject({ model: 'opus', effort: 'xhigh' })
+    const roles = ['classify', 'interview', 'director', 'planner', 'qa', 'merge'] as const
+    const kinds = ['slice', 'core', 'integration', 'ui', 'polish', 'feature', 'mechanical'] as const
+    for (const quality of ['fast', 'balanced', 'best'] as const) {
+      for (const attempt of [1, 2, 3, 6]) {
+        for (const role of roles) expect(route({ role, quality, attempt }).model).not.toBe('fable')
+        for (const kind of kinds) for (const role of ['build', 'review'] as const) expect(route({ role, kind, quality, attempt, size: 'L' }).model).not.toBe('fable')
+      }
     }
-    expect(route({ role: 'build', kind: 'slice', quality: 'best' }).model).toBe('fable')
+    // Not even when a project learned it needed more than Opus before.
+    expect(route({ role: 'build', kind: 'core', quality: 'best', floor: { model: 'fable', effort: 'high' } }).model).toBe('opus')
   })
 
   it('builds well-specified work on a cheaper model, and rote work cheaper still', () => {
@@ -60,7 +69,7 @@ describe('the model router', () => {
 
   it('never climbs past what the chosen quality allows', () => {
     expect(route({ role: 'build', kind: 'core', attempt: 5 }).model).toBe('opus')
-    expect(route({ role: 'build', kind: 'core', attempt: 5, quality: 'best' }).model).toBe('fable')
+    expect(route({ role: 'build', kind: 'core', attempt: 5, quality: 'best' })).toMatchObject({ model: 'opus', effort: 'max' })
     expect(route({ role: 'planner', attempt: 4 }).effort).not.toBe('max')
   })
 
@@ -91,7 +100,7 @@ describe('the model router', () => {
   it('falls back to the model below, so a busy or missing model never stops a run', () => {
     expect(fallbackFor('fable')).toEqual(['opus', 'sonnet'])
     expect(fallbackFor('opus')).toEqual(['sonnet'])
-    expect(route({ role: 'planner', quality: 'best' }).fallback).toEqual(['opus', 'sonnet'])
+    expect(route({ role: 'planner', quality: 'best' }).fallback).toEqual(['sonnet'])
   })
 
   it('explains itself in a line a person can read', () => {

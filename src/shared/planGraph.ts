@@ -218,6 +218,15 @@ function setDetailLine(block: string[], pattern: RegExp, line: string | null): s
   return [...block, line]
 }
 
+/** Every task back to not done, as if nothing had been built. Only the tick boxes of plan items change. */
+export function untickAll(text: string): string {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  return text
+    .split(/\r?\n/)
+    .map((line) => (BOX_LINE.test(line) ? line.replace(/\[[xX]\]/, '[ ]') : line))
+    .join(eol)
+}
+
 export function editTask(text: string, id: string, edit: TaskEdit): string {
   const eol = text.includes('\r\n') ? '\r\n' : '\n'
   const lines = text.split(/\r?\n/)

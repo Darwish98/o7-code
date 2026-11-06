@@ -84,8 +84,8 @@ const levelOf = (e: Effort): number => EFFORTS.indexOf(e)
 const clampTier = (i: number): ModelTier => TIERS[Math.max(0, Math.min(TIERS.length - 1, i))]
 const clampEffort = (i: number): Effort => EFFORTS[Math.max(0, Math.min(EFFORTS.length - 1, i))]
 
-/** The strongest model each setting may climb to. */
-const CEILING: Record<Quality, ModelTier> = { fast: 'opus', balanced: 'opus', best: 'fable' }
+/** The strongest model each setting may climb to. Best is the latest Opus at its most thorough, never Fable. */
+const CEILING: Record<Quality, ModelTier> = { fast: 'opus', balanced: 'opus', best: 'opus' }
 /** The highest effort each setting may climb to. */
 const EFFORT_CEILING: Record<Quality, Effort> = { fast: 'xhigh', balanced: 'xhigh', best: 'max' }
 
@@ -95,19 +95,19 @@ type Table = Record<Quality, Pick2>
 const ROLE: Record<Exclude<Role, 'build' | 'review'>, { table: Table; why: string }> = {
   classify: { table: { fast: ['haiku', 'low'], balanced: ['haiku', 'low'], best: ['haiku', 'medium'] }, why: 'a small judgement call' },
   interview: { table: { fast: ['sonnet', 'medium'], balanced: ['opus', 'medium'], best: ['opus', 'high'] }, why: 'understands what you want and asks the right question' },
-  director: { table: { fast: ['opus', 'medium'], balanced: ['opus', 'high'], best: ['fable', 'high'] }, why: 'invents the concept: the strongest model for ideas' },
-  planner: { table: { fast: ['opus', 'high'], balanced: ['opus', 'xhigh'], best: ['fable', 'xhigh'] }, why: 'the plan shapes everything built after it' },
-  qa: { table: { fast: ['sonnet', 'high'], balanced: ['opus', 'high'], best: ['fable', 'high'] }, why: 'uses the app and judges it like a demanding user' },
+  director: { table: { fast: ['opus', 'medium'], balanced: ['opus', 'high'], best: ['opus', 'xhigh'] }, why: 'invents the concept: the strongest model for ideas' },
+  planner: { table: { fast: ['opus', 'high'], balanced: ['opus', 'xhigh'], best: ['opus', 'max'] }, why: 'the plan shapes everything built after it' },
+  qa: { table: { fast: ['sonnet', 'high'], balanced: ['opus', 'high'], best: ['opus', 'xhigh'] }, why: 'uses the app and judges it like a demanding user' },
   merge: { table: { fast: ['sonnet', 'medium'], balanced: ['sonnet', 'high'], best: ['opus', 'high'] }, why: 'joins branches and checks the result' }
 }
 
 /** Building, by kind of task. */
 const BUILD: Record<TaskKind, { table: Table; why: string }> = {
-  slice: { table: { fast: ['opus', 'high'], balanced: ['opus', 'xhigh'], best: ['fable', 'xhigh'] }, why: 'the first playable version sets the bar for everything after it' },
+  slice: { table: { fast: ['opus', 'high'], balanced: ['opus', 'xhigh'], best: ['opus', 'max'] }, why: 'the first playable version sets the bar for everything after it' },
   core: { table: { fast: ['sonnet', 'xhigh'], balanced: ['opus', 'high'], best: ['opus', 'xhigh'] }, why: 'a foundation other work relies on' },
   integration: { table: { fast: ['sonnet', 'xhigh'], balanced: ['opus', 'high'], best: ['opus', 'xhigh'] }, why: 'joins pieces built apart, where most bugs hide' },
   ui: { table: { fast: ['sonnet', 'high'], balanced: ['opus', 'high'], best: ['opus', 'xhigh'] }, why: 'what people see needs taste as well as correctness' },
-  polish: { table: { fast: ['sonnet', 'high'], balanced: ['opus', 'high'], best: ['fable', 'high'] }, why: 'feel and finish need taste' },
+  polish: { table: { fast: ['sonnet', 'high'], balanced: ['opus', 'high'], best: ['opus', 'xhigh'] }, why: 'feel and finish need taste' },
   feature: { table: { fast: ['sonnet', 'medium'], balanced: ['sonnet', 'high'], best: ['opus', 'high'] }, why: 'a well-specified feature, checked by tests and review' },
   mechanical: { table: { fast: ['haiku', 'high'], balanced: ['sonnet', 'medium'], best: ['sonnet', 'high'] }, why: 'rote work that is easy to check' }
 }
