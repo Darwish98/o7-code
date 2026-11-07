@@ -446,23 +446,25 @@ export const AUTOPILOT_VERSION = 8
 /** The most sessions one Autopilot run starts. The real guards are the person's spending limit and the stall stop (two sessions that finish nothing). */
 const AUTOPILOT_MAX_PASSES = 40
 
-/** What the builder may run: the project's own toolchain, in its own branch's directory. Anything else is denied, since nothing can approve a prompt. */
-const BUILDER_TOOLS = [
-  'Bash(npm *)', 'Bash(npx *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(node *)',
-  'Bash(python *)', 'Bash(python3 *)', 'Bash(pip *)', 'Bash(pip3 *)', 'Bash(pytest*)',
-  'Bash(cargo *)', 'Bash(go *)', 'Bash(make*)', 'Bash({{test}})',
-  // Looking around and the odd directory: harmless, and the commands a model reaches for first.
-  'Bash(cd *)', 'Bash(ls*)', 'Bash(pwd)', 'Bash(cat *)', 'Bash(mkdir *)', 'Bash(git status*)', 'Bash(git diff*)', 'Bash(git log*)'
-]
+/**
+ * What the builder may run: a normal shell in its own branch's directory. A list of allowed
+ * commands bought nothing (`node` and `npm` already run anything) and denied ordinary work, a
+ * heredoc, `&&`, a pipe, every time, since nothing can approve a prompt. What an agent must never
+ * do (push, switch branches, rewrite history) is denied for every step by the adapter.
+ */
+const BUILDER_TOOLS = ['Bash']
 
 /** A plan task's builder also looks things up and fetches free assets a look needs. */
-const TASK_BUILDER_TOOLS = [...BUILDER_TOOLS, 'Bash(curl *)', 'WebSearch', 'WebFetch']
+const TASK_BUILDER_TOOLS = [...BUILDER_TOOLS, 'WebSearch', 'WebFetch']
 
-/** What the reviewer may run: reading the branch's history and diff, nothing that changes anything. */
-const REVIEWER_TOOLS = ['Bash(git diff*)', 'Bash(git log*)', 'Bash(git show*)', 'Bash(git status*)']
+/** Looking around without changing anything: what a reviewer reaches for before it judges. */
+const READ_COMMANDS = ['Bash(ls*)', 'Bash(pwd)', 'Bash(cat *)', 'Bash(head *)', 'Bash(tail *)', 'Bash(grep *)', 'Bash(rg *)', 'Bash(wc *)', 'Bash(where *)', 'Bash(which *)']
 
-/** A plan task's reviewer may also start the app, to look at what a person would see. */
-const TASK_REVIEWER_TOOLS = [...REVIEWER_TOOLS, 'Bash(npm run *)', 'Bash(npm start*)', 'Bash(npx *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash({{test}})']
+/** What the reviewer may run: reading the branch, its history and diff, nothing that changes anything. */
+const REVIEWER_TOOLS = ['Bash(git diff*)', 'Bash(git log*)', 'Bash(git show*)', 'Bash(git status*)', ...READ_COMMANDS]
+
+/** A plan task's reviewer may also start the app and run the tests, to look at what a person would see. */
+const TASK_REVIEWER_TOOLS = [...REVIEWER_TOOLS, 'Bash(curl *)', 'Bash(npm run *)', 'Bash(npm start*)', 'Bash(npm test*)', 'Bash(npx *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(node *)', 'Bash({{test}})']
 
 /** Agent Ship's brain and current library docs, for a step that builds. */
 const withBrain = (n: BlueprintNode): BlueprintNode => (n.kind === 'agent' ? { ...n, config: { ...n.config, brain: true, mcp: ['docs'] } } : n)
@@ -789,7 +791,7 @@ const QA_SCHEMA = JSON.stringify({
 })
 
 /** What a look at the product may run: the app itself, never anything that changes the project. */
-const QA_TOOLS = ['Bash(npm run *)', 'Bash(npm start*)', 'Bash(npx *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(git log*)', 'Bash(git diff*)']
+const QA_TOOLS = ['Bash(npm run *)', 'Bash(npm start*)', 'Bash(npx *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(node *)', 'Bash(curl *)', 'Bash(git log*)', 'Bash(git diff*)', ...READ_COMMANDS]
 
 /**
  * One look at the finished product, on the base branch everything landed on: it reads

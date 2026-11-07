@@ -9,13 +9,16 @@ import { useNav } from '../nav'
 import type { Room } from '../types'
 
 interface Mode {
-  id: 'verified' | 'best' | 'quick'
+  id: 'plan' | 'verified' | 'best' | 'quick'
   title: string
   blurb: string
   icon: IconName
   /** The playbook that runs it; none for a plain session. */
   pattern?: Blueprint
 }
+
+/** Offered only for a project with a plan, and chosen first there: the work belongs with the rest. */
+const PLAN_MODE: Mode = { id: 'plan', title: 'Into the plan', blurb: 'Placed after what it needs, the plan updated. Built with the rest.', icon: 'list' }
 
 const MODES: Mode[] = [
   { id: 'verified', title: 'Verified', blurb: 'Own branch. Your tests must pass, then a reviewer signs off.', icon: 'shield', pattern: PATTERNS[2] },
@@ -28,7 +31,7 @@ const MODES: Mode[] = [
  * Playbooks stay underneath; a verified or best-of task still goes through the
  * normal run confirmation, which states exactly what will execute.
  */
-export function NewTaskDialog({ rooms, projectId, onClose }: { rooms: Room[]; projectId: string | null; onClose: () => void }): JSX.Element {
+export function NewTaskDialog({ rooms, projectId, onClose, onOpenPlan }: { rooms: Room[]; projectId: string | null; onClose: () => void; onOpenPlan: (projectId: string) => void }): JSX.Element {
   const world = useWorld()
   const nav = useNav()
   const [project, setProject] = useState(projectId ?? rooms.find((r) => !r.ephemeral)?.id ?? rooms[0]?.id ?? '')
@@ -37,6 +40,28 @@ export function NewTaskDialog({ rooms, projectId, onClose }: { rooms: Room[]; pr
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
+  /** The chosen project has a plan, so a task can go into it. */
+  const [hasPlan, setHasPlan] = useState(false)
+  const picked = useRef(false)
+  /** What the planner is doing while it places the task, then what it did. */
+  const [doing, setDoing] = useState('')
+  const [placed, setPlaced] = useState<{ id: string; title: string; summary: string; action: 'added' | 'extended' } | null>(null)
+
+  useEffect(() => {
+    const room = rooms.find((r) => r.id === project)
+    if (!room || room.ephemeral) return setHasPlan(false)
+    let live = true
+    void window.agentShip.checkPlan(room.id).then((p) => {
+      if (!live) return
+      setHasPlan(p.exists)
+      if (!picked.current) setMode(p.exists ? 'plan' : 'verified')
+    })
+    return () => {
+      live = false
+    }
+  }, [project, rooms])
+  useEffect(() => window.agentShip.onPlanAddActivity((a) => a.projectId === project && setDoing(a.line)), [project])
+  const modes = hasPlan ? [PLAN_MODE, ...MODES] : MODES
 
   useEffect(() => {
     field.current?.focus()
@@ -63,6 +88,13 @@ export function NewTaskDialog({ rooms, projectId, onClose }: { rooms: Room[]; pr
         await world.refreshProjects()
         id = added.id
       }
+      if (mode === 'plan') {
+        setDoing('Reading the plan')
+        const r = await window.agentShip.addTaskToPlan(id, task.trim())
+        if (!r.ok) return setError(r.error)
+        setPlaced(r)
+        return
+      }
       const chosen = MODES.find((m) => m.id === mode)!
       if (!chosen.pattern) {
         const r = await window.agentShip.spawnAgent(room.path, '', task.trim())
@@ -81,8 +113,40 @@ export function NewTaskDialog({ rooms, projectId, onClose }: { rooms: Room[]; pr
     }
   }
 
+  if (placed) {
+    return (
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Added to the plan" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+        <div className="modal-box nt">
+          <div className="nt-head">
+            <Pip state="jumping" size={58} title="Pip placed it in the plan" />
+            <div>
+              <h3>{placed.action === 'added' ? `Added as task ${placed.id}` : `Folded into task ${placed.id}`}</h3>
+              <div className="modal-subtitle">{placed.title}</div>
+            </div>
+          </div>
+          {placed.summary && <p className="nt-placed">{placed.summary}</p>}
+          <div className="modal-actions">
+            <button type="button" className="btn" onClick={onClose}>
+              Done
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                onClose()
+                onOpenPlan(project)
+              }}
+            >
+              <Icon name="list" size={14} /> Open the plan
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <div className="modal" role="dialog" aria-modal="true" aria-label="New task" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal" role="dialog" aria-modal="true" aria-label="New task" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="modal-box nt">
         <div className="nt-head">
           <Pip state="waving" size={58} title="Pip is ready" />
@@ -119,14 +183,17 @@ export function NewTaskDialog({ rooms, projectId, onClose }: { rooms: Room[]; pr
         </label>
 
         <div className="nt-modes" role="radiogroup" aria-label="How sure do you need to be?">
-          {MODES.map((m) => (
+          {modes.map((m) => (
             <button
               key={m.id}
               type="button"
               role="radio"
               aria-checked={mode === m.id}
               className={`nt-mode${mode === m.id ? ' nt-mode-on' : ''}`}
-              onClick={() => setMode(m.id)}
+              onClick={() => {
+                picked.current = true
+                setMode(m.id)
+              }}
             >
               <span className="nt-mode-head">
                 <Icon name={m.icon} size={15} />
@@ -137,6 +204,14 @@ export function NewTaskDialog({ rooms, projectId, onClose }: { rooms: Room[]; pr
           ))}
         </div>
 
+        {busy && mode === 'plan' && (
+          <div className="nt-working" role="status" aria-live="polite">
+            <Pip state="working" size={34} />
+            <span key={doing} className="iv-doing-line">
+              {doing || 'Reading the plan'}
+            </span>
+          </div>
+        )}
         {error && <div className="modal-error">{error}</div>}
 
         <div className="modal-actions">
@@ -147,7 +222,7 @@ export function NewTaskDialog({ rooms, projectId, onClose }: { rooms: Room[]; pr
             Cancel
           </button>
           <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={busy || !rooms.length}>
-            {busy ? 'Starting…' : mode === 'quick' ? 'Start session' : 'Review & run'}
+            {busy ? (mode === 'plan' ? 'Placing it…' : 'Starting…') : mode === 'quick' ? 'Start session' : mode === 'plan' ? 'Add to the plan' : 'Review & run'}
             {!busy && <Icon name="arrow" size={14} />}
           </button>
         </div>

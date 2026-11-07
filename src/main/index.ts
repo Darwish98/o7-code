@@ -1,5 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Notification, powerSaveBlocker, shell } from 'electron'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { foldRun, type RunEvent } from '../shared/runs'
 import {
@@ -31,13 +33,63 @@ import { SessionControl } from './control'
 import { createPrivateRepo, githubAccess, loadPrs, openPullRequest, prReadiness, recordPr } from './pr'
 import { inferNeeds } from './planDeps'
 import { forgetProject } from './forget'
+import { addToPlan } from './planAdd'
+import { UsageGate, waitingAdapter } from './engine/usageGate'
+import type { PlanUsage } from '../shared/usageLimit'
 import { PlanRunner } from './planRunner'
 import { parseQuality } from '../shared/router'
-import { initRepo, inspectProject, projectRoot } from './projectSetup'
+import { commitPaths, initRepo, inspectProject, projectRoot } from './projectSetup'
+import { PLANNING_DIR } from '../shared/planTemplate'
 import { parsePlan } from '../shared/planGraph'
 import type { ControlAction } from '../shared/mind'
 
 let mainWindow: BrowserWindow | null = null
+let usageGate: UsageGate | null = null
+let awakeId: number | null = null
+/** The Claude plan's live usage, as the CLI last reported it during any agent call. */
+let planUsage: PlanUsage | null = null
+
+function reportUsage(u: PlanUsage): void {
+  planUsage = u
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('plan-usage', u)
+  try {
+    fs.writeFileSync(path.join(userDataDir(), 'plan-usage.json'), JSON.stringify(u))
+  } catch {
+    /* shown again after the next call */
+  }
+}
+
+/** Every Claude call Agent Ship makes reports the plan's usage as it goes. */
+const claudeAdapter = (): ClaudeCodeAdapter => new ClaudeCodeAdapter({ onUsage: reportUsage })
+
+/** Older than this, and nothing has run to refresh it, the usage is read with one tiny call. */
+const USAGE_STALE_MS = 10 * 60_000
+let probing = false
+
+/** A one-word Haiku call, for its usage report: it costs a few tenths of a cent of the plan. */
+async function probeUsage(): Promise<void> {
+  if (probing || (planUsage && Date.now() - planUsage.at < USAGE_STALE_MS)) return
+  if ((engine?.activeRunIds().length ?? 0) > 0) return // running work reports usage by itself
+  probing = true
+  try {
+    await claudeAdapter().run({ prompt: 'Reply with the single word OK.', cwd: os.tmpdir(), sessionId: crypto.randomUUID(), resume: false, model: 'haiku', access: 'read', tools: [], maxUsd: 0.05, jsonSchema: '', env: {}, timeoutMs: 60_000, signal: new AbortController().signal })
+  } finally {
+    probing = false
+  }
+}
+
+/**
+ * While any run is going (including one waiting out the usage limit), the computer is kept from
+ * sleeping, so work left overnight carries on. The screen may still turn off.
+ */
+function keepAwakeWhileWorking(): void {
+  const busy = (engine?.activeRunIds().length ?? 0) > 0
+  if (busy && awakeId === null) awakeId = powerSaveBlocker.start('prevent-app-suspension')
+  else if (!busy && awakeId !== null) {
+    powerSaveBlocker.stop(awakeId)
+    awakeId = null
+  }
+}
 
 /** Conservative on purpose: these end up in git commands and run labels. */
 const BRANCH_NAME = /^[A-Za-z0-9._/@#+-]{1,200}$/
@@ -571,9 +623,15 @@ function registerIpcHandlers(): void {
   ipcMain.handle('plan:infer', async (_evt, a: { projectId: string; text: string }) => {
     const project = projectById(a.projectId)
     if (!project) return null
-    return inferNeeds(new ClaudeCodeAdapter(), project.path, parsePlan(String(a.text ?? '')))
+    return inferNeeds(claudeAdapter(), project.path, parsePlan(String(a.text ?? '')))
   })
   ipcMain.handle('planRun:list', () => planRunner?.list() ?? [])
+  ipcMain.handle('usage:wait', () => usageGate?.current() ?? null)
+  // The plan's live usage: what the last call reported, read again with a tiny call when it is old.
+  ipcMain.handle('usage:plan', () => {
+    void probeUsage().catch(() => undefined)
+    return planUsage
+  })
   ipcMain.handle('planRun:start', async (_evt, a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number; quality?: string }) => {
     const project = projectById(a.projectId)
     const file = project ? findPlan(project.path) : null
@@ -585,6 +643,30 @@ function registerIpcHandlers(): void {
   ipcMain.handle('planRun:resume', (_evt, projectId: string, limitUsd?: number) => planRunner?.resume(String(projectId), limitUsd === undefined ? undefined : Number(limitUsd)))
   ipcMain.handle('planRun:retry', (_evt, a: { projectId: string; key: string }) => planRunner?.retry(String(a.projectId), String(a.key)))
   // The plan builds again from task 1: any run stops, its progress is dropped, and every task is unticked.
+  // A task added on the board joins the plan: a planner places it, the plan documents are committed, and a running plan picks it up.
+  ipcMain.handle('plan:addTask', async (_evt, a: { projectId: string; task: string }) => {
+    const project = projectById(String(a.projectId))
+    const planFile = project ? findPlan(project.path) : null
+    if (!project || !planFile) return { ok: false, error: 'This project has no plan yet.' }
+    const task = String(a.task ?? '').trim().slice(0, 4000)
+    if (!task) return { ok: false, error: 'Say what should get done.' }
+    const adapter = usageGate ? waitingAdapter(claudeAdapter(), usageGate) : claudeAdapter()
+    const r = await addToPlan({
+      adapter,
+      projectPath: project.path,
+      planFile,
+      task,
+      quality: planRunner?.get(project.id)?.quality,
+      signal: new AbortController().signal,
+      onActivity: (line) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('plan-add-activity', { projectId: project.id, line })
+      }
+    })
+    if (!r.ok) return r
+    await commitPaths(project.path, [PLANNING_DIR], r.action === 'added' ? `Plan: add task ${r.id}. ${r.title}` : `Plan: extend task ${r.id}. ${r.title}`)
+    if (planRunner?.get(project.id)) await planRunner.planEdited(project.id)
+    return r
+  })
   ipcMain.handle('planRun:startOver', (_evt, projectId: string) => {
     const project = projectById(String(projectId))
     if (!project) return false
@@ -606,7 +688,11 @@ function registerIpcHandlers(): void {
   ipcMain.handle('interview:start', async (_evt, a: { projectId: string; idea: string }) => {
     const project = projectById(a.projectId)
     if (!project) return null
-    interviews ??= new InterviewManager(new ClaudeCodeAdapter())
+    interviews ??= new InterviewManager(claudeAdapter(), {
+      onActivity: (id, line) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('interview-activity', { id, line })
+      }
+    })
     return interviews.start({ projectId: project.id, projectPath: project.path, projectName: project.name, idea: String(a.idea ?? '').slice(0, 20_000) })
   })
   ipcMain.handle('interview:answer', (_evt, a: { id: string; text: string }) => interviews?.answer(String(a.id), String(a.text ?? '')) ?? null)
@@ -674,14 +760,30 @@ app.whenReady().then(() => {
   brandDevShortcut()
   ensureHooksInstalled()
 
+  // The last usage the plan reported, so the gauge has numbers before the first call of this session.
+  try {
+    planUsage = JSON.parse(fs.readFileSync(path.join(userDataDir(), 'plan-usage.json'), 'utf8')) as PlanUsage
+  } catch {
+    planUsage = null
+  }
+  // Read again now and then while the window is in front; running work reports usage by itself.
+  setInterval(() => {
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()) void probeUsage().catch(() => undefined)
+  }, USAGE_STALE_MS)
+
   runStore = new RunStore(path.join(userDataDir(), 'runs'))
   // A run that was mid-flight when the app last closed can no longer proceed
   // by itself; mark it so the user can resume it.
   runStore.markInterrupted()
   // Agent Ship's brain: a Claude Code plugin shipped next to the hook bridge.
   const brainDir = app.isPackaged ? path.join(process.resourcesPath, 'brain') : path.join(app.getAppPath(), 'brain')
+  // Out of Claude: every run waits for the reset and carries on, and the window shows the wait.
+  usageGate = new UsageGate((wait) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('usage-wait', wait)
+    if (wait) log.info('usage', `waiting until ${new Date(wait.until).toISOString()}: ${wait.message}`)
+  })
   engine = new RunEngine({
-    adapter: new ClaudeCodeAdapter(),
+    adapter: waitingAdapter(claudeAdapter(), usageGate),
     brainDir: fs.existsSync(path.join(brainDir, '.claude-plugin', 'plugin.json')) ? brainDir : undefined,
     worktreeRoot: worktreeRootFor(userDataDir()),
     emit: (event) => {
@@ -689,10 +791,14 @@ app.whenReady().then(() => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('run-event', event)
       notifyIfNeeded(event)
       planRunner?.onEvent(event)
+      keepAwakeWhileWorking()
     }
   })
+  // A run ends a moment after its last event: look again now and then, so the computer may sleep once all is done.
+  setInterval(keepAwakeWhileWorking, 60_000)
   planRunner = new PlanRunner({
     dir: path.join(userDataDir(), 'plans'),
+    outOfClaudeUntil: () => usageGate?.current()?.until ?? null,
     engine,
     project: projectById,
     readEvents: (runId) => runStore?.read(runId) ?? [],

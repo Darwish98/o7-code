@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { RunEvent } from '../shared/runs'
 import type { InterviewState, PackageFile } from '../shared/interview'
 import type { PlanRunState } from '../shared/planRun'
+import type { PlanUsage, UsageWait } from '../shared/usageLimit'
 import type { ControlAction, MindView, SessionControlState } from '../shared/mind'
 import type { Blueprint } from '../shared/schema'
 
@@ -245,6 +246,28 @@ const api = {
   retryPlanTask: (projectId: string, key: string): Promise<void> => ipcRenderer.invoke('planRun:retry', { projectId, key }),
   /** Stops any run, drops its progress and unticks every task, so the plan builds again from task 1. */
   startOverPlan: (projectId: string): Promise<boolean> => ipcRenderer.invoke('planRun:startOver', projectId),
+  /** A task from the board, placed into the plan by a planner: added after what it needs, or folded into a task that covers it. */
+  addTaskToPlan: (projectId: string, task: string): Promise<{ ok: true; action: 'added' | 'extended'; id: string; title: string; summary: string; costUsd: number } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('plan:addTask', { projectId, task }),
+  onPlanAddActivity: (cb: (a: { projectId: string; line: string }) => void): (() => void) => {
+    const listener = (_e: unknown, a: { projectId: string; line: string }): void => cb(a)
+    ipcRenderer.on('plan-add-activity', listener)
+    return () => ipcRenderer.removeListener('plan-add-activity', listener)
+  },
+  /** Whether every run is waiting for Claude's usage limit to reset, and until when. */
+  usageWait: (): Promise<UsageWait | null> => ipcRenderer.invoke('usage:wait'),
+  /** The Claude plan's live usage (5-hour and weekly windows), as last reported. */
+  planUsage: (): Promise<PlanUsage | null> => ipcRenderer.invoke('usage:plan'),
+  onPlanUsage: (cb: (u: PlanUsage) => void): (() => void) => {
+    const listener = (_e: unknown, u: PlanUsage): void => cb(u)
+    ipcRenderer.on('plan-usage', listener)
+    return () => ipcRenderer.removeListener('plan-usage', listener)
+  },
+  onUsageWait: (cb: (wait: UsageWait | null) => void): (() => void) => {
+    const listener = (_e: unknown, wait: UsageWait | null): void => cb(wait)
+    ipcRenderer.on('usage-wait', listener)
+    return () => ipcRenderer.removeListener('usage-wait', listener)
+  },
   onPlanState: (cb: (state: PlanRunState) => void): (() => void) => {
     const listener = (_e: unknown, state: PlanRunState): void => cb(state)
     ipcRenderer.on('plan-state', listener)
@@ -254,6 +277,12 @@ const api = {
   createGithubRepo: (projectId: string, name: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> => ipcRenderer.invoke('github:createRepo', { projectId, name }),
   /** The planning interview. Each call resolves with the new state once the interviewer's turn is done. */
   interviewStart: (projectId: string, idea: string): Promise<InterviewState | null> => ipcRenderer.invoke('interview:start', { projectId, idea }),
+  /** What the interviewer is doing while it thinks, one short line at a time. */
+  onInterviewActivity: (cb: (a: { id: string; line: string }) => void): (() => void) => {
+    const listener = (_e: unknown, a: { id: string; line: string }): void => cb(a)
+    ipcRenderer.on('interview-activity', listener)
+    return () => ipcRenderer.removeListener('interview-activity', listener)
+  },
   interviewAnswer: (id: string, text: string): Promise<InterviewState | null> => ipcRenderer.invoke('interview:answer', { id, text }),
   /** "Enough": the interviewer fills every remaining gap, marking what it assumed. */
   interviewFinish: (id: string): Promise<InterviewState | null> => ipcRenderer.invoke('interview:finish', id),

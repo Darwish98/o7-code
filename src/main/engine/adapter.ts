@@ -6,6 +6,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { usageFromEvent, type PlanUsage } from '../../shared/usageLimit'
 import { projectEnv } from './env'
 
 export interface StepRequest {
@@ -35,6 +36,8 @@ export interface StepRequest {
   leanTools?: boolean
   /** Models to try, in order, when `model` is overloaded or not on the person's plan. */
   fallbackModels?: string[]
+  /** Told, in a short line, what the agent is doing as it does it ("Searching the web for ..."). */
+  onActivity?: (line: string) => void
 }
 
 export interface StepResult {
@@ -52,6 +55,8 @@ export interface StepResult {
   budgetExhausted: boolean
   timedOut: boolean
   cancelled: boolean
+  /** The plan's usage windows as the CLI last reported them during this call. */
+  usage?: PlanUsage
 }
 
 export interface AgentAdapter {
@@ -67,6 +72,17 @@ const READ_TOOLS = ['Read', 'Glob', 'Grep']
  * session for 103 s; with TaskStop the same session ended in 12 s).
  */
 const BACKGROUND_TOOLS = ['TaskOutput', 'TaskStop']
+/**
+ * Never allowed, whatever a step's own list says, and checked inside `&&` chains too. Agent Ship
+ * alone moves branches and talks to GitHub, so an agent's work stays in its own branch. PowerShell
+ * is a second shell on Windows that no step's rules cover: every call to it was denied, so the
+ * agent is not offered it and uses Bash.
+ */
+export const AGENT_DENIED = [
+  'PowerShell',
+  'Bash(git push*)', 'Bash(git remote*)', 'Bash(git checkout*)', 'Bash(git switch*)', 'Bash(git rebase*)',
+  'Bash(git reset --hard*)', 'Bash(git branch -d*)', 'Bash(git branch -D*)', 'Bash(git worktree*)', 'Bash(gh *)'
+]
 /** ToolSearch stays in: without it, any MCP server's whole schema loads up front. */
 const BUILD_TOOLS = [...READ_TOOLS, 'Bash', ...BACKGROUND_TOOLS, 'Edit', 'Write', 'ToolSearch']
 
@@ -92,8 +108,10 @@ export interface LeanFlags {
   cumulativeCost: boolean
   /** `--fallback-model`: a busy or unavailable model hands over instead of failing the step. */
   fallback: boolean
+  /** `stream-json`: what the agent does, and the plan's live usage, arrive as it works. */
+  stream: boolean
 }
-export const NO_LEAN: LeanFlags = { excludeDynamic: false, noSlash: false, strictMcp: false, tools: false, appendFile: false, effort: false, cumulativeCost: false, fallback: false }
+export const NO_LEAN: LeanFlags = { excludeDynamic: false, noSlash: false, strictMcp: false, tools: false, appendFile: false, effort: false, cumulativeCost: false, fallback: false, stream: false }
 
 /** Exported for tests. `claude --version` prints e.g. "2.1.310 (Claude Code)". */
 export function reportsCumulativeCost(version: string): boolean {
@@ -121,6 +139,7 @@ export function detectLean(): Promise<LeanFlags> {
         appendFile: has('--append-system-prompt-file') || has('--append-system-prompt[-file]'),
         effort: has('--effort'),
         fallback: has('--fallback-model'),
+        stream: has('stream-json'),
         cumulativeCost: reportsCumulativeCost(String(version ?? ''))
       }))
     })
@@ -134,7 +153,8 @@ const toolName = (rule: string): string => rule.replace(/\(.*$/s, '')
 /** Exported for tests: the exact CLI surface the engine relies on (see
  *  planning/spikes/claude-cli.md). The prompt itself goes over stdin, never argv. */
 export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN, stableFile?: string): string[] {
-  const args = ['-p', '--output-format', 'json']
+  // Streamed, the result is the last line; the lines before it say what the agent does.
+  const args = lean.stream ? ['-p', '--output-format', 'stream-json', '--verbose'] : ['-p', '--output-format', 'json']
   args.push(req.resume ? '--resume' : '--session-id', req.sessionId)
   if (req.model && req.model !== 'default') args.push('--model', req.model)
   if (req.effort && lean.effort) args.push('--effort', req.effort)
@@ -170,6 +190,8 @@ export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN, sta
   args.push('--permission-prompts', 'none')
   args.push('--max-budget-usd', String(Number(req.maxUsd.toFixed(4))))
   if (req.jsonSchema.trim()) args.push('--json-schema', req.jsonSchema)
+  // Variadic, so a flag follows it.
+  args.push('--disallowedTools', ...AGENT_DENIED)
   // Variadic, so it goes last; the prompt is on stdin, not argv.
   args.push('--allowedTools', ...new Set([...READ_TOOLS, ...req.tools, ...background]))
   return args
@@ -225,9 +247,85 @@ function stableFileFor(text: string): string {
   return file
 }
 
+const clipLine = (t: string, n = 90): string => {
+  const one = t.replace(/\s+/g, ' ').trim()
+  return one.length > n ? `${one.slice(0, n - 1)}…` : one
+}
+const base = (p: unknown): string => (typeof p === 'string' ? (p.split(/[\\/]/).pop() ?? p) : '')
+
+/** What an agent is doing, in a few words, from one block of its streamed reply. Null for nothing worth saying. Exported for tests. */
+export function describeActivity(block: unknown): string | null {
+  const b = block as { type?: string; name?: string; input?: Record<string, unknown> } | null
+  if (!b?.type) return null
+  if (b.type === 'thinking' || b.type === 'redacted_thinking') return 'Thinking it over'
+  if (b.type !== 'tool_use' || !b.name) return null
+  const i = b.input ?? {}
+  const name = b.name
+  if (name.startsWith('mcp__playwright')) return 'Trying it in the browser'
+  if (name.startsWith('mcp__')) return `Using ${name.split('__')[1] ?? 'a tool'}`
+  switch (name) {
+    case 'WebSearch':
+      return clipLine(`Searching the web for “${String(i.query ?? '')}”`)
+    case 'WebFetch': {
+      let host = ''
+      try {
+        host = new URL(String(i.url ?? '')).host
+      } catch {
+        /* not a URL */
+      }
+      return host ? `Reading ${host}` : 'Reading a web page'
+    }
+    case 'Read':
+      return `Reading ${base(i.file_path) || 'a file'}`
+    case 'Glob':
+    case 'Grep':
+      return 'Looking through the project'
+    case 'Edit':
+    case 'Write':
+      return `Writing ${base(i.file_path) || 'a file'}`
+    case 'Bash':
+      return clipLine(`Running ${String(i.command ?? '').split('\n')[0]}`, 70)
+    case 'Skill':
+      return `Using its ${String(i.skill ?? 'a')} skill`
+    case 'Agent':
+    case 'Task':
+      return clipLine(`Asking a helper to ${String(i.description ?? 'look into something').replace(/^./, (c) => c.toLowerCase())}`)
+    case 'ToolSearch':
+      return 'Getting its tools ready'
+    case 'StructuredOutput':
+      return 'Writing it up'
+    case 'TodoWrite':
+      return 'Planning its next steps'
+    default:
+      return `Using ${name}`
+  }
+}
+
+interface StreamLine extends CliJson {
+  type?: string
+  message?: { content?: unknown[] }
+}
+
+/** One line of the CLI's stream: the final result, a usage report, or what the agent is doing. Exported for tests. */
+export function readStreamLine(line: string): { result?: CliJson; usage?: PlanUsage; said: string[] } {
+  let j: StreamLine
+  try {
+    j = JSON.parse(line) as StreamLine
+  } catch {
+    return { said: [] }
+  }
+  if (j.type === 'result') return { result: j, said: [] }
+  if (j.type === 'rate_limit_event') return { usage: usageFromEvent(j) ?? undefined, said: [] }
+  if (j.type === 'assistant') return { said: (j.message?.content ?? []).map(describeActivity).filter((x): x is string => Boolean(x)) }
+  return { said: [] }
+}
+
 export class ClaudeCodeAdapter implements AgentAdapter {
   /** Each session's running total so far, to turn the CLI's total into this call's cost. */
   private readonly sessionTotals = new Map<string, number>()
+
+  /** `onUsage` hears the plan's live usage each time the CLI reports it, from any call. */
+  constructor(private readonly opts: { onUsage?: (u: PlanUsage) => void } = {}) {}
 
   async run(req: StepRequest): Promise<StepResult> {
     const lean = await detectLean()
@@ -263,7 +361,26 @@ ${req.prompt}` : req.prompt
       let err = ''
       let timedOut = false
       let cancelled = false
-      child.stdout.on('data', (d) => (out += d))
+      // Streamed: each line is read as it comes, and only the result is kept.
+      let partial = ''
+      let final: CliJson | null = null
+      let usage: PlanUsage | undefined
+      const onLine = (line: string): void => {
+        const r = readStreamLine(line)
+        if (r.result) final = r.result
+        if (r.usage) {
+          usage = r.usage
+          this.opts.onUsage?.(r.usage)
+        }
+        for (const said of r.said) req.onActivity?.(said)
+      }
+      child.stdout.on('data', (d) => {
+        if (!lean.stream) return void (out += d)
+        partial += d
+        const lines = partial.split('\n')
+        partial = lines.pop() ?? ''
+        for (const l of lines) if (l.trim()) onLine(l)
+      })
       child.stderr.on('data', (d) => (err += d))
 
       const timer = setTimeout(() => {
@@ -289,10 +406,15 @@ ${req.prompt}` : req.prompt
         if (timedOut) return resolve({ ...base, timedOut: true, error: 'Timed out.' })
 
         let json: CliJson | null = null
-        try {
-          json = JSON.parse(out) as CliJson
-        } catch {
-          /* handled below */
+        if (lean.stream) {
+          if (partial.trim()) onLine(partial)
+          json = final
+        } else {
+          try {
+            json = JSON.parse(out) as CliJson
+          } catch {
+            /* handled below */
+          }
         }
         if (!json) {
           return resolve({ ...base, error: `No result from claude (exit ${code}). ${err.trim().slice(0, 400)}` })
@@ -313,6 +435,7 @@ ${req.prompt}` : req.prompt
           sessionId: json.session_id ?? req.sessionId,
           denials: (json.permission_denials ?? []).map((d) => `${d.tool_name ?? 'tool'}: ${String(d.tool_input?.command ?? d.tool_input?.file_path ?? '').slice(0, 140)}`),
           budgetExhausted,
+          usage,
           error:
             code === 0 && !json.is_error
               ? undefined

@@ -272,7 +272,8 @@ describe('run planning helpers', () => {
     expect(bp.edges.filter((e) => e.to === 'merge').map((e) => e.from)).toEqual(['review'])
     const review = bp.nodes.find((n) => n.id === 'review')!
     expect(review.kind === 'gate' && review.config.check === 'agent' && review.config.repairOnFail).toBe(true)
-    expect(review.kind === 'gate' && review.config.agentTools.every((t) => /^Bash\(git (diff|log|show|status)\*\)$/.test(t))).toBe(true)
+    // It reads; it never changes anything.
+    expect(review.kind === 'gate' && review.config.agentTools.every((t) => /^Bash\((git (diff|log|show|status)\*|ls\*|pwd|(cat|head|tail|grep|rg|wc|where|which) \*)\)$/.test(t))).toBe(true)
     const ask = bp.nodes.find((n) => n.id === 'ask')!
     expect(ask.kind === 'gate' && ask.config.check === 'human' && ask.config.askOnly).toBe(true)
     for (const id of ['tests', 'verify']) {
@@ -291,7 +292,8 @@ describe('run planning helpers', () => {
     expect(build.kind === 'agent' && build.config.maxRounds).toBe(3)
     expect(build.kind === 'agent' && build.config.prompt).toMatch(/QUESTION:/)
     expect(build.kind === 'agent' && build.config.prompt).toMatch(/npm view/)
-    expect(build.kind === 'agent' && build.config.tools).toEqual(expect.arrayContaining(['Bash(npm *)', 'Bash(node *)', 'Bash({{test}})']))
+    // A normal shell: a list of allowed commands only denied ordinary work (the adapter denies what must never run).
+    expect(build.kind === 'agent' && build.config.tools).toEqual(['Bash'])
     expect(build.kind === 'agent' && build.config.continuePlan).toBe('{{plan}}') // the engine keeps one session going item after item
     expect(build.budget?.maxMinutes).toBeGreaterThanOrEqual(30)
     expect(bp.nodes.some((n) => n.id === 'repair')).toBe(false) // no second agent: a failing merged result goes back to the builder

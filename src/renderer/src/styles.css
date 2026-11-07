@@ -255,24 +255,31 @@ body,
   border-radius: 4px;
 }
 
-/* --- usage (local token volume vs. a self-set budget, not a real quota) - */
+/* --- usage: what is left of the Claude plan's 5-hour and weekly windows -- */
 
 .usage {
   -webkit-app-region: no-drag;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 14px;
   padding-left: 16px;
   border-left: 1px solid var(--border);
 }
 
+.usage-meter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .usage-label {
+  font-size: 12px;
   font-weight: 700;
   color: var(--text);
 }
 
 .usage-track {
-  width: 92px;
+  width: 64px;
   height: 9px;
   border-radius: 5px;
   background: var(--surface-alt);
@@ -281,6 +288,7 @@ body,
 }
 
 .usage-fill {
+  display: block;
   height: 100%;
   transition: width 0.4s ease;
 }
@@ -303,33 +311,8 @@ body,
   gap: 4px;
 }
 
-.usage-budget {
-  background: none;
-  border: none;
-  border-bottom: 1px dashed var(--border-strong);
-  font: inherit;
-  color: var(--text);
-  cursor: pointer;
-  padding: 0;
-}
-
-.usage-input {
-  width: 62px;
-  font: inherit;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  padding: 1px 4px;
-  background: var(--surface);
-}
-
 .usage-est {
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 0 3px;
 }
 
 /* --- canvas / rooms --------------------------------------------------- */

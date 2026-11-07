@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parsePlan } from './planGraph'
-import { chainFrom, handoffFor, initialRun, kindOf, landedOf, nextToLand, overallStatus, qaVerdict, readyToStart, retryTask, settle, statusLine, syncPlan, wantsQa, type PlanRunState, type TaskStatus } from './planRun'
+import { canContinue, chainFrom, handoffFor, hitUsageLimit, initialRun, kindOf, landedOf, nextToLand, overallStatus, qaVerdict, readyToStart, retryTask, settle, statusLine, syncPlan, wantsQa, type PlanRunState, type TaskStatus } from './planRun'
 
 const TEXT = `- [ ] 1. **Scaffold.**
       Needs: none
@@ -312,5 +312,19 @@ describe('the first usable version', () => {
   it('waits for anything already running before it starts', () => {
     const busy = settle({ ...run(), tasks: run().tasks.map((t) => (t.id === '3' ? { ...t, status: 'running' as const } : t)) }, SLICED)
     expect(readyToStart(busy, SLICED)).toEqual([])
+  })
+})
+
+describe('picking a plan up again', () => {
+  it('offers Continue for a plan that stopped short, and for tasks that only hit the usage limit', () => {
+    expect(canContinue(null)).toBe(false)
+    expect(canContinue({ ...start(), status: 'stopped' })).toBe(true)
+    expect(canContinue({ ...start(), status: 'budget' })).toBe(true)
+    expect(canContinue({ ...start(), status: 'running' })).toBe(false)
+    const limited = { ...put(start(), '1', 'failed', { reason: "You've hit your session limit · resets 12:20pm (Europe/Stockholm)" }), status: 'blocked' as const }
+    expect(hitUsageLimit(limited.tasks[0])).toBe(true)
+    expect(canContinue(limited)).toBe(true)
+    // A task that failed for real still needs a person, not Continue.
+    expect(canContinue({ ...put(start(), '1', 'failed', { reason: 'Tests failed' }), status: 'blocked' })).toBe(false)
   })
 })

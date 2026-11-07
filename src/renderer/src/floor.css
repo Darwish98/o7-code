@@ -1207,7 +1207,7 @@
 
 .nt-modes {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 8px;
   margin-bottom: 16px;
 }
@@ -2219,8 +2219,46 @@ button.pl-stage:hover {
 }
 
 .iv-thinking {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   color: var(--text-muted);
-  font-style: italic;
+}
+
+.iv-doing {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Each new line of what it is doing slides in, so a change is noticed without reading. */
+.iv-doing-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: iv-doing-in 260ms ease both;
+}
+
+.iv-doing-line::after {
+  content: '…';
+}
+
+.iv-doing small {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+@keyframes iv-doing-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iv-doing-line {
+    animation: none;
+  }
 }
 
 .iv-options {
@@ -3015,4 +3053,58 @@ button.pl-stage:hover {
 .rpd-forget:hover:not(:disabled),
 .rpd-forget:focus-visible {
   border-color: var(--low);
+}
+
+/* All projects: each plan that stopped short, with the one action that picks it up. */
+.fl-paused {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.fl-paused-plan {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  font-size: 13px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warn);
+  border-radius: 10px;
+  box-shadow: var(--shadow-sm);
+}
+
+.fl-paused-plan > span {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* New task, into the plan: what the planner is doing while it places it, then where it went. */
+.nt-working {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+  background: var(--surface-alt);
+  border-radius: 10px;
+}
+
+.nt-working .iv-doing-line::after {
+  content: '…';
+}
+
+.nt-placed {
+  margin: 12px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
 }

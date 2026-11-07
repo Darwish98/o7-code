@@ -19,6 +19,7 @@ import { LandAllDialog, type LandAllItem } from './LandAllDialog'
 import { LandDialog, type LandTarget } from './LandDialog'
 import { NewTaskDialog } from './NewTaskDialog'
 import { PlanMap } from './PlanMap'
+import { canContinue, statusLine } from '../../../shared/planRun'
 import { PlanSetupDialog, type PlanSetupTarget } from './PlanSetupDialog'
 import { RemoveProjectDialog } from './RemoveProjectDialog'
 import { useFloorData } from './useFloorData'
@@ -434,7 +435,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
           )}
         </label>
 
-        <UsageGauge weeklyTokens={world.weeklyTokens} budget={world.settings.weeklyTokenBudget} onBudgetChange={(b) => void world.setBudget(b)} />
+        <UsageGauge />
 
         <button type="button" className="btn btn-primary" onClick={() => setNewTask(true)} disabled={!rooms.length} title="New task (N)">
           <Icon name="plus" size={15} />
@@ -514,6 +515,21 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
         </nav>
 
         <main className="fl-board">
+          {!focusRoom && plans.some((p) => canContinue(p) && roomById.has(p.projectId)) && (
+            <div className="fl-paused" role="status">
+              {plans
+                .filter((p) => canContinue(p) && roomById.has(p.projectId))
+                .map((p) => (
+                  <span key={p.projectId} className="fl-paused-plan">
+                    <strong>{roomById.get(p.projectId)!.name}</strong>
+                    <span>{statusLine(p)}</span>
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => (p.status === 'budget' ? setPlanMap(p.projectId) : void window.agentShip.resumePlanRun(p.projectId))}>
+                      <Icon name="play" size={13} /> Continue
+                    </button>
+                  </span>
+                ))}
+            </div>
+          )}
           {focusRoom && (
             <div className="fl-projbar">
               <div className="fl-projbar-name">
@@ -531,6 +547,17 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
                 </button>
               ) : (
                 <div className="fl-projbar-actions">
+                  {canContinue(planRunFor(focusRoom.id)) && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      // At the work limit, Continue needs a higher limit: the plan map asks for it.
+                      onClick={() => (planRunFor(focusRoom.id)?.status === 'budget' ? setPlanMap(focusRoom.id) : void window.agentShip.resumePlanRun(focusRoom.id))}
+                      title={planRunFor(focusRoom.id) ? statusLine(planRunFor(focusRoom.id)!) : undefined}
+                    >
+                      <Icon name="play" size={13} /> Continue plan
+                    </button>
+                  )}
                   <button type="button" className="btn btn-sm" onClick={() => void openPlan(focusRoom)} title="See the whole plan, or make one with an interview">
                     <Icon name="list" size={13} /> Plan
                   </button>
@@ -695,7 +722,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
         )}
       </div>
 
-      {newTask && <NewTaskDialog rooms={rooms} projectId={focusRoom?.id ?? null} onClose={() => setNewTask(false)} />}
+      {newTask && <NewTaskDialog rooms={rooms} projectId={focusRoom?.id ?? null} onClose={() => setNewTask(false)} onOpenPlan={(id) => setPlanMap(id)} />}
       {dialog && <TaskDialog spec={dialog} onClose={() => setDialog(null)} />}
       {landing && <LandDialog target={landing} onClose={() => setLanding(null)} />}
       {committing && <CommitLandDialog target={committing} onClose={() => setCommitting(null)} />}

@@ -120,7 +120,7 @@ export class InterviewManager {
   private readonly live = new Map<string, Live>()
   constructor(
     private readonly adapter: AgentAdapter,
-    private readonly opts: { capUsd?: number; turnCapUsd?: number; maxTurns?: number } = {}
+    private readonly opts: { capUsd?: number; turnCapUsd?: number; maxTurns?: number; /** What the agent is doing right now, one short line at a time. */ onActivity?: (id: string, line: string) => void } = {}
   ) {}
 
   get(id: string): InterviewState | null {
@@ -256,7 +256,8 @@ export class InterviewManager {
       jsonSchema: TURN_SCHEMA,
       env: {},
       timeoutMs: limits.ms,
-      signal: live.abort.signal
+      signal: live.abort.signal,
+      onActivity: (line) => this.opts.onActivity?.(s.id, line)
     })
     live.abort = null
     const spent = before.spentUsd + (res.costUsd || 0)

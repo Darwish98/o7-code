@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { emptyBlueprint } from '../../shared/patterns'
 import { foldRun, type RunEvent } from '../../shared/runs'
 import type { Blueprint, BlueprintNode } from '../../shared/schema'
-import { buildClaudeArgs, NO_LEAN, type AgentAdapter, type StepRequest, type StepResult } from './adapter'
+import { AGENT_DENIED, buildClaudeArgs, NO_LEAN, type AgentAdapter, type StepRequest, type StepResult } from './adapter'
 import { questionIn, RunEngine } from './runner'
 
 let root: string
@@ -280,6 +280,14 @@ describe('the CLI arguments for routing', () => {
     // A step with Bash can stop the server it starts: a headless session waits for every background task.
     expect(tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'TaskOutput', 'TaskStop', 'ToolSearch'])
     expect(args.slice(args.indexOf('--allowedTools') + 1)).toContain('mcp__playwright')
+  })
+
+  it('denies every step what only Agent Ship may do, and keeps the allow-list last', () => {
+    const args = buildClaudeArgs({ prompt: 'x', cwd: '.', sessionId: 's', resume: false, model: 'opus', access: 'edit', tools: ['Bash'], maxUsd: 1, jsonSchema: '', env: {}, timeoutMs: 1, signal: new AbortController().signal })
+    const denied = args.slice(args.indexOf('--disallowedTools') + 1, args.indexOf('--allowedTools'))
+    expect(denied).toEqual(AGENT_DENIED)
+    expect(denied).toEqual(expect.arrayContaining(['PowerShell', 'Bash(git push*)', 'Bash(git checkout*)', 'Bash(gh *)']))
+    expect(args.slice(args.indexOf('--allowedTools') + 1)).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'TaskOutput', 'TaskStop'])
   })
 
   it('gives a builder web lookups only when its step allows them, and subagents with the brain', () => {

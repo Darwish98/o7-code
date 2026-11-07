@@ -114,6 +114,23 @@ describe('PlanRunner', () => {
     expect(api.inputs.handoff).toBe('- 1. Scaffold: Built the scaffold.')
   })
 
+  it('starts nothing while out of Claude, and Continue tries again what only hit the usage limit', async () => {
+    let out: number | null = Date.now() + 3_600_000
+    runner = new PlanRunner({ dir: store, engine, project: (id) => (id === 'p' ? project() : undefined), readEvents: (id) => events[id] ?? [], emit: () => undefined, timers: false, outOfClaudeUntil: () => out })
+    await startPlan()
+    expect(engine.started).toHaveLength(0)
+    expect(runner.get('p')!.tasks.every((t) => t.status === 'waiting')).toBe(true)
+    // The limit resets: work starts. One task then fails on the limit, as it would have before the wait existed.
+    out = null
+    await runner.resume('p')
+    expect(engine.started.map((s) => s.inputs.task.split('\n')[0])).toEqual(['Scaffold', 'Docs'])
+    runner.onEvent(finish('run-1', 'failed', { reason: "You've hit your session limit · resets 12:20pm (Europe/Stockholm)" }))
+    await settled()
+    expect(statusOf('1')).toBe('failed')
+    await runner.resume('p')
+    expect(engine.started.filter((s) => s.inputs.task.startsWith('Scaffold'))).toHaveLength(2)
+  })
+
   it('never starts a task with too little of the limit to build anything', async () => {
     await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 0.4, quality: 'fast' })
     await settled()

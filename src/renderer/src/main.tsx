@@ -9,6 +9,7 @@ import './floor.css'
 import './live.css'
 import './orbit.css'
 import './pip.css'
+import './hibernate.css'
 
 initTheme()
 

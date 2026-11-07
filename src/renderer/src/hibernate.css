@@ -1,0 +1,311 @@
+/* Hibernate: every run waits for Claude's usage limit to reset. Always a night scene, in either theme:
+   the app is asleep, and Pip naps under the moon until the time it wakes. */
+.hib {
+  --hib-cream: #f2e6d6;
+  --hib-dim: rgba(242, 230, 214, 0.62);
+  --hib-amber: #f2b93b;
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--hib-cream);
+  background:
+    radial-gradient(120% 70% at 50% 108%, rgba(242, 185, 59, 0.16), transparent 60%),
+    linear-gradient(180deg, #0c0f1f 0%, #161729 52%, #241d2b 100%);
+  animation: hib-in 900ms ease both;
+}
+
+@keyframes hib-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.hib-sky {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hib-star {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--hib-cream);
+  opacity: 0.25;
+  animation: hib-twinkle 4.6s ease-in-out infinite;
+}
+
+@keyframes hib-twinkle {
+  50% {
+    opacity: 0.85;
+    transform: scale(1.3);
+  }
+}
+
+/* A crescent: a cream disc with the sky's colour bitten out of it. */
+.hib-moon {
+  position: absolute;
+  top: 9%;
+  right: 13%;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  box-shadow:
+    inset -14px 6px 0 0 var(--hib-cream),
+    0 0 60px 4px rgba(242, 230, 214, 0.14);
+  transform: rotate(-18deg);
+}
+
+.hib-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: min(520px, calc(100vw - 32px));
+  text-align: center;
+}
+
+/* What Pip says, pointing down at Pip. */
+.hib-bubble {
+  position: relative;
+  margin: 0 0 22px;
+  padding: 12px 18px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #2b2622;
+  background: var(--hib-cream);
+  border-radius: 16px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.hib-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  width: 16px;
+  height: 16px;
+  background: inherit;
+  border-radius: 3px;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.hib-nest {
+  position: relative;
+  width: 220px;
+  height: 220px;
+  display: grid;
+  place-items: center;
+}
+
+.hib-nest::before {
+  content: '';
+  position: absolute;
+  inset: 28px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(242, 185, 59, 0.22), transparent 70%);
+  animation: hib-glow 5s ease-in-out infinite;
+}
+
+@keyframes hib-glow {
+  50% {
+    opacity: 0.55;
+    transform: scale(0.94);
+  }
+}
+
+/* How much of the wait is behind us: fills toward the reset. */
+.hib-ring {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+
+.hib-ring-track,
+.hib-ring-fill {
+  fill: none;
+  stroke-width: 5;
+}
+
+.hib-ring-track {
+  stroke: rgba(242, 230, 214, 0.1);
+}
+
+.hib-ring-fill {
+  stroke: var(--hib-amber);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 1s linear;
+  filter: drop-shadow(0 0 6px rgba(242, 185, 59, 0.5));
+}
+
+/* Breathing: a slow rise and fall, as in sleep. */
+.hib-pip {
+  position: relative;
+  animation: hib-breathe 4.2s ease-in-out infinite;
+  transform-origin: 50% 100%;
+}
+
+@keyframes hib-breathe {
+  50% {
+    transform: scaleY(1.025) translateY(-2px);
+  }
+}
+
+.hib-z {
+  position: absolute;
+  top: 34px;
+  right: 34px;
+  width: 40px;
+  height: 60px;
+  pointer-events: none;
+}
+
+.hib-z i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--hib-cream);
+  opacity: 0;
+  animation: hib-float 3.6s ease-out infinite;
+}
+
+.hib-z i:nth-child(1) {
+  font-size: 13px;
+}
+
+.hib-z i:nth-child(2) {
+  font-size: 17px;
+  animation-delay: 1.2s;
+}
+
+.hib-z i:nth-child(3) {
+  font-size: 22px;
+  animation-delay: 2.4s;
+}
+
+@keyframes hib-float {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(-8deg);
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(26px, -58px) rotate(12deg);
+  }
+}
+
+.hib-count {
+  margin-top: 14px;
+  font-family: var(--font-mono);
+  font-size: 44px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.hib-desc {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--hib-dim);
+}
+
+.hib-note {
+  margin: 14px 0 0;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  color: var(--hib-dim);
+  border: 1px solid rgba(242, 230, 214, 0.14);
+  border-radius: 999px;
+}
+
+.hib-peek {
+  margin-top: 22px;
+  color: var(--hib-cream);
+  background: transparent;
+  border: 1px solid rgba(242, 230, 214, 0.35);
+}
+
+.hib-peek:hover {
+  background: rgba(242, 230, 214, 0.08);
+}
+
+/* Waking: Pip jumps, and the night fades out. */
+.hib-wake {
+  animation: hib-out 2.6s ease forwards;
+}
+
+@keyframes hib-out {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.hib-wake-line {
+  margin: 12px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+/* The board, while still asleep: a slim strip with the countdown. */
+.hib-banner {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 12px;
+  font-size: 13px;
+  color: #f2e6d6;
+  background: #161729;
+  border: 1px solid rgba(242, 230, 214, 0.18);
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  transform: translateX(-50%);
+}
+
+.hib-banner-left {
+  margin-left: 8px;
+  color: rgba(242, 230, 214, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+
+.hib-banner .btn {
+  color: #f2e6d6;
+  background: rgba(242, 230, 214, 0.1);
+  border-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hib,
+  .hib-star,
+  .hib-nest::before,
+  .hib-pip,
+  .hib-z i,
+  .hib-ring-fill {
+    animation: none;
+    transition: none;
+  }
+  .hib-z i {
+    opacity: 0.6;
+  }
+  .hib-z i:nth-child(2) {
+    transform: translate(12px, -24px);
+  }
+  .hib-z i:nth-child(3) {
+    transform: translate(24px, -48px);
+  }
+}

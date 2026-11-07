@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState, type JSX } from 'react'
 import { BlueprintEditor } from './blueprint/BlueprintEditor'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { Hibernate } from './components/Hibernate'
 import { Icon, type IconName } from './components/Icon'
 import { RailPip, type BoardStats } from './components/RailPip'
 import { Live } from './live/Live'
@@ -121,6 +122,7 @@ function ShellInner(): JSX.Element {
         </div>
 
         {runTarget && <RunDialog target={runTarget} onClose={closeRun} />}
+        <Hibernate />
       </div>
     </NavContext.Provider>
   )

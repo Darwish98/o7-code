@@ -25,6 +25,7 @@ import {
   qaVerdict,
   readyToStart,
   retryTask,
+  hitUsageLimit,
   settle,
   sizeOf,
   spentOf,
@@ -69,6 +70,8 @@ export interface PlanRunnerDeps {
   /** Off in tests, which drive the checks by hand. */
   timers?: boolean
   pollMs?: number
+  /** When Claude's usage limit resets, while the account is out. Nothing new starts until then. */
+  outOfClaudeUntil?: () => number | null
 }
 
 export interface StartPlan {
@@ -228,10 +231,12 @@ export class PlanRunner {
     if (!run || run.status === 'finished') return
     let next: PlanRunState = { ...run, status: 'running', note: undefined, needsMoney: false }
     if (limitUsd !== undefined && Number.isFinite(limitUsd) && limitUsd > run.limitUsd) next = { ...next, limitUsd }
+    const tasks = this.readTasks(next)
     if (next.limitUsd > run.limitUsd || next.limitUsd <= 0) {
-      const tasks = this.readTasks(next)
       for (const t of next.tasks) if (t.outOfMoney && t.status === 'failed') next = retryTask(next, tasks, t.key)
     }
+    // A task that stopped only because Claude's usage limit was reached was never wrong: it goes again.
+    for (const t of next.tasks) if (t.status === 'failed' && hitUsageLimit(t)) next = retryTask(next, tasks, t.key)
     if (next.qa?.status === 'running' && next.qa.runId) {
       const view = foldRun(this.deps.readEvents(next.qa.runId))
       if (!view || view.status === 'interrupted') next = { ...next, qa: { ...next.qa, status: 'idle', runId: undefined, round: Math.max(0, next.qa.round - 1) } }
@@ -350,7 +355,10 @@ export class PlanRunner {
 
     let left = run.limitUsd - spentOf(run)
     run = { ...run, needsMoney: false }
-    if (left > MIN_START_USD || run.limitUsd <= 0) {
+    // Out of Claude: what runs waits for the reset by itself, and nothing new is started into the same wall.
+    const outUntil = this.deps.outOfClaudeUntil?.() ?? null
+    if (outUntil !== null) this.later(projectId, Math.max(1000, outUntil - (this.deps.now?.() ?? Date.now())))
+    else if (left > MIN_START_USD || run.limitUsd <= 0) {
       const ready = readyToStart(run, tasks)
       // Whatever is left is shared, so tasks in parallel cannot together pass the limit.
       const share = left / (ready.length + run.tasks.filter((t) => t.status === 'running' && isLead(t)).length || 1)
@@ -413,7 +421,7 @@ export class PlanRunner {
     const landing = run.status === 'running' ? nextToLand(run) : null
     if (landing) await this.startLanding(project, run, landing)
     run = this.runs.get(projectId)!
-    if (run.status === 'running' && wantsQa(run)) {
+    if (run.status === 'running' && wantsQa(run) && outUntil === null) {
       await this.startLook(project, run)
       run = this.runs.get(projectId)!
     }

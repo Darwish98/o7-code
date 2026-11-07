@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
 import { OptionPreview } from './OptionPreview'
+import { Pip } from '../components/Pip'
 import type { InterviewOption, InterviewState, PackageFile, SectionState } from '../../../shared/interview'
 
 type Phase = 'intro' | 'chat' | 'preview'
@@ -42,6 +43,18 @@ export function InterviewPane({
   const logRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => onBusy(pending), [pending, onBusy])
+  /** What the interviewer is doing this moment, as it streams in. */
+  const [doing, setDoing] = useState('')
+  useEffect(
+    () =>
+      window.agentShip.onInterviewActivity((a) => {
+        if (!idRef.current || a.id === idRef.current) setDoing(a.line)
+      }),
+    []
+  )
+  useEffect(() => {
+    if (!pending) setDoing('')
+  }, [pending])
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight })
   }, [st?.messages.length, pending])
@@ -218,7 +231,17 @@ export function InterviewPane({
                 {m.text}
               </div>
             ))}
-            {pending && <div className="iv-msg iv-agent iv-thinking">{planning ? 'The lead planner is laying out the build. This takes a few minutes…' : 'Thinking…'}</div>}
+            {pending && (
+              <div className="iv-msg iv-agent iv-thinking" role="status" aria-live="polite">
+                <Pip state="working" size={34} />
+                <span className="iv-doing">
+                  <span key={doing} className="iv-doing-line">
+                    {doing || (planning ? 'The lead planner is laying out the build' : 'Thinking it over')}
+                  </span>
+                  {planning && <small>This takes a few minutes</small>}
+                </span>
+              </div>
+            )}
           </div>
           {options.length > 0 && canAnswer && (
             <div className={`iv-options${options.some((o) => o.preview) ? ' iv-options-visual' : ''}`} role="group" aria-label="Options">

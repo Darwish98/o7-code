@@ -13,10 +13,11 @@ import { slugify, usdCeiling } from '../../../shared/blueprint'
 import { applyTurn, compilePackage, editSection, emptySections, readinessOf, type InterviewOption, type InterviewState } from '../../../shared/interview'
 import { parseMind, type SessionControlState } from '../../../shared/mind'
 import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
-import { parsePlan, sequentialNeeds, untickAll } from '../../../shared/planGraph'
+import { addTask, parsePlan, sequentialNeeds, untickAll } from '../../../shared/planGraph'
 import { initialRun, overallStatus, readyToStart, retryTask, settle, type PlanRunState, type TaskRun } from '../../../shared/planRun'
 import { buildLandBlueprint, buildPlanBlueprint, fromPattern, LAND_FLOW, PATTERNS, PLAN_FLOW } from '../../../shared/patterns'
 import type { RunEvent } from '../../../shared/runs'
+import type { UsageWait } from '../../../shared/usageLimit'
 import { parseBlueprint, type Blueprint } from '../../../shared/schema'
 
 const projects: Project[] = [
@@ -197,6 +198,10 @@ const mockPlans: Record<string, string> = {
 `
 }
 const mockRuns = new Map<string, PlanRunState>()
+const mockUsageWait: UsageWait | null = /[?&]limit\b/.test(window.location.search)
+  ? { until: Date.now() + 95 * 60_000, since: Date.now() - 35 * 60_000, message: "You've hit your session limit · resets 12:20pm (Europe/Stockholm)" }
+  : null
+const mockUsageListeners = new Set<(w: UsageWait | null) => void>()
 const mockPlanListeners = new Set<(s: PlanRunState) => void>()
 const emitPlan = (s: PlanRunState): void => {
   mockRuns.set(s.projectId, s)
@@ -224,6 +229,16 @@ function simulatePlan(projectId: string): void {
   setTimeout(tick, 400)
 }
 
+const mockPlanAddListeners = new Set<(a: { projectId: string; line: string }) => void>()
+const mockActivityListeners = new Set<(a: { id: string; line: string }) => void>()
+/** What a mock interview turn says it is doing, a line every half second, as the real one streams. */
+async function mockThinking(): Promise<void> {
+  for (const line of ['Thinking it over', 'Searching the web for “cozy weather sandbox toys”', 'Reading OVERVIEW.md', 'Writing it up']) {
+    for (const cb of mockActivityListeners) cb({ id: 'demo', line })
+    await new Promise((r) => setTimeout(r, 650))
+  }
+}
+
 const mockInterview = {
   state: null as InterviewState | null,
   turn(i: number): InterviewState {
@@ -237,13 +252,13 @@ const mockInterview = {
     return this.state
   },
   async start(projectId: string, idea: string): Promise<InterviewState> {
-    await new Promise((r) => setTimeout(r, 600))
+    await mockThinking()
     const sections = emptySections()
     this.state = { id: 'demo', projectId, status: 'asking', choices: [], messages: idea.trim() ? [{ role: 'user', text: idea.trim() }] : [], sections, assumptions: [], spentUsd: 0, capUsd: 1.5, turns: 0, maxTurns: 14, ...readinessOf(sections) }
     return this.turn(0)
   },
   async answer(text: string): Promise<InterviewState> {
-    await new Promise((r) => setTimeout(r, 600))
+    await mockThinking()
     this.state = { ...this.state!, messages: [...this.state!.messages, { role: 'user', text }] }
     return this.turn(this.state.turns)
   },
@@ -630,6 +645,14 @@ export function installDevMock(): void {
       await new Promise((r) => setTimeout(r, 700))
       return { needs: sequentialNeeds(parsePlan(text)), inferred: true, costUsd: 0.002 }
     },
+    // `?limit` in the preview's address shows the app waiting out a usage limit, an hour and a half to go.
+    usageWait: async () => mockUsageWait,
+    planUsage: async () => ({ fiveHour: { used: mockUsageWait ? 1 : 0.42, resetsAt: Date.now() + 2.2 * 3_600_000, status: mockUsageWait ? 'rejected' : 'allowed' }, sevenDay: { used: 0.33, resetsAt: Date.now() + 3.4 * 86_400_000, status: 'allowed' }, at: Date.now() - 4 * 60_000 }),
+    onPlanUsage: () => () => undefined,
+    onUsageWait: (cb) => {
+      mockUsageListeners.add(cb)
+      return () => mockUsageListeners.delete(cb)
+    },
     listPlanRuns: async () => [...mockRuns.values()],
     onPlanState: (cb) => {
       mockPlanListeners.add(cb)
@@ -656,6 +679,23 @@ export function installDevMock(): void {
       if (r) emitPlan(retryTask(r, parsePlan(mockPlans[projectId] ?? ''), key))
       simulatePlan(projectId)
     },
+    addTaskToPlan: async (projectId, task) => {
+      for (const line of ['Reading PLAN.md', 'Reading OVERVIEW.md', 'Looking through the project', 'Writing PLAN.md']) {
+        for (const cb of mockPlanAddListeners) cb({ projectId, line })
+        await new Promise((r) => setTimeout(r, 700))
+      }
+      const text = mockPlans[projectId]
+      if (!text) return { ok: false, error: 'This project has no plan yet.' }
+      const last = parsePlan(text).at(-1)
+      const title = task.split(/[.!?\n]/)[0].slice(0, 60)
+      const added = addTask(text, title, 'It works as described, with a test.', last ? [last.id] : [])
+      mockPlans[projectId] = added.text
+      return { ok: true, action: 'added', id: added.id, title, summary: `Added after task ${last?.id ?? '1'}, which it builds on.`, costUsd: 0.21 }
+    },
+    onPlanAddActivity: (cb) => {
+      mockPlanAddListeners.add(cb)
+      return () => mockPlanAddListeners.delete(cb)
+    },
     startOverPlan: async (projectId) => {
       mockRuns.delete(projectId)
       if (mockPlans[projectId]) mockPlans[projectId] = untickAll(mockPlans[projectId])
@@ -671,6 +711,10 @@ export function installDevMock(): void {
     // A scripted interview, so the dialog can be seen without a model. The real
     // engine (src/main/interview.ts) is covered by its own tests.
     interviewStart: async (projectId, idea) => mockInterview.start(projectId, idea),
+    onInterviewActivity: (cb) => {
+      mockActivityListeners.add(cb)
+      return () => mockActivityListeners.delete(cb)
+    },
     interviewAnswer: async (_id, text) => mockInterview.answer(text),
     interviewFinish: async () => mockInterview.finish(),
     interviewEdit: async (_id, key, text) => mockInterview.edit(key, text),

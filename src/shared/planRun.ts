@@ -3,6 +3,7 @@
 // side effects, and every rule here is directly testable.
 import { analyzeGraph, type PlanTask } from './planGraph'
 import { guessKind, guessSize, parseKind, parseSize, type Effort, type ModelTier, type Quality, type TaskKind, type TaskSize } from './router'
+import { usageLimitReset } from './usageLimit'
 
 export type TaskStatus =
   /** Its dependencies have not all landed yet. */
@@ -352,4 +353,16 @@ export function statusLine(run: PlanRunState): string {
     default:
       return `${landed} of ${total} landed, ${n('running')} building, ${n('landing')} landing`
   }
+}
+
+/** A task that failed only because Claude's usage limit was reached: nothing was wrong with the work. */
+export const hitUsageLimit = (t: TaskRun): boolean => t.status === 'failed' && usageLimitReset(t.reason ?? '') !== null
+
+/**
+ * Whether Continue would pick the plan up: it was stopped, the app closed under it, it is at its
+ * work limit, or tasks stopped on the usage limit. Ones that failed for real still need a person.
+ */
+export function canContinue(run: PlanRunState | null | undefined): boolean {
+  if (!run) return false
+  return run.status === 'stopped' || run.status === 'interrupted' || run.status === 'budget' || (run.status === 'blocked' && run.tasks.some(hitUsageLimit))
 }
