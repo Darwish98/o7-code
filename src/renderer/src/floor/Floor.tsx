@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { LANES, type Lane, type WorkItem } from '../../../shared/floor'
 import { slugify } from '../../../shared/blueprint'
-import { fromPattern, LAND_FLOW, PATTERNS, PLAN_FILE, PLAN_FLOW } from '../../../shared/patterns'
+import { LAND_FLOW, PATTERNS, PLAN_FLOW } from '../../../shared/patterns'
 import { prDraft } from '../../../shared/receipt'
 import { formatUsd, isActive } from '../../../shared/runs'
 import { Icon } from '../components/Icon'
@@ -18,6 +18,7 @@ import { Drawer } from './Drawer'
 import { LandAllDialog, type LandAllItem } from './LandAllDialog'
 import { LandDialog, type LandTarget } from './LandDialog'
 import { NewTaskDialog } from './NewTaskDialog'
+import { PlanControl } from './PlanControl'
 import { PlanMap } from './PlanMap'
 import { canContinue, statusLine } from '../../../shared/planRun'
 import { PlanSetupDialog, type PlanSetupTarget } from './PlanSetupDialog'
@@ -34,7 +35,6 @@ const LANE_META: Record<Lane, { title: string; blurb: string; empty: string }> =
 
 /** The starter flows offered to a project that has none: a general supervisor
  *  and the gated build pipeline. */
-const STARTERS = [PATTERNS[0], PATTERNS[2]]
 
 const AUTOPILOT_PATTERN = PATTERNS[4]
 const AUTOPILOT_SLUG = slugify(AUTOPILOT_PATTERN.name)
@@ -50,7 +50,7 @@ function typingOrModal(e: KeyboardEvent): boolean {
 
 export function Floor({ active, onStats }: { active: boolean; /** The lane counts, for the rail's Pip. */ onStats?: (s: BoardStats) => void }): JSX.Element {
   const data = useFloorData(active)
-  const { world, model, rooms, gitByRoom, flowsByRoom, plans, refreshRoom, dropPlan } = data
+  const { world, model, rooms, gitByRoom, plans, dropPlan } = data
   const nav = useNav()
   const { runs, acknowledge, cancel, forget } = useRuns()
   /** The project whose Remove was pressed: asked whether to keep or forget its history. */
@@ -62,7 +62,6 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
   const [dialog, setDialog] = useState<TaskDialogSpec | null>(null)
   const [newTask, setNewTask] = useState(false)
   const [showStale, setShowStale] = useState(false)
-  const [launchOpen, setLaunchOpen] = useState(false)
   const [landing, setLanding] = useState<LandTarget | null>(null)
   const [committing, setCommitting] = useState<CommitLandTarget | null>(null)
   const [landingAll, setLandingAll] = useState<LandAllItem[] | null>(null)
@@ -246,23 +245,6 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
     return () => clearInterval(t)
   }, [active, landing])
 
-  const spawn = (room: Room): void =>
-    setDialog({
-      title: 'Start an agent',
-      subtitle: `in ${room.name}. Runs outside any flow, so it has no budget ceiling or gate.`,
-      roleField: true,
-      submitLabel: 'Start',
-      onSubmit: async ({ role, task }) => {
-        const r = await window.agentShip.spawnAgent(room.path, role, task)
-        return r.ok ? null : (r.error ?? 'Could not start the agent.')
-      }
-    })
-
-  const addStarters = async (room: Room): Promise<void> => {
-    for (const p of STARTERS) await window.agentShip.saveFlow(room.id, slugify(p.name), fromPattern(p), null)
-    await refreshRoom(room.id)
-  }
-
   const register = async (room: Room): Promise<void> => {
     await window.agentShip.addProjectPath(room.path)
     await world.refreshProjects()
@@ -297,16 +279,6 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
   }
 
   const planRunFor = (roomId: string) => plans.find((p) => p.projectId === roomId)
-  const autopilotOn = (roomId: string): boolean => Boolean(autopilotRunFor(roomId)) || ['running', 'blocked'].includes(planRunFor(roomId)?.status ?? '')
-
-  const toggleAutopilot = async (room: Room): Promise<void> => {
-    const live = autopilotRunFor(room.id)
-    if (live) {
-      void cancel(live.runId)
-      return
-    }
-    await openPlan(room)
-  }
 
   useEffect(() => {
     if (!planMap) return
@@ -547,84 +519,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
                 </button>
               ) : (
                 <div className="fl-projbar-actions">
-                  {canContinue(planRunFor(focusRoom.id)) && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      // At the work limit, Continue needs a higher limit: the plan map asks for it.
-                      onClick={() => (planRunFor(focusRoom.id)?.status === 'budget' ? setPlanMap(focusRoom.id) : void window.agentShip.resumePlanRun(focusRoom.id))}
-                      title={planRunFor(focusRoom.id) ? statusLine(planRunFor(focusRoom.id)!) : undefined}
-                    >
-                      <Icon name="play" size={13} /> Continue plan
-                    </button>
-                  )}
-                  <button type="button" className="btn btn-sm" onClick={() => void openPlan(focusRoom)} title="See the whole plan, or make one with an interview">
-                    <Icon name="list" size={13} /> Plan
-                  </button>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={autopilotOn(focusRoom.id)}
-                    className={`fl-switch${autopilotOn(focusRoom.id) ? ' fl-switch-on' : ''}`}
-                    onClick={() => void toggleAutopilot(focusRoom)}
-                    title={
-                      autopilotRunFor(focusRoom.id)
-                        ? 'Autopilot is running: build, test, land, repeat, until the plan is done. Click to stop.'
-                        : `Open the plan in ${PLAN_FILE}: approve it and agents build, test and land every task.`
-                    }
-                  >
-                    <span className="fl-switch-track">
-                      <span className="fl-switch-knob" />
-                    </span>
-                    <Icon name="zap" size={13} /> Autopilot
-                  </button>
-                  <div className="fl-menu-wrap">
-                    <button type="button" className="btn btn-sm" onClick={() => setLaunchOpen((v) => !v)} aria-expanded={launchOpen}>
-                      <Icon name="play" size={12} /> Run playbook <Icon name="chevron" size={13} />
-                    </button>
-                    {launchOpen && (
-                      <ul className="fl-menu" onMouseLeave={() => setLaunchOpen(false)}>
-                        {(flowsByRoom.get(focusRoom.id) ?? [])
-                          .filter((f) => !f.error)
-                          .map((f) => (
-                            <li key={f.slug}>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setLaunchOpen(false)
-                                  nav.requestRun(focusRoom.id, f.slug)
-                                }}
-                              >
-                                <strong>{f.name}</strong>
-                                <span>{f.description || `${f.nodeCount} steps`}</span>
-                              </button>
-                            </li>
-                          ))}
-                        {(flowsByRoom.get(focusRoom.id) ?? []).length === 0 && (
-                          <li>
-                            <button type="button" onClick={() => void addStarters(focusRoom)}>
-                              <strong>Add starter playbooks</strong>
-                              <span>Supervisor and the verified build, saved into this repo.</span>
-                            </button>
-                          </li>
-                        )}
-                        <li>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLaunchOpen(false)
-                              nav.setMode('blueprint')
-                            }}
-                          >
-                            <strong>All playbooks…</strong>
-                          </button>
-                        </li>
-                      </ul>
-                    )}
-                  </div>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => spawn(focusRoom)} title="A plain Claude Code session with a role">
-                    <Icon name="terminal" size={13} /> Session
-                  </button>
+                  <PlanControl run={planRunFor(focusRoom.id) ?? null} onOpen={() => void openPlan(focusRoom)} onContinue={() => (planRunFor(focusRoom.id)?.status === 'budget' ? setPlanMap(focusRoom.id) : void window.agentShip.resumePlanRun(focusRoom.id))} />
                 </div>
               )}
             </div>

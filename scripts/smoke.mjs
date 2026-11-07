@@ -276,8 +276,10 @@ try {
   // --- 2. A whole run, launched from the Floor ----------------------------------
   console.log('Run a flow from the Floor')
   check(await clickText('.fl-proj-row .fl-proj', 'demo-project'), 'picked the project in the rail')
-  check(await waitFor(() => clickText('.fl-projbar button', 'Run playbook')), 'opened its playbook menu')
-  check(await waitFor(() => clickText('.fl-menu button', 'E2E build')), 'picked the hand-written flow')
+  check(await waitFor(() => clickText('button', 'New task')), 'opened New task')
+  await evalJs(`(() => { const t = document.querySelector('.nt textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'from the playbook'); t.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  check(await waitFor(() => evalJs(`(() => { const s = document.querySelector('.nt-playbook select'); const o = s && [...s.options].find((x) => x.text.includes('E2E build')); if (!o) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); return true })()`)), 'picked the E2E build playbook in New task')
+  check(await clickText('.nt .btn-primary', 'Review & run'), 'asked to review and run it')
   check(await waitFor(() => count('.rdlg')), 'the confirmation dialog opened')
   const plan = await evalJs(`document.querySelector('.rdlg-plan')?.textContent ?? ''`)
   check(/Builder.*can modify files.*own git branch/.test(plan), 'it says the builder edits, in its own branch')

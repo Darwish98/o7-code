@@ -1207,7 +1207,7 @@
 
 .nt-modes {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   margin-bottom: 16px;
 }
@@ -3107,4 +3107,110 @@ button.pl-stage:hover {
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--text-muted);
+}
+
+/* The project's plan, as one control: its state at a glance, and Continue joined to it when it stopped short. */
+.fl-plan {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.fl-plan-open {
+  gap: 6px;
+}
+
+.fl-plan-state {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.fl-plan-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.fl-plan-live .fl-plan-dot {
+  background: var(--run);
+  animation: fl-plan-pulse 1.6s ease-in-out infinite;
+}
+
+.fl-plan-needs .fl-plan-dot {
+  background: var(--needs);
+}
+
+.fl-plan-paused .fl-plan-dot {
+  background: var(--warn);
+}
+
+.fl-plan-done .fl-plan-open svg {
+  color: var(--ok);
+}
+
+/* Joined: one control in two halves. */
+.fl-plan-paused .fl-plan-open {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.fl-plan-go {
+  margin-left: -1px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+@keyframes fl-plan-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fl-plan-live .fl-plan-dot {
+    animation: none;
+  }
+}
+
+/* New task: the project's own playbooks, one choice among the cards above. */
+.nt-playbook {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -6px 0 4px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.nt-playbook span {
+  flex: 1;
+}
+
+.nt-playbook-on {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.nt-playbook select {
+  height: 28px;
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+}
+
+/* The header's one action never breaks over two lines. */
+.fl-top .btn {
+  white-space: nowrap;
+}
+
+/* With the plan offered, four ways to run it sit two by two. */
+.nt-modes-4 {
+  grid-template-columns: repeat(2, 1fr);
 }

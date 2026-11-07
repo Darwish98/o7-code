@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type JSX } from 'react'
 import { slugify } from '../../../shared/blueprint'
 import { fromPattern, PATTERNS } from '../../../shared/patterns'
 import type { Blueprint } from '../../../shared/schema'
+import type { FlowSummary } from '../../../preload'
 import { Icon, type IconName } from '../components/Icon'
 import { Pip } from '../components/Pip'
 import { useWorld } from '../hooks/world'
@@ -9,7 +10,7 @@ import { useNav } from '../nav'
 import type { Room } from '../types'
 
 interface Mode {
-  id: 'plan' | 'verified' | 'best' | 'quick'
+  id: 'plan' | 'verified' | 'best' | 'quick' | 'playbook'
   title: string
   blurb: string
   icon: IconName
@@ -62,6 +63,19 @@ export function NewTaskDialog({ rooms, projectId, onClose, onOpenPlan }: { rooms
   }, [project, rooms])
   useEffect(() => window.agentShip.onPlanAddActivity((a) => a.projectId === project && setDoing(a.line)), [project])
   const modes = hasPlan ? [PLAN_MODE, ...MODES] : MODES
+  /** The project's own saved playbooks, beyond the ones the cards above already run. */
+  const [playbooks, setPlaybooks] = useState<FlowSummary[]>([])
+  const [playbook, setPlaybook] = useState('')
+  useEffect(() => {
+    const room = rooms.find((r) => r.id === project)
+    if (!room || room.ephemeral) return setPlaybooks([])
+    const built = new Set(MODES.flatMap((m) => (m.pattern ? [slugify(m.pattern.name)] : [])))
+    let live = true
+    void window.agentShip.listFlows(room.id).then((list) => live && setPlaybooks(list.filter((f) => !f.error && !built.has(f.slug) && !f.slug.startsWith('__'))))
+    return () => {
+      live = false
+    }
+  }, [project, rooms])
 
   useEffect(() => {
     field.current?.focus()
@@ -93,6 +107,12 @@ export function NewTaskDialog({ rooms, projectId, onClose, onOpenPlan }: { rooms
         const r = await window.agentShip.addTaskToPlan(id, task.trim())
         if (!r.ok) return setError(r.error)
         setPlaced(r)
+        return
+      }
+      if (mode === 'playbook') {
+        if (!playbook) return setError('Pick a playbook.')
+        onClose()
+        nav.requestRun(id, playbook, { task: task.trim() })
         return
       }
       const chosen = MODES.find((m) => m.id === mode)!
@@ -182,7 +202,7 @@ export function NewTaskDialog({ rooms, projectId, onClose, onOpenPlan }: { rooms
           />
         </label>
 
-        <div className="nt-modes" role="radiogroup" aria-label="How sure do you need to be?">
+        <div className={`nt-modes nt-modes-${modes.length}`} role="radiogroup" aria-label="How should it be done?">
           {modes.map((m) => (
             <button
               key={m.id}
@@ -203,6 +223,28 @@ export function NewTaskDialog({ rooms, projectId, onClose, onOpenPlan }: { rooms
             </button>
           ))}
         </div>
+
+        {playbooks.length > 0 && (
+          <label className={`nt-playbook${mode === 'playbook' ? ' nt-playbook-on' : ''}`}>
+            <Icon name="playbook" size={15} />
+            <span>Or one of your playbooks</span>
+            <select
+              value={mode === 'playbook' ? playbook : ''}
+              onChange={(e) => {
+                picked.current = true
+                setPlaybook(e.target.value)
+                setMode(e.target.value ? 'playbook' : hasPlan ? 'plan' : 'verified')
+              }}
+            >
+              <option value="">Choose…</option>
+              {playbooks.map((f) => (
+                <option key={f.slug} value={f.slug}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         {busy && mode === 'plan' && (
           <div className="nt-working" role="status" aria-live="polite">
