@@ -32,11 +32,13 @@ const PLAN = `# Plan
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 
 /** A stand-in for the engine: records what was started; tests finish runs by hand. */
-function fakeEngine(): RunStarter & { started: { runId: string; flowSlug: string; inputs: Record<string, string>; limitUsd?: number; done?: boolean }[]; cancelled: string[]; busy: boolean } {
+function fakeEngine(): RunStarter & { started: { runId: string; flowSlug: string; inputs: Record<string, string>; limitUsd?: number; done?: boolean }[]; cancelled: string[]; paused: string[]; resumed: string[]; busy: boolean } {
   let n = 0
   const engine = {
     started: [] as { runId: string; flowSlug: string; inputs: Record<string, string>; limitUsd?: number; done?: boolean }[],
     cancelled: [] as string[],
+    paused: [] as string[],
+    resumed: [] as string[],
     busy: false,
     start: async (a: { flowSlug: string; inputs: Record<string, string>; limitUsd?: number }) => {
       if (engine.busy) return { ok: false as const, error: ENGINE_FULL }
@@ -45,11 +47,16 @@ function fakeEngine(): RunStarter & { started: { runId: string; flowSlug: string
       return { ok: true as const, runId }
     },
     hasRoom: () => !engine.busy,
-    cancel: (id: string) => {
-      engine.cancelled.push(id)
+    cancel: (id: string, suspend?: boolean) => {
+      ;(suspend ? engine.paused : engine.cancelled).push(id)
       return true
     },
-    resume: async () => ({ ok: false as const, error: 'no' })
+    resume: async (events: readonly RunEvent[]) => {
+      const id = events[0]?.runId
+      if (!id) return { ok: false as const, error: 'no' }
+      engine.resumed.push(id)
+      return { ok: true as const, runId: id }
+    }
   }
   return engine
 }
@@ -237,15 +244,24 @@ describe('PlanRunner', () => {
     expect(git(dir, 'log', '-1', '--format=%s')).toBe('Plan edited')
   })
 
-  it('stop cancels what is running; continue picks the work up', async () => {
+  it('pausing keeps each task on its own run, and Continue resumes that same run where it stopped', async () => {
     await startPlan()
     runner.stop('p')
-    expect(engine.cancelled).toEqual(['run-1', 'run-2'])
+    // Paused, not thrown away: the work stays on its branch, and the task keeps its run.
+    expect(engine.paused).toEqual(['run-1', 'run-2'])
+    expect(engine.cancelled).toEqual([])
     expect(runner.get('p')!.status).toBe('stopped')
-    runner.onEvent(finish('run-1', 'failed'))
-    expect(statusOf('1')).toBe('waiting')
-    await runner.resume('p')
+    const paused = (id: string): RunEvent[] => [{ type: 'run.started', at: 1, runId: id, projectId: 'p', projectName: 'demo', projectPath: dir, flowSlug: PLAN_TASK_FLOW, blueprint: { nodes: [], edges: [] }, inputs: {}, ceilingUsd: 5 } as unknown as RunEvent, finish(id, 'interrupted' as 'failed')]
+    events['run-1'] = paused('run-1')
+    events['run-2'] = paused('run-2')
+    runner.onEvent(events['run-1'][1])
     expect(statusOf('1')).toBe('running')
+    expect(runner.get('p')!.tasks[0].runId).toBe('run-1')
+    await runner.resume('p')
+    // The same runs go on: nothing new is started, so no task is built twice.
+    expect(engine.resumed).toEqual(['run-1', 'run-2'])
+    expect(engine.started).toHaveLength(2)
+    expect(runner.get('p')!.status).toBe('running')
   })
 
   it('remembers a plan across a restart, waiting for a person to continue', async () => {

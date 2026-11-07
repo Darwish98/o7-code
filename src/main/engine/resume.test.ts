@@ -131,6 +131,38 @@ describe('resume after the app closes', () => {
     expect(secondFake.reqs[0].resume).toBe(false)
   })
 
+  it('pauses a run while the app keeps going, and resumes that same run in the same engine', async () => {
+    // A plan paused by the person: the builder is mid-flight, and nothing else stops.
+    let first = true
+    const h = harness(
+      new Fake((req) => {
+        if (req.access === 'edit' && first) {
+          first = false
+          fs.writeFileSync(path.join(req.cwd, 'partial.txt'), 'half\n')
+          return hangUntilAborted(req)
+        }
+        if (req.access === 'edit') fs.writeFileSync(path.join(req.cwd, 'built.txt'), 'built\n')
+        return ok()
+      })
+    )
+    const r = await h.engine.start(args(pipeline(fileExists)))
+    if (!r.ok) throw new Error(r.error)
+    await waitFor(() => h.events.some((e) => e.type === 'node.started' && e.nodeId === 'build'))
+    h.engine.cancel(r.runId, true)
+    await h.engine.whenDone(r.runId)
+    expect(foldRun(h.events)!.status).toBe('interrupted')
+
+    const resumed = await h.engine.resume(h.store.read(r.runId))
+    if (!resumed.ok) throw new Error(resumed.error)
+    expect(resumed.runId).toBe(r.runId)
+    await h.engine.whenDone(r.runId)
+    const v = foldRun(h.events)!
+    expect(v.status).toBe('passed')
+    const files = git(repo, 'ls-tree', '-r', '--name-only', v.branch!)
+    expect(files).toContain('partial.txt')
+    expect(files).toContain('built.txt')
+  })
+
   it('resumes a run whose scratch directory survived a hard kill', async () => {
     const first = harness(new Fake((req) => (req.access === 'edit' ? hangUntilAborted(req) : ok())))
     const r = await first.engine.start(args(pipeline(fileExists)))

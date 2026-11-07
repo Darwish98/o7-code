@@ -2,7 +2,7 @@
 // for "what needs a human" can be tested without a window. See
 // planning/FLOOR_DESIGN.md for why work is organised into these four lanes.
 import type { PlanRunState, TaskRun } from './planRun'
-import { LAND_FLOW, PLAN_TASK_FLOW } from './patterns'
+import { LAND_FLOW, PLAN_QA_FLOW, PLAN_TASK_FLOW } from './patterns'
 import { isActive, type NodeState, type RunView } from './runs'
 
 export type Lane = 'needs' | 'planned' | 'running' | 'ready' | 'done'
@@ -388,14 +388,18 @@ export function deriveFloor(input: FloorInput): FloorModel {
     return isActive(r.status) || r.startedAt >= b.lastCommitAt ? r : undefined
   }
 
-  // Each plan task's current build run. An earlier try that failed is history once the task has
-  // moved on (tried again, or waiting for more money): the task's own card says where it stands.
+  // Each plan task's current build run. Any earlier try is history once the task has moved on
+  // (stopped, tried again, or waiting for more money): the task's own card says where it stands.
   const planProjects = new Set((input.plans ?? []).map((p) => p.projectId))
   const currentTries = new Set((input.plans ?? []).flatMap((p) => p.tasks.flatMap((t) => (t.runId ? [t.runId] : []))))
 
   for (const run of runs) {
     const isLand = run.flowSlug === LAND_FLOW
-    if (run.flowSlug === PLAN_TASK_FLOW && (run.status === 'failed' || run.status === 'budget') && planProjects.has(run.projectId) && !currentTries.has(run.runId)) continue
+    // A plan task is one card from start to landed: a try that was stopped, failed or ran out is not a
+    // card of its own once the task has moved on (waiting again, or on its next try).
+    if (run.flowSlug === PLAN_TASK_FLOW && !isActive(run.status) && planProjects.has(run.projectId) && !currentTries.has(run.runId)) continue
+    // Trying the result out is picked up again on Continue; a look stopped by a pause is not a result.
+    if (run.flowSlug === PLAN_QA_FLOW && run.status === 'cancelled' && planProjects.has(run.projectId)) continue
     // Testing a merge for a pull request moved nothing. GitHub lands it; the task's own card tells that story.
     if (isLand && run.status === 'passed' && !run.blueprint.nodes.some((n) => n.kind === 'land')) continue
     if (isLand) {
@@ -407,7 +411,11 @@ export function deriveFloor(input: FloorInput): FloorModel {
       // card for a landing that has since succeeded is noise, not a to-do.
       if (landByBranch.get(key) !== run) continue
     }
-    const item = runItem(run, acknowledged)
+    let item = runItem(run, acknowledged)
+    // A plan task paused mid-build is not in trouble: it waits in Planned, and Continue picks it up where it stopped.
+    if (run.flowSlug === PLAN_TASK_FLOW && run.status === 'interrupted' && currentTries.has(run.runId)) {
+      item = { ...item, lane: 'planned', subtitle: 'Paused', reasons: [], priority: 10 }
+    }
     // A finished run whose branch is still unmerged is represented by that
     // branch in "Ready to land", not twice.
     if (!isLand && item.lane === 'done' && run.status === 'passed' && run.branch && branchKeys.has(`${run.projectId}:${run.branch}`)) continue
@@ -427,6 +435,9 @@ export function deriveFloor(input: FloorInput): FloorModel {
   for (const b of branches) {
     const key = `${b.projectId}:${b.branch}`
     const run = runByBranch.get(key)
+    // A plan task's branch is the task only once its build has passed: while it builds or is paused, its run
+    // card is the task, and the branch of a try it moved on from is not work to land.
+    if (run && run.flowSlug === PLAN_TASK_FLOW && planProjects.has(run.projectId) && (!currentTries.has(run.runId) || run.status !== 'passed')) continue
     const authorSessions = sessionsOf.get(key) ?? []
     const authors = [...(run ? [`${run.blueprint.name} run`] : []), ...authorSessions.map((s) => s.name)]
     const landRun = landFor(key)

@@ -47,7 +47,10 @@ const MAX_LAND_ATTEMPTS = 3
 
 export interface RunStarter {
   start(a: { limitUsd?: number; projectId: string; projectName: string; projectPath: string; flowSlug: string; blueprint: Blueprint; inputs: Record<string, string> }): Promise<{ ok: true; runId: string } | { ok: false; error: string }>
-  cancel(runId: string): boolean
+  /** `suspend`: stop it so it can be resumed later, as when the app closes, instead of ending it. */
+  cancel(runId: string, suspend?: boolean): boolean
+  /** Resolves once a run has fully wound down. */
+  whenDone?(runId: string): Promise<void>
   hasRoom(): boolean
   resume(events: readonly RunEvent[]): Promise<{ ok: true; runId: string } | { ok: false; error: string }>
 }
@@ -212,17 +215,21 @@ export class PlanRunner {
   stop(projectId: string): void {
     const run = this.runs.get(projectId)
     if (!run) return
-    const ids = run.tasks.flatMap((t) => (t.status === 'running' && t.runId ? [t.runId] : t.status === 'landing' && t.landRunId ? [t.landRunId] : []))
-    if (run.qa?.status === 'running' && run.qa.runId) ids.push(run.qa.runId)
+    // A task being built is paused, not thrown away: its work is kept on its branch, and Continue resumes
+    // that same run (same task, branch and session) where it stopped. Landing and looking start over.
+    const building = run.tasks.flatMap((t) => (t.status === 'running' && t.runId ? [t.runId] : []))
+    const ending = run.tasks.flatMap((t) => (t.status === 'landing' && t.landRunId ? [t.landRunId] : []))
+    if (run.qa?.status === 'running' && run.qa.runId) ending.push(run.qa.runId)
     this.put({
       ...run,
       status: 'stopped',
       // A look that was cut short is taken again on Continue.
       ...(run.qa?.status === 'running' ? { qa: { ...run.qa, status: 'idle' as const, runId: undefined, round: Math.max(0, run.qa.round - 1) } } : {}),
-      tasks: run.tasks.map((t) => (t.status === 'running' ? { ...t, status: 'waiting' as const, runId: undefined, groupOf: undefined } : t.status === 'landing' && t.landRunId ? { ...t, landRunId: undefined } : t))
+      tasks: run.tasks.map((t) => (t.status === 'landing' && t.landRunId ? { ...t, landRunId: undefined } : t))
     })
     this.clearTimer(projectId)
-    for (const id of ids) this.deps.engine.cancel(id)
+    for (const id of building) this.deps.engine.cancel(id, true)
+    for (const id of ending) this.deps.engine.cancel(id)
   }
 
   /** Picks the run up again. A higher limit, when given, buys another go for every task that ran out of money. */
@@ -245,11 +252,14 @@ export class PlanRunner {
     for (const t of next.tasks) {
       const id = t.status === 'running' ? t.runId : t.status === 'landing' ? t.landRunId : undefined
       if (!id) continue
+      // A run paused a moment ago may still be winding down: let it finish pausing first.
+      if (foldRun(this.deps.readEvents(id))?.status === 'running') await this.deps.engine.whenDone?.(id)
       const events = this.deps.readEvents(id)
       const view = foldRun(events)
       if (view && view.status === 'interrupted') {
         const r = await this.deps.engine.resume(events)
-        if (!r.ok) next = this.patch(next, t.key, t.status === 'running' ? { status: 'failed', reason: r.error } : { landRunId: undefined })
+        // One that cannot be picked up (no room yet, or nothing left to spend) waits and is built again, rather than failing.
+        if (!r.ok) next = this.patch(next, t.key, t.status === 'running' ? { status: 'waiting', runId: undefined, groupOf: undefined, reason: undefined } : { landRunId: undefined })
       } else if (view && view.status !== 'running' && view.status !== 'awaiting') {
         this.runs.set(projectId, next)
         this.onEvent(events[events.length - 1])

@@ -87,6 +87,28 @@ describe('lanes', () => {
     expect(again.byLane.planned.map((i) => i.title)).toEqual(['Build it'])
   })
 
+  it('keeps a plan task one card through a pause and a continue: never in Done with errors, never twice', () => {
+    const plan = initialRun(parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), { projectId: 'p1', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 5 }, 1)
+    // Paused: its run was stopped, and the task waits again with no run.
+    const stopped = { ...makeRun({ end: 'cancelled', buildFailed: true }), flowSlug: PLAN_TASK_FLOW }
+    const paused = { ...plan, status: 'stopped' as const }
+    const p = derive({ runs: [stopped], plans: [paused] })
+    expect(p.items.map((i) => i.lane)).toEqual(['planned'])
+    // Continued: the same task on its next try, in Running, and only there.
+    const next = { ...makeRun({ end: null }), flowSlug: PLAN_TASK_FLOW }
+    const running = { ...plan, tasks: plan.tasks.map((t) => ({ ...t, status: 'running' as const, runId: next.runId })) }
+    const c = derive({ runs: [stopped, next], plans: [running] })
+    expect(c.items.map((i) => [i.lane, i.run?.runId])).toEqual([['running', next.runId]])
+  })
+
+  it('shows a task paused mid-build as Paused in Planned, with no second card for its branch', () => {
+    const plan = initialRun(parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), { projectId: 'p1', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 5 }, 1)
+    const paused = { ...makeRun({ end: 'interrupted', branch: 'agentship/aaa-build' }), flowSlug: PLAN_TASK_FLOW }
+    const state = { ...plan, status: 'stopped' as const, tasks: plan.tasks.map((t) => ({ ...t, status: 'running' as const, runId: paused.runId })) }
+    const f = derive({ runs: [paused], plans: [state], branches: [branch({ branch: 'agentship/aaa-build' })] })
+    expect(f.items.map((i) => [i.lane, i.subtitle, i.kind])).toEqual([['planned', 'Paused', 'run']])
+  })
+
   it('shows nothing of a project that is no longer on the Floor', () => {
     const kept = makeRun({ end: 'failed', gatePass: false, project: 'p1' })
     const removed = makeRun({ end: 'failed', gatePass: false, project: 'gone' })
