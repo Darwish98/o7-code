@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parsePlan } from './planGraph'
-import { canContinue, chainFrom, handoffFor, hitUsageLimit, initialRun, kindOf, landedOf, nextToLand, overallStatus, qaVerdict, readyToStart, retryTask, settle, statusLine, syncPlan, wantsQa, type PlanRunState, type TaskStatus } from './planRun'
+import { canContinue, chainFrom, groupSize, handoffFor, hitUsageLimit, polishLabel, initialRun, kindOf, landedOf, nextToLand, overallStatus, qaVerdict, readyToStart, retryTask, settle, statusLine, syncPlan, wantsQa, type PlanRunState, type TaskStatus } from './planRun'
 
 const TEXT = `- [ ] 1. **Scaffold.**
       Needs: none
@@ -326,5 +326,24 @@ describe('picking a plan up again', () => {
     expect(canContinue(limited)).toBe(true)
     // A task that failed for real still needs a person, not Continue.
     expect(canContinue({ ...put(start(), '1', 'failed', { reason: 'Tests failed' }), status: 'blocked' })).toBe(false)
+  })
+})
+
+describe('what a group and a polish task cost to think about', () => {
+  it('sizes a group by its biggest task, not as large just for being a group', () => {
+    expect(groupSize(['S', 'S'])).toBe('S')
+    expect(groupSize(['S', 'M'])).toBe('M')
+    expect(groupSize(['M', 'L', 'S'])).toBe('L')
+    // Three small ones in one session are a medium piece of work.
+    expect(groupSize(['S', 'S', 'S'])).toBe('M')
+    expect(groupSize(['M'])).toBe('M')
+  })
+
+  it('never lets a polish task call itself a foundation, the first version, or large', () => {
+    expect(polishLabel('core', 'L')).toEqual({ kind: 'feature', size: 'M' })
+    expect(polishLabel('slice', 'S')).toEqual({ kind: 'feature', size: 'S' })
+    expect(polishLabel('polish', 'M')).toEqual({ kind: 'polish', size: 'M' })
+    expect(polishLabel(undefined, undefined)).toEqual({ kind: 'polish', size: 'S' })
+    expect(polishLabel('mechanical', 'S')).toEqual({ kind: 'mechanical', size: 'S' })
   })
 })

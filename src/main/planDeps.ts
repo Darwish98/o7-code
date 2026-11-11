@@ -64,6 +64,8 @@ export async function inferNeeds(adapter: AgentAdapter, cwd: string, tasks: read
     cwd,
     sessionId: crypto.randomUUID(),
     resume: false,
+    // A one-shot question: nothing to resume, and not an agent anyone should see at work.
+    ephemeral: true,
     model: 'haiku',
     access: 'read',
     tools: [],

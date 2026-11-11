@@ -38,6 +38,11 @@ export interface StepRequest {
   fallbackModels?: string[]
   /** Told, in a short line, what the agent is doing as it does it ("Searching the web for ..."). */
   onActivity?: (line: string) => void
+  /**
+   * A one-shot helper call nobody will look at or resume (reading usage, working out dependencies):
+   * no session is saved, and it stays off the board and out of Live.
+   */
+  ephemeral?: boolean
 }
 
 export interface StepResult {
@@ -110,8 +115,10 @@ export interface LeanFlags {
   fallback: boolean
   /** `stream-json`: what the agent does, and the plan's live usage, arrive as it works. */
   stream: boolean
+  /** `--no-session-persistence`: a helper call leaves no transcript behind. */
+  noPersist: boolean
 }
-export const NO_LEAN: LeanFlags = { excludeDynamic: false, noSlash: false, strictMcp: false, tools: false, appendFile: false, effort: false, cumulativeCost: false, fallback: false, stream: false }
+export const NO_LEAN: LeanFlags = { excludeDynamic: false, noSlash: false, strictMcp: false, tools: false, appendFile: false, effort: false, cumulativeCost: false, fallback: false, stream: false, noPersist: false }
 
 /** Exported for tests. `claude --version` prints e.g. "2.1.310 (Claude Code)". */
 export function reportsCumulativeCost(version: string): boolean {
@@ -140,6 +147,7 @@ export function detectLean(): Promise<LeanFlags> {
         effort: has('--effort'),
         fallback: has('--fallback-model'),
         stream: has('stream-json'),
+        noPersist: has('--no-session-persistence'),
         cumulativeCost: reportsCumulativeCost(String(version ?? ''))
       }))
     })
@@ -160,6 +168,7 @@ export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN, sta
   if (req.effort && lean.effort) args.push('--effort', req.effort)
   if (lean.fallback && req.fallbackModels?.length) args.push('--fallback-model', req.fallbackModels.join(','))
   if (stableFile) args.push('--append-system-prompt-file', stableFile)
+  if (req.ephemeral && lean.noPersist && !req.resume) args.push('--no-session-persistence')
   if (lean.excludeDynamic) args.push('--exclude-dynamic-system-prompt-sections')
   // Skills and MCP tools are only kept for a step that was explicitly given one.
   const skills = Boolean(req.pluginDirs?.length) || req.tools.some((t) => toolName(t) === 'Skill')
@@ -352,7 +361,8 @@ ${req.prompt}` : req.prompt
       const child = spawn(bin, [...prefix, ...buildClaudeArgs(req, lean, stable)], {
         cwd: req.cwd,
         windowsHide: true,
-        env: projectEnv({ ...process.env, ...req.env }, req.cwd),
+        // A helper call tells the hook bridge to stay silent, so it never shows as an agent at work.
+        env: projectEnv({ ...process.env, ...req.env, ...(req.ephemeral ? { AGENT_SHIP_QUIET: '1' } : {}) }, req.cwd),
         stdio: ['pipe', 'pipe', 'pipe'],
         detached: process.platform !== 'win32'
       })

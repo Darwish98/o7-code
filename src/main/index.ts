@@ -63,16 +63,18 @@ function reportUsage(u: PlanUsage): void {
 const claudeAdapter = (): ClaudeCodeAdapter => new ClaudeCodeAdapter({ onUsage: reportUsage })
 
 /** Older than this, and nothing has run to refresh it, the usage is read with one tiny call. */
-const USAGE_STALE_MS = 10 * 60_000
+const USAGE_STALE_MS = 15 * 60_000
 let probing = false
 
 /** A one-word Haiku call, for its usage report: it costs a few tenths of a cent of the plan. */
 async function probeUsage(): Promise<void> {
   if (probing || (planUsage && Date.now() - planUsage.at < USAGE_STALE_MS)) return
   if ((engine?.activeRunIds().length ?? 0) > 0) return // running work reports usage by itself
+  if (usageGate?.current()) return // out of Claude: the wait already knows when it resets, and a call would only be refused
   probing = true
   try {
-    await claudeAdapter().run({ prompt: 'Reply with the single word OK.', cwd: os.tmpdir(), sessionId: crypto.randomUUID(), resume: false, model: 'haiku', access: 'read', tools: [], maxUsd: 0.05, jsonSchema: '', env: {}, timeoutMs: 60_000, signal: new AbortController().signal })
+    // No saved session and nothing on the board: measured, it costs about $0.0007 and leaves no transcript.
+    await claudeAdapter().run({ prompt: 'Reply with the single word OK.', ephemeral: true, cwd: os.tmpdir(), sessionId: crypto.randomUUID(), resume: false, model: 'haiku', access: 'read', tools: [], maxUsd: 0.05, jsonSchema: '', env: {}, timeoutMs: 60_000, signal: new AbortController().signal })
   } finally {
     probing = false
   }
@@ -363,7 +365,8 @@ function registerIpcHandlers(): void {
 
   // Runs. The renderer names a project and a flow; the engine reads the
   // blueprint from disk itself, so it only ever executes what is in the repo.
-  ipcMain.handle('runs:list', () => runStore?.list() ?? [])
+  // Every run the board can show: Done keeps finished work however old, so it is not cut to the newest few.
+  ipcMain.handle('runs:list', () => runStore?.list(1000) ?? [])
   /** What `{{base}}` and `{{test}}` should be for a project: its own base branch and the test command found in it. */
   const projectDefaults = async (projectPath: string): Promise<{ base: string; test: string; testSource: string }> => {
     const git = await gitState(projectPath)

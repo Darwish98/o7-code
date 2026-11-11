@@ -26,6 +26,8 @@ import {
   readyToStart,
   retryTask,
   hitUsageLimit,
+  groupSize,
+  polishLabel,
   settle,
   sizeOf,
   spentOf,
@@ -387,7 +389,7 @@ export class PlanRunner {
         for (const id of chain) taken.add(id)
         const group = chain.map((id) => byId.get(id)!)
         const kind = heaviest(group.map(kindOf))
-        const size = group.length > 1 ? 'L' : sizeOf(plan)
+        const size = groupSize(group.map(sizeOf))
         // A task tried before starts where its last try ended up; one of a kind that needed more before starts there too.
         const tries = t.tries ?? 0
         const retried = tries ? route({ role: 'build', quality: run.quality, kind, size, attempt: tries + 1 }) : undefined
@@ -510,7 +512,7 @@ export class PlanRunner {
       let prev: string | null = null
       // In a chain, so one round's polish is built in order and each sees the last.
       for (const t of answer.tasks.slice(0, QA_MAX_TASKS)) {
-        const added = addTask(text, t.title, t.doneWhen, prev ? [prev] : [], { detail: t.detail, inApp: t.inApp, kind: t.kind, size: t.size })
+        const added = addTask(text, t.title, t.doneWhen, prev ? [prev] : [], { detail: t.detail, inApp: t.inApp, ...polishLabel(t.kind, t.size) })
         text = added.text
         prev = added.id
       }

@@ -54,7 +54,6 @@ export interface World {
   agents: Agent[]
   projects: Project[]
   settings: Settings
-  weeklyTokens: number
   refreshProjects: () => Promise<void>
   /** Takes a project off the Floor (registered or only discovered). Files are untouched. */
   removeRoom: (room: Room) => Promise<void>
@@ -77,7 +76,6 @@ export function useAgentWorld(): World {
   const [live, setLive] = useState<Map<string, LiveRecord>>(new Map())
   const [gitStates, setGitStates] = useState<Map<string, GitState>>(new Map())
   const [settings, setSettings] = useState<Settings>({ weeklyTokenBudget: 50_000_000 })
-  const [weeklyTokens, setWeeklyTokens] = useState(0)
   // Re-render on a timer so "live" decays and "last active" stays truthful
   // even when nothing new arrives.
   const [, setTick] = useState(0)
@@ -106,18 +104,14 @@ export function useAgentWorld(): World {
     setRunning(alive)
   }, [])
 
-  const refreshUsage = useCallback(async () => {
-    const usage = await window.agentShip.weeklyUsage()
-    setWeeklyTokens(usage.weeklyTokens)
-  }, [])
-
+  // The week's tokens used to be added up from every transcript once a minute, for an estimate the
+  // live usage meters replaced: that scan is gone.
   useEffect(() => {
     void refreshProjects()
     void refreshSessions()
-    void refreshUsage()
     void window.agentShip.getSettings().then(setSettings)
     void window.agentShip.getHidden().then(setHiddenState)
-  }, [refreshProjects, refreshSessions, refreshUsage])
+  }, [refreshProjects, refreshSessions])
 
   // Hook events from Claude Code, relayed by the local bridge.
   useEffect(() => {
@@ -134,15 +128,14 @@ export function useAgentWorld(): World {
   }, [])
 
   useEffect(() => {
+    // Kept going while the window is in the background: the board is how a session needing you is noticed.
     const sessionTimer = setInterval(() => void refreshSessions(), 10_000)
-    const usageTimer = setInterval(() => void refreshUsage(), 60_000)
     const tickTimer = setInterval(() => setTick((t) => t + 1), 15_000)
     return () => {
       clearInterval(sessionTimer)
-      clearInterval(usageTimer)
       clearInterval(tickTimer)
     }
-  }, [refreshSessions, refreshUsage])
+  }, [refreshSessions])
 
   // --- rooms -------------------------------------------------------------
 
@@ -335,7 +328,8 @@ export function useAgentWorld(): World {
           // A path that vanished or isn't a repo - just leave it out.
         }
       }
-      if (!cancelled) setGitStates(next)
+      // The same answer as last time keeps the same map, so nothing is drawn again for it.
+      if (!cancelled) setGitStates((prev) => (JSON.stringify([...prev]) === JSON.stringify([...next]) ? prev : next))
     }
 
     void poll()
@@ -384,7 +378,6 @@ export function useAgentWorld(): World {
     agents,
     projects,
     settings,
-    weeklyTokens,
     refreshProjects,
     removeRoom,
     refreshSessions,

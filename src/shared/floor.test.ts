@@ -258,10 +258,30 @@ describe('sessions', () => {
     expect(f.byLane.ready[0].authors).toEqual(['atlas'])
   })
 
-  it('shows recent idle sessions in Done and counts, rather than drops, old ones', () => {
+  it('keeps finished sessions and runs in Done however old they are', () => {
     const f = derive({ sessions: [session({ live: false, lastActive: NOW - HOUR }), session({ live: false, lastActive: NOW - 5 * DAY })] })
-    expect(f.byLane.done).toHaveLength(1)
-    expect(f.hiddenOlder).toBe(1)
+    expect(f.byLane.done).toHaveLength(2)
+    const old = makeRun({ end: 'passed', startedAt: NOW - 30 * DAY })
+    expect(derive({ runs: [old] }).byLane.done.map((i) => i.run?.runId)).toEqual([old.runId])
+  })
+
+  it('shows a landed task as one card: its landing goes on the run that built it', () => {
+    const built = makeRun({ end: 'passed', branch: 'agentship/abc-build', startedAt: NOW - 3 * DAY })
+    const landing = foldRun([
+      { type: 'run.started', at: NOW - 2 * DAY, runId: 'land-1', projectId: 'p1', projectName: 'repo', projectPath: '/r', flowSlug: LAND_FLOW, blueprint: buildLandBlueprint({ branch: 'agentship/abc-build', base: 'main', testCommand: 'npm test', resolveConflicts: true }), inputs: { branch: 'agentship/abc-build' }, ceilingUsd: 1 },
+      { type: 'run.finished', at: NOW - 2 * DAY + 5, runId: 'land-1', status: 'passed', reason: 'Landed' }
+    ] as RunEvent[])!
+    const f = derive({ runs: [built, landing] })
+    expect(f.byLane.done.map((i) => i.run?.runId)).toEqual([built.runId])
+    expect(f.byLane.done[0].landRun?.runId).toBe('land-1')
+  })
+
+  it('draws a paused run as paused, not failed', () => {
+    const paused = makeRun({ end: 'interrupted', buildFailed: true })
+    const build = derive({ runs: [paused] }).items[0].pipeline.find((s) => s.id === 'build')!
+    expect(build.state).toBe('paused')
+    const failed = makeRun({ end: 'failed', buildFailed: true })
+    expect(derive({ runs: [failed] }).items[0].pipeline.find((s) => s.id === 'build')!.state).toBe('failed')
   })
 
   it('says what a blocked session is waiting for', () => {

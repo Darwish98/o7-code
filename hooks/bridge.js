@@ -27,6 +27,10 @@ function targetOf(input) {
   return pick ? pick.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
 }
 
+// The app's own helper calls (reading usage, working out dependencies) are not agents at work:
+// they say nothing, so they never appear on the board or in Live.
+if (process.env.AGENT_SHIP_QUIET) process.exit(0);
+
 let raw = '';
 process.stdin.on('data', (chunk) => (raw += chunk));
 process.stdin.on('end', () => {

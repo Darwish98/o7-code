@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { addTask, analyzeGraph, applyNeeds, editTask, normalizePlan, parsePlan, removeTask, type PlanTask, type TaskEdit } from '../../../shared/planGraph'
 import { landedOf, spentOf, statusLine, tokensOf, type LandVia, type PlanRunState, type TaskRun, type TaskStatus } from '../../../shared/planRun'
+import { estimateLine, estimatePlan, limitTooLow } from '../../../shared/estimate'
 import { parseQuality, type Quality } from '../../../shared/router'
 import { formatUsd } from '../../../shared/runs'
 import { Icon, type IconName } from '../components/Icon'
@@ -234,6 +235,10 @@ export function PlanMap({
     setAccess(await window.agentShip.githubAccess(projectId))
   }
 
+  // What this plan will probably cost at the chosen quality, before anything is approved.
+  const estimate = useMemo(() => estimatePlan(tasks, quality, run), [tasks, quality, run])
+  const tooLow = limitTooLow(estimate, Number(limit) || 0)
+
   // A finished run counts as done, unless the plan has since grown a task it never had.
   const open = tasks.filter((t) => !t.done && !run?.tasks.some((r) => r.key === t.key && r.status === 'landed'))
   const current = tasks.find((t) => t.id === selected) ?? null
@@ -354,6 +359,16 @@ export function PlanMap({
               <option value={3}>3</option>
             </select>
           </label>
+          {estimate.tasks > 0 && (
+            <span
+              className={`pm-estimate${tooLow ? ' pm-estimate-low' : ''}`}
+              role="status"
+              title={`A rough range at API prices for the ${estimate.tasks} task${estimate.tasks === 1 ? '' : 's'} left, from what real runs cost${estimate.calibrated ? ', corrected by what this project has spent so far' : ''}. On a Pro or Max plan you are not charged this.`}
+            >
+              <Icon name={tooLow ? 'alert' : 'receipt'} size={13} />
+              {tooLow ? `${estimateLine(estimate)}. A $${limit} limit will probably stop it early.` : estimateLine(estimate)}
+            </span>
+          )}
           {via === 'pr' && access && !access.ok && (
             <div className="pm-access" role="alert">
               <Icon name="alert" size={14} /> <span>{access.reason}</span>

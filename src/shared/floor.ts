@@ -10,7 +10,7 @@ export const LANES: readonly Lane[] = ['needs', 'planned', 'running', 'ready', '
 
 /** A branch older than this is probably somebody's abandoned experiment. */
 export const STALE_BRANCH_MS = 14 * 24 * 60 * 60 * 1000
-/** How long a finished thing stays visible in "Done". */
+/** How long after a landing a session is still told as the one Agent Ship landed. Done itself keeps everything. */
 export const DONE_WINDOW_MS = 24 * 60 * 60 * 1000
 
 export interface SessionLite {
@@ -67,7 +67,7 @@ export type Verification =
 
 export type StageId = 'build' | 'test' | 'merge' | 'land'
 /** `manual`: it happened, but by your hand and outside Agent Ship. Not the same as passed. */
-export type StageState = NodeState | 'skipped' | 'manual'
+export type StageState = NodeState | 'skipped' | 'manual' | 'paused'
 
 /** One step of a task's life. A task is often several real sessions and runs
  *  (the author, its gate, the landing run); the four stages tell them as one
@@ -126,7 +126,6 @@ export interface FloorModel {
   items: WorkItem[]
   byLane: Record<Lane, WorkItem[]>
   /** Sessions too old to show; surfaced as a count so nothing silently vanishes. */
-  hiddenOlder: number
   spendTodayUsd: number
   attentionByProject: Map<string, number>
 }
@@ -207,7 +206,10 @@ export function pipelineForRun(run: RunView): PipelineStage[] {
     // A landing run starts from finished work: building happened before it.
     if (id === 'build' && run.flowSlug === LAND_FLOW) return stage('build', 'passed', 'Built before landing.')
     if (g.names.length === 0) return stage(id, 'skipped', 'Not part of this flow.')
-    return stage(id, aggregate(g.states), g.names.join(', '))
+    const state = aggregate(g.states)
+    // A paused run did not fail: the step it was on is paused, and picks up where it stopped.
+    if (run.status === 'interrupted' && (state === 'failed' || state === 'running')) return stage(id, 'paused', `${g.names.join(', ')}: paused. Its work is kept.`)
+    return stage(id, state, g.names.join(', '))
   })
 }
 
@@ -393,6 +395,8 @@ export function deriveFloor(input: FloorInput): FloorModel {
   const planProjects = new Set((input.plans ?? []).map((p) => p.projectId))
   const currentTries = new Set((input.plans ?? []).flatMap((p) => p.tasks.flatMap((t) => (t.runId ? [t.runId] : []))))
 
+  /** A run's own landing, when it landed: shown on that run's card. */
+  const landedBy = new Map<string, RunView>()
   for (const run of runs) {
     const isLand = run.flowSlug === LAND_FLOW
     // A plan task is one card from start to landed: a try that was stopped, failed or ran out is not a
@@ -410,6 +414,13 @@ export function deriveFloor(input: FloorInput): FloorModel {
       // Likewise one that a later attempt at the same branch replaced: a red
       // card for a landing that has since succeeded is noise, not a to-do.
       if (landByBranch.get(key) !== run) continue
+      // A finished landing of work a run built is the end of that run's task, not a task of its own:
+      // it goes on that run's card, so one piece of work is one card.
+      const built = runByBranch.get(key)
+      if (run.status === 'passed' && built && built.flowSlug !== LAND_FLOW && built !== run) {
+        landedBy.set(built.runId, run)
+        continue
+      }
     }
     let item = runItem(run, acknowledged)
     // A plan task paused mid-build is not in trouble: it waits in Planned, and Continue picks it up where it stopped.
@@ -419,8 +430,16 @@ export function deriveFloor(input: FloorInput): FloorModel {
     // A finished run whose branch is still unmerged is represented by that
     // branch in "Ready to land", not twice.
     if (!isLand && item.lane === 'done' && run.status === 'passed' && run.branch && branchKeys.has(`${run.projectId}:${run.branch}`)) continue
-    if (item.lane === 'done' && now - item.updatedAt > DONE_WINDOW_MS) continue
     items.push(item)
+  }
+  // Each landed run carries its landing: Build and Test from the run, Merge and Land from the landing.
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]
+    const landing = it.run && landedBy.get(it.run.runId)
+    if (!landing) continue
+    const [build, test] = it.pipeline
+    const landed = pipelineForRun(landing)
+    items[i] = { ...it, landRun: landing, pipeline: [build, test, landed[2], landed[3]], updatedAt: Math.max(it.updatedAt, landing.endedAt ?? landing.startedAt) }
   }
 
   for (const plan of input.plans ?? []) items.push(...planItems(plan))
@@ -531,7 +550,6 @@ export function deriveFloor(input: FloorInput): FloorModel {
     return found
   }
 
-  let hiddenOlder = 0
   for (const raw of sessions) {
     const owns = owner.get(raw.cwd)?.sessionId === raw.sessionId
     const s: SessionLite = owns ? raw : { ...raw, dirtyFiles: 0, aheadCommits: 0 }
@@ -573,10 +591,9 @@ export function deriveFloor(input: FloorInput): FloorModel {
       // That is the next thing to do, so it belongs with finished work. It goes
       // last: it cannot be landed until it is committed.
       items.push({ ...base, lane: 'ready', subtitle: pendingWork(s), reasons: [], priority: -2 })
-    } else if (now - s.lastActive <= DONE_WINDOW_MS) {
-      items.push({ ...base, lane: 'done', reasons: [], priority: 0 })
     } else {
-      hiddenOlder++
+      // Finished work stays on the board, however old: Done is the record of what was done.
+      items.push({ ...base, lane: 'done', reasons: [], priority: 0 })
     }
   }
 
@@ -617,7 +634,7 @@ export function deriveFloor(input: FloorInput): FloorModel {
   const today = startOfDay(now)
   const spendTodayUsd = runs.filter((r) => r.startedAt >= today || isActive(r.status)).reduce((sum, r) => sum + r.spentUsd, 0)
 
-  return { items: tasks, byLane, hiddenOlder, spendTodayUsd, attentionByProject }
+  return { items: tasks, byLane, spendTodayUsd, attentionByProject }
 }
 
 const LANE_RANK: Record<Lane, number> = { needs: 3, running: 2, ready: 1, planned: 0, done: 0 }

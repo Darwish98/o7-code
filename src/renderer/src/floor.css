@@ -895,6 +895,13 @@
   background: var(--needs);
 }
 
+/* Paused, not failed: a calm mark, its work kept. */
+.trk-paused {
+  color: var(--text-muted);
+  background: var(--surface-alt);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
 .trk-skipped {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--border);
@@ -2009,6 +2016,16 @@ button.pl-stage {
 
 .pl-awaiting .pl-dot {
   background: var(--needs);
+}
+
+.pl-paused {
+  color: var(--text-muted);
+  border-color: var(--border-strong);
+  background: var(--surface-alt);
+}
+
+.pl-paused .pl-dot {
+  background: var(--text-muted);
 }
 
 .pl-manual {
@@ -3213,4 +3230,55 @@ button.pl-stage:hover {
 /* With the plan offered, four ways to run it sit two by two. */
 .nt-modes-4 {
   grid-template-columns: repeat(2, 1fr);
+}
+
+/* The plan's likely cost, said before anything is approved. */
+.pm-estimate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-end;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  background: var(--surface-alt);
+  border-radius: 7px;
+}
+
+.pm-estimate-low {
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+}
+
+/* Something this machine needs is missing: said once, at the top of the board, with the fix. */
+.fl-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+  border: 1px solid var(--needs-border);
+  border-radius: 12px;
+}
+
+.fl-setup-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.fl-setup-item > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.fl-setup-item .btn {
+  text-decoration: none;
+  white-space: nowrap;
 }

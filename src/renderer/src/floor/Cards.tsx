@@ -127,6 +127,8 @@ export function signalOf(item: WorkItem): { tone: Tone; icon: IconName; text: st
   const run = item.run
   const s = item.session
   if (item.lane === 'planned') {
+    // A task paused mid-build: its work is kept, and Continue picks it up.
+    if (run?.status === 'interrupted') return { tone: 'muted', icon: 'pause', text: 'Paused. Continue the plan to pick it up.' }
     const blocked = item.planTask?.status === 'blocked'
     return { tone: blocked ? 'bad' : 'muted', icon: blocked ? 'alert' : 'clock', text: item.planTask?.reason ?? 'Next up' }
   }

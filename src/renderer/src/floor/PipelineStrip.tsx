@@ -9,7 +9,8 @@ const STATE_TEXT: Record<StageState, string> = {
   failed: 'failed',
   awaiting: 'waiting for you',
   skipped: 'not part of this',
-  manual: 'done by hand, outside Agent Ship'
+  manual: 'done by hand, outside Agent Ship',
+  paused: 'paused'
 }
 
 const STAGE_ICON: Record<StageId, IconName> = { build: 'code', test: 'flask', merge: 'merge', land: 'flag' }
@@ -18,7 +19,7 @@ const STAGE_ICON: Record<StageId, IconName> = { build: 'code', test: 'flask', me
 function glyph(s: PipelineStage): IconName {
   if (s.state === 'passed' || s.state === 'manual') return 'check'
   if (s.state === 'failed') return 'x'
-  if (s.state === 'awaiting') return 'pause'
+  if (s.state === 'awaiting' || s.state === 'paused') return 'pause'
   return STAGE_ICON[s.id]
 }
 

@@ -148,7 +148,9 @@ export function InterviewPane({
   if (phase === 'intro') {
     return (
       <>
-        <p className="rd-note">One question at a time, until {projectName} has a full plan. Up to about $1.50. Nothing is written until you approve it.</p>
+        <p className="rd-note">
+          Three concepts to pick from, then one question at a time, until {projectName} has a full plan. Usually $1 to $3 of work at API prices; it stops at $8. Nothing is written until you approve it.
+        </p>
         <label className="modal-field">
           What do you want to build?
           <textarea rows={4} autoFocus placeholder="As rough as you like. e.g. A tool that tells me which of my branches are safe to delete." value={idea} onChange={(e) => setIdea(e.target.value)} />

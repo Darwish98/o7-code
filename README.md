@@ -15,9 +15,11 @@ limit you set.
 - **The Board** - mission control over every project, organised by what a person should do next: *Needs you*,
   *Running*, *Ready to land*, *Done*. One task is one card, whether it began as a session, a flow run or a branch,
   and every card is a receipt: titled by what was asked, with a Build/Test/Merge/Land track, whether a gate
-  verified the work, what it cost, and at most one next action. **New task** (`N`) starts work as *Verified*
-  (gated pipeline), *Best of 3* (tournament) or *Quick* (plain session). `/` filters, `j`/`k` move between cards.
-  (In the code and older docs the Board is called the Floor.)
+  verified the work, what it cost, and at most one next action. **New task** (`N`) is the one place work starts:
+  *Into the plan* (a planner places it in the project's plan with its dependencies), *Verified* (gated pipeline),
+  *Best of 3* (tournament), *Quick* (plain session), or one of your own playbooks. `/` filters, `j`/`k` move
+  between cards. A project's bar holds one control, its **Plan**: where it stands, and **Continue** when it
+  stopped short. (In the code and older docs the Board is called the Floor.)
 - **Live** - every agent at work, and one up close: what it was asked, what it says, each tool call and its
   result, its own todo list and the files it touched, read live from its transcript. You can **send it a note**
   (it reads it after its current step), **pause** it before its next action and allow or refuse that action with a
@@ -26,15 +28,20 @@ limit you set.
 - **Playbooks** - repeatable orchestrations (agents, gates, fan-out/join, merge, land), saved as plain JSON in
   `<repo>/.agentship/flows/` so a team shares them. Each card shows its steps, what it guarantees and its last run;
   the node editor (formerly "Blueprints") opens from Edit or Customize and lights up while a playbook runs.
-- **Autopilot** - a switch on each project that opens its plan map. Approve the plan and agents build every task in
-  dependency order, each in its own branch with only its own task as context; tests and an independent reviewer check
-  each one, and finished work lands one task at a time. The earlier one-session loop is still a playbook template.
-- **Interview** - for a project with no plan, an agent interviews you (one question at a time, with options and a
-  live "plan so far" panel) and writes `planning/OVERVIEW.md`, `DESIGN.md` and `PLAN.md` after you approve a preview.
+- **The plan** - a map of every task and what it waits for, with the likely cost shown before you approve. Agents
+  then build every task in dependency order, each in its own branch: a first usable version alone, then the rest in
+  parallel. A router picks each step's model and effort from your quality setting (Fast, Balanced, Best). Tests and
+  an independent reviewer, who opens the app in a real browser, check each task; finished work lands one at a time.
+  Then an agent uses the result, scores it, and queues polish. **Stop** pauses each task where it is and
+  **Continue** resumes that same run. The earlier one-session loop is still a playbook template.
+- **Interview** - for a project with no plan, a creative director offers three concepts, then an agent interviews you
+  (one question at a time, with options and a live "plan so far" panel, saying what it is doing while it thinks) and
+  writes `planning/OVERVIEW.md`, `DIRECTION.md`, `DESIGN.md` and `PLAN.md` after you approve a preview.
 - **Land** - merge a branch into the base in a scratch copy, test the merged result (an agent repairs a failure),
   and only then move the base branch. Your checkout is never touched until that last step.
-- **Usage** - a gauge of the last 7 days of billed tokens against a budget you set. It is an estimate: Claude
-  Code does not record your plan's real limit anywhere on disk.
+- **Usage** - what is left of your Claude plan's 5-hour and weekly windows, as Claude Code itself reports them on
+  every call. When a window is used up, every run waits for its reset and carries on by itself (the app shows Pip
+  asleep with a countdown, and keeps the computer awake while work is in progress).
 
 ## From a folder to landed code
 

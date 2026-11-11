@@ -55,9 +55,11 @@ export function useFloorData(active: boolean): FloorData {
       window.agentShip.unmergedBranches(room.path).catch(() => [] as BranchInfo[]),
       room.ephemeral ? Promise.resolve([] as FlowSummary[]) : window.agentShip.listFlows(room.id).catch(() => [] as FlowSummary[])
     ])
-    if (git) setGit((prev) => new Map(prev).set(roomId, git))
-    setBranches((prev) => new Map(prev).set(roomId, branches))
-    setFlows((prev) => new Map(prev).set(roomId, flows))
+    // Most looks find nothing new: keep the same map then, so the board is not drawn again for nothing.
+    const put = <T,>(value: T) => (prev: Map<string, T>): Map<string, T> => (JSON.stringify(prev.get(roomId)) === JSON.stringify(value) ? prev : new Map(prev).set(roomId, value))
+    if (git) setGit(put(git))
+    setBranches(put(branches))
+    setFlows(put(flows))
   }, [])
 
   // Poll every project on the floor, not only ones with agents: an idle repo

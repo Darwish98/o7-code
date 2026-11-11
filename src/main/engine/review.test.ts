@@ -290,6 +290,16 @@ describe('the CLI arguments for routing', () => {
     expect(args.slice(args.indexOf('--allowedTools') + 1)).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'TaskOutput', 'TaskStop'])
   })
 
+  it('leaves no saved session for a one-shot helper call, but never drops one that is being resumed', () => {
+    const lean = { ...NO_LEAN, noPersist: true }
+    const req = { prompt: 'x', cwd: '.', sessionId: 's', resume: false, model: 'haiku', access: 'read' as const, tools: [], maxUsd: 0.05, jsonSchema: '', env: {}, timeoutMs: 1, signal: new AbortController().signal }
+    expect(buildClaudeArgs({ ...req, ephemeral: true }, lean)).toContain('--no-session-persistence')
+    expect(buildClaudeArgs(req, lean)).not.toContain('--no-session-persistence')
+    expect(buildClaudeArgs({ ...req, ephemeral: true, resume: true }, lean)).not.toContain('--no-session-persistence')
+    // An older CLI without the flag is never handed it.
+    expect(buildClaudeArgs({ ...req, ephemeral: true }, NO_LEAN)).not.toContain('--no-session-persistence')
+  })
+
   it('gives a builder web lookups only when its step allows them, and subagents with the brain', () => {
     const lean = { ...NO_LEAN, tools: true }
     const req = { prompt: 'x', cwd: '.', sessionId: 's', resume: false, model: 'opus', access: 'edit' as const, tools: ['WebSearch', 'Bash(npm *)'], maxUsd: 1, jsonSchema: '', env: {}, timeoutMs: 1, signal: new AbortController().signal, leanTools: true, pluginDirs: ['brain'] }

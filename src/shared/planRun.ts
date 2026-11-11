@@ -355,6 +355,30 @@ export function statusLine(run: PlanRunState): string {
   }
 }
 
+const SIZE_ORDER: readonly TaskSize[] = ['S', 'M', 'L']
+
+/**
+ * How big a group built in one session counts as, for how hard its agent thinks: as big as its
+ * biggest task. Tasks done one after another in one session do not each need more thought because
+ * they share it; calling every group "large" sent small polish to the most expensive setting.
+ * Three small ones together are a medium piece of work.
+ */
+export function groupSize(sizes: readonly TaskSize[]): TaskSize {
+  const top = sizes.reduce<TaskSize>((a, b) => (SIZE_ORDER.indexOf(b) > SIZE_ORDER.indexOf(a) ? b : a), 'S')
+  return top === 'S' && sizes.length >= 3 ? 'M' : top
+}
+
+/**
+ * What a task added after trying the result out may call itself. A polish round fixes and refines
+ * what exists: it is never the first usable version or a foundation, and never a large task (one
+ * that big should have been two).
+ */
+export function polishLabel(kind: string | undefined, size: string | undefined): { kind: TaskKind; size: TaskSize } {
+  const k = parseKind(kind) ?? 'polish'
+  const s = parseSize(size) ?? 'S'
+  return { kind: k === 'slice' || k === 'core' ? 'feature' : k, size: s === 'L' ? 'M' : s }
+}
+
 /** A task that failed only because Claude's usage limit was reached: nothing was wrong with the work. */
 export const hitUsageLimit = (t: TaskRun): boolean => t.status === 'failed' && usageLimitReset(t.reason ?? '') !== null
 

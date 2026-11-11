@@ -23,6 +23,7 @@ import { PlanMap } from './PlanMap'
 import { canContinue, statusLine } from '../../../shared/planRun'
 import { PlanSetupDialog, type PlanSetupTarget } from './PlanSetupDialog'
 import { RemoveProjectDialog } from './RemoveProjectDialog'
+import { SetupCheck } from './SetupCheck'
 import { useFloorData } from './useFloorData'
 
 const LANE_META: Record<Lane, { title: string; blurb: string; empty: string }> = {
@@ -30,7 +31,7 @@ const LANE_META: Record<Lane, { title: string; blurb: string; empty: string }> =
   planned: { title: 'Planned', blurb: 'Tasks of an approved plan, not started yet', empty: '' },
   running: { title: 'Running', blurb: 'In progress, no action needed', empty: 'Nothing running' },
   ready: { title: 'Ready to land', blurb: 'Finished work on a branch', empty: 'No finished work' },
-  done: { title: 'Done', blurb: 'Finished in the last day', empty: 'Nothing yet today' }
+  done: { title: 'Done', blurb: 'Finished work, newest first', empty: 'Nothing finished yet' }
 }
 
 /** The starter flows offered to a project that has none: a general supervisor
@@ -487,6 +488,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
         </nav>
 
         <main className="fl-board">
+          <SetupCheck />
           {!focusRoom && plans.some((p) => canContinue(p) && roomById.has(p.projectId)) && (
             <div className="fl-paused" role="status">
               {plans
@@ -589,9 +591,6 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
                         <button type="button" className="fl-more" onClick={() => setShowStale((v) => !v)}>
                           {showStale ? 'Hide stale branches' : `${staleCount} stale branch${staleCount === 1 ? '' : 'es'} hidden`}
                         </button>
-                      )}
-                      {lane === 'done' && model.hiddenOlder > 0 && project === 'all' && !query && (
-                        <p className="fl-more-note">{model.hiddenOlder} older not shown</p>
                       )}
                     </div>
                   </section>
