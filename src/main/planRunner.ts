@@ -39,6 +39,7 @@ import {
   type QaScores,
   type TaskRun
 } from '../shared/planRun'
+import { startCostUsd } from '../shared/estimate'
 import { describeRoute, learnFloor, parseQuality, route, type Quality, type TaskKind } from '../shared/router'
 
 const CHECK_POLL_MS = 30_000
@@ -396,8 +397,9 @@ export class PlanRunner {
         const floor = retried ? learnFloor(run.floors?.[kind], retried) : run.floors?.[kind]
         const opts = { tasks: chain.length, quality: run.quality, kind, size, dependents: Math.max(...group.map((g) => dependents[g.id] ?? 0)), floor, ui: web || SEEN.has(kind) } as const
         const first = route({ role: 'build', quality: opts.quality, kind, size, dependents: opts.dependents, floor })
-        // A chain spends the shares of all its tasks, never more than is left, and never starts with too little to build anything.
-        const need = minTaskUsd(kind, chain.length)
+        // A chain spends the shares of all its tasks, never more than is left, and never starts with less than
+        // tasks like it typically cost: a build that runs out halfway spends the money and lands nothing.
+        const need = Math.max(minTaskUsd(kind, chain.length), startCostUsd(group, tasks, run))
         const limitUsd = run.limitUsd > 0 ? Math.min(left, Math.max(share * chain.length, need)) : undefined
         if (limitUsd !== undefined && limitUsd < need) {
           for (const id of chain) taken.delete(id)

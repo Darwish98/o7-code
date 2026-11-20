@@ -14,7 +14,9 @@
 //   idea    the whole pipeline from one sentence (--idea "..."), as a person would use it: an empty folder,
 //           the creative director's concepts (the recommended one is picked), the planner's pass, then
 //           the run at Balanced quality with trying out and polish. --limit sets the work limit.
-//           For comparing with one Claude session: scripts/eval-quality.mjs.
+//           --quality fast|balanced|best, --test "<command>" (default npm test), --work <folder> to choose
+//           where it happens, --json <file> for a machine-readable summary (what scripts/bench.mjs reads).
+//           For comparing with one Claude session: scripts/bench.mjs.
 //   chain   three tasks that each need the one before: built in one session unless
 //           AGENT_SHIP_GROUP_TASKS=0, to compare the two
 //   fail    an existing repo: a task that cannot pass blocks its dependent, the rest land
@@ -29,6 +31,7 @@
 // it there for you to look at or delete.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -44,8 +47,20 @@ const SHOTS = path.resolve(arg('--shots', 'e2e-shots'), JOURNEY)
 const MAX_MIN = Number(arg('--minutes', 20))
 const PR = ['empty', 'pr', 'squash', 'protect', 'failpr'].includes(JOURNEY)
 const BASE = JOURNEY === 'squash' ? 'trunk' : 'main'
-const CDP_PORT = 9335
-const HOOK_PORT = 8992
+/** A port nothing holds, from `first` upward. A process an earlier run left behind can keep one for hours. */
+const freePort = async (first) => {
+  for (let p = first; p < first + 50; p++) {
+    const free = await new Promise((resolve) => {
+      const s = net.createServer()
+      s.once('error', () => resolve(false))
+      s.listen(p, '127.0.0.1', () => s.close(() => resolve(true)))
+    })
+    if (free) return p
+  }
+  throw new Error(`no free port between ${first} and ${first + 49}`)
+}
+const CDP_PORT = await freePort(9335)
+const HOOK_PORT = await freePort(8992)
 
 const SAMPLE_PLAN = `# Slug tool - Plan
 
@@ -162,10 +177,19 @@ if (fs.existsSync('src/blocker.js')) {
 
 // --resume <folder>: an earlier run's scratch folder. Reopens the app on it and presses Continue.
 const RESUME = arg('--resume', '')
-const tmp = RESUME || fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-plan-'))
+const WORK = arg('--work', '')
+const tmp = RESUME || (WORK ? path.resolve(WORK) : fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-plan-')))
 const userData = path.join(tmp, 'userdata')
 const IDEA = arg('--idea', '')
 const LIMIT = arg('--limit', '30')
+// `--limit app` takes the work limit the app itself offers for the plan, as a person who changes
+// nothing would; `--limit app:16` takes it up to 16.
+const APP_LIMIT = /^app(?::([0-9.]+))?$/.exec(LIMIT)
+const TEST_CMD = arg('--test', 'npm test')
+const QUALITY = arg('--quality', 'balanced')
+const JSON_OUT = arg('--json', '')
+/** What a caller reads afterwards: filled in as the journey goes, written whatever happens. */
+const summary = { journey: JOURNEY, idea: IDEA, quality: QUALITY, limitUsd: APP_LIMIT ? null : Number(LIMIT), testCommand: TEST_CMD, startedAt: Date.now(), reached: 'start', interviewUsd: null }
 /** Journeys that start from an empty folder, as a first-time person would. */
 const FROM_EMPTY = JOURNEY === 'empty' || JOURNEY === 'idea'
 const project = path.join(tmp, JOURNEY === 'empty' ? 'word-tool' : JOURNEY === 'idea' ? 'idea-app' : 'demo-tool')
@@ -241,7 +265,7 @@ const killApp = () => (process.platform === 'win32' ? spawnSync('taskkill', ['/P
 async function cdpTarget() {
   for (let i = 0; i < 60; i++) {
     try {
-      const list = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json`)).json()
+      const list = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json`, { signal: AbortSignal.timeout(5000) })).json()
       const page = list.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
       if (page) return page.webSocketDebuggerUrl
     } catch {
@@ -249,7 +273,7 @@ async function cdpTarget() {
     }
     await sleep(500)
   }
-  throw new Error('Electron never exposed a CDP page')
+  throw new Error(`Electron never exposed a CDP page on port ${CDP_PORT}`)
 }
 
 try {
@@ -376,9 +400,21 @@ try {
     // The planner's pass: the person asks to see the plan, and it is laid out first.
     check(await waitFor(() => click('.modal button', 'Review the plan').then((ok) => ok || click('.modal button', 'Enough')), 30000), 'the person asks for the plan')
     check(await waitFor(() => evalJs(`Boolean([...document.querySelectorAll('.modal button')].find(b => b.textContent.includes('Write these files')))`), 1200000), 'the planner lays it out and it can be reviewed')
-    const preview = await evalJs(`[...document.querySelectorAll('.iv-files details')].map(d => d.textContent).join('\n')`)
+    const preview = await evalJs(`[...document.querySelectorAll('.iv-files details')].map(d => d.textContent).join('\\n')`)
     console.log('--- the plan it wrote:\n' + preview.slice(0, 6000))
     await shot('3-plan-preview')
+    summary.reached = 'plan'
+    // From opening the app to a plan a person can read: the first-run promise is under ten minutes.
+    summary.secondsToPlan = Math.round((Date.now() - summary.startedAt) / 1000)
+    // The interview's own spend ("$0.42 of $3.00"). Only the interview shows it, not this preview, so
+    // step back to read it and return: the plan is already written, so neither step costs anything.
+    const readSpend = () => evalJs(`(() => { const m = /[$]([0-9.]+) of [$][0-9.]+/.exec(document.querySelector('.modal')?.textContent ?? ''); return m ? Number(m[1]) : null })()`)
+    if (await click('.modal button', 'Back to the interview')) {
+      await waitFor(async () => (summary.interviewUsd = await readSpend()) !== null, 5000)
+      await waitFor(() => click('.modal button', 'Review the plan'), 5000)
+      check(await waitFor(() => evalJs(`Boolean([...document.querySelectorAll('.modal button')].find(b => b.textContent.includes('Write these files')))`), 30000), 'the plan is still there after a look back at the interview')
+    }
+    console.log(`interview and planning spend: ${summary.interviewUsd === null ? 'not shown' : `$${summary.interviewUsd}`}`)
     await click('.modal button', 'Write these files')
   } else if (JOURNEY === 'empty') {
     check(await waitFor(() => evalJs(`Boolean(document.querySelector('.fl-welcome'))`), 30000), 'a first run shows the welcome screen')
@@ -424,7 +460,12 @@ try {
   } else {
   const planText = () => fs.readFileSync(path.join(project, 'planning', 'PLAN.md'), 'utf8')
   // Dependencies the plan does not state are worked out before approving.
-  check(await waitFor(() => /Needs:/.test(planText()) && !/^\s*- \[ \][^\n]*\n(?:(?!\s*Needs:)[^\n]*\S[^\n]*\n)*\s*\n/m.test(`${planText()}\n\n`), 90000), 'every task has a Needs line')
+  // Task by task, not one pattern over the whole file: the pattern this replaced never finished on a real plan of eleven tasks.
+  const everyTaskHasNeeds = (text) => {
+    const tasks = text.split(/^(?=[ \t]*- \[[ x]\] )/m).filter((b) => /^[ \t]*- \[ \] /.test(b))
+    return tasks.length > 0 && tasks.every((b) => /^[ \t]*Needs:/m.test(b))
+  }
+  check(await waitFor(() => everyTaskHasNeeds(planText()), 90000), 'every task has a Needs line')
   await sleep(500)
   console.log('--- plan on disk:\n' + planText())
   check(await evalJs(`document.querySelector('.pm-status').textContent.includes('Nothing runs until you approve')`), 'nothing runs until approved')
@@ -507,16 +548,29 @@ try {
     }
     await shot('4c-github-ready')
   }
-  await setValue('.pm-settings input', 'npm test')
-  await setValue('.pm-settings input[type=number]', JOURNEY === 'fail' ? '4' : JOURNEY === 'web' ? '30' : JOURNEY === 'idea' ? LIMIT : '5')
+  await setValue('.pm-settings input', TEST_CMD)
   // Only web and idea try the result out; the rest test the build loop, at the cheapest setting.
-  check(await setSelect('.pm-settings select', JOURNEY === 'web' || JOURNEY === 'idea' ? 'balanced' : 'fast'), 'the quality is set')
+  check(await setSelect('.pm-settings select', JOURNEY === 'idea' ? QUALITY : JOURNEY === 'web' ? 'balanced' : 'fast'), 'the quality is set')
+  if (JOURNEY === 'idea' && APP_LIMIT) {
+    // The limit offered follows the plan and the quality, so it is read after the quality is set.
+    const offered = Number(await evalJs(`document.querySelector('.pm-settings input[type=number]')?.value`))
+    const most = APP_LIMIT[1] ? Number(APP_LIMIT[1]) : Infinity
+    check(offered > 0, `the app offers a work limit for this plan (${offered} dollars)`)
+    if (offered > most) await setValue('.pm-settings input[type=number]', String(most))
+    summary.limitOffered = offered
+    summary.limitUsd = Math.min(offered, most)
+    console.log(`work limit: ${summary.limitUsd} dollars${offered > most ? ` (the app offered ${offered})` : ', as the app offered'}`)
+  } else {
+    await setValue('.pm-settings input[type=number]', JOURNEY === 'fail' ? '4' : JOURNEY === 'web' ? '30' : JOURNEY === 'idea' ? LIMIT : '5')
+  }
   check(await click('.pm-head button', 'Approve and run'), 'approving starts it')
   }
 
   // --- the board, up front ---------------------------------------------------------
   check(await waitFor(async () => Boolean(await planState()), 15000), 'a plan run exists')
   const first = await planState()
+  summary.reached = 'running'
+  summary.secondsToApproved = Math.round((Date.now() - summary.startedAt) / 1000)
   if (!RESUME) check(first.tasks.length === (await evalJs(`document.querySelectorAll('.pm-node').length`)), 'all tasks exist from the start')
   check(git('status', '--porcelain', '--', 'planning') === '', 'the approved plan is committed')
 
@@ -555,6 +609,7 @@ try {
     while (Date.now() - started < MAX_MIN * 60_000) {
       await sleep(5000)
       state = await planState()
+      summary.state = state
       concurrent = Math.max(concurrent, state.tasks.filter((t) => t.status === 'running').length)
       // A builder's question gets the answer a person would give here: keep going.
       const awaiting = await evalJs(`window.agentShip.listRuns().then(l => l.filter(r => r.events.at(-1)?.type === 'gate.awaiting').map(r => r.runId))`)
@@ -602,8 +657,10 @@ try {
   await evalJs(`document.querySelector('.pm-close')?.click()`)
   await sleep(1000)
   await shot('7-board-final')
-  const spent = state.tasks.reduce((s, t) => s + t.costUsd, 0)
-  const tokens = state.tasks.reduce((s, t) => s + t.tokens, 0)
+  const spent = state.tasks.reduce((s, t) => s + t.costUsd, 0) + (state.qa?.spentUsd ?? 0)
+  const tokens = state.tasks.reduce((s, t) => s + t.tokens, 0) + (state.qa?.tokens ?? 0)
+  summary.state = state
+  summary.reached = 'result'
   const landed = state.tasks.filter((t) => t.status === 'landed')
   console.log('--- tasks\n' + state.tasks.map((t) => `${t.id} ${t.title}: ${t.status} $${t.costUsd.toFixed(3)} ${t.tokens} tokens${t.reason ? ` (${t.reason})` : ''}`).join('\n'))
   console.log(`spent: $${spent.toFixed(3)}\ntokens: ${tokens}\nlanded: ${landed.length} of ${state.tasks.length}\nper landed task: $${(spent / Math.max(1, landed.length)).toFixed(3)}, ${Math.round(tokens / Math.max(1, landed.length))} tokens`)
@@ -642,7 +699,7 @@ try {
     check(landed.length === state.tasks.length, 'every task landed')
     const planNow = git('show', `${BASE}:planning/PLAN.md`)
     check(!/\[ \]/.test(planNow), 'every task is ticked on main')
-    const test = spawnSync('npm', ['test'], { cwd: project, shell: true, encoding: 'utf8' })
+    const test = spawnSync(TEST_CMD, { cwd: project, shell: true, encoding: 'utf8' })
     check(test.status === 0, 'the tests pass on the landed result')
     check(git('worktree', 'list').split('\n').length === 1, 'no scratch worktrees are left behind')
   }
@@ -651,7 +708,7 @@ try {
     const runs = await evalJs(`window.agentShip.listRuns().then(l => l.map(r => ({ flow: r.events[0]?.flowSlug, started: r.events.filter(e => e.type === 'node.started' && e.model).map(e => ({ node: e.nodeId, model: e.model, effort: e.effort, why: e.why })) })))`)
     console.log('--- what the router chose\n' + runs.flatMap((r) => r.started.map((x) => `${r.flow} ${x.node}: ${x.model} ${x.effort} (${x.why})`)).join('\n'))
     const slice = state.tasks.find((t) => t.id === '1')
-    check(slice.model === 'Opus · xhigh', `the first usable version was built on Opus at xhigh (${slice.model})`)
+    if (QUALITY === 'balanced') check(slice.model === 'Opus · xhigh', `the first usable version was built on Opus at xhigh (${slice.model})`)
     check(runs.some((r) => r.flow === '__planqa__'), 'the result was tried out')
     check((state.qa?.round ?? 0) >= 1, `at least one look at the result (${state.qa?.round})`)
     console.log(`--- the last look: ${state.qa?.verdict}, works ${state.qa?.scores?.works}, looks ${state.qa?.scores?.looks}, feels ${state.qa?.scores?.feels}\n${state.qa?.summary}`)
@@ -676,6 +733,28 @@ try {
     console.log(`FAIL  COULD NOT MAKE THE REPOSITORY PRIVATE AGAIN: ${err.message}`)
   }
   killApp()
+  if (JSON_OUT) {
+    // How often the account ran out and the app waited, from its own log.
+    let waits = []
+    try {
+      waits = fs.readFileSync(path.join(userData, 'logs', 'main.log'), 'utf8').split(/\r?\n/).filter((l) => l.includes('usage waiting until'))
+    } catch {
+      /* no log: it never got that far */
+    }
+    const st = summary.state
+    fs.writeFileSync(JSON_OUT, JSON.stringify({
+      ...summary,
+      state: undefined,
+      project,
+      seconds: Math.round((Date.now() - summary.startedAt) / 1000),
+      failures,
+      status: st?.status ?? null,
+      tasks: (st?.tasks ?? []).map((t) => ({ id: t.id, title: t.title, status: t.status, costUsd: t.costUsd, tokens: t.tokens, model: t.model, reason: t.reason })),
+      qa: st?.qa ?? null,
+      planUsd: st ? st.tasks.reduce((s, t) => s + t.costUsd, 0) + (st.qa?.spentUsd ?? 0) : 0,
+      usageWaits: waits.length
+    }, null, 2))
+  }
 }
 console.log(failures ? `\n${failures} check(s) failed. Screenshots: ${SHOTS}` : `\nall checks passed. Screenshots: ${SHOTS}`)
 process.exit(failures ? 1 : 0)

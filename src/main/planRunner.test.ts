@@ -145,6 +145,38 @@ describe('PlanRunner', () => {
     expect(runner.get('p')!.status).toBe('budget')
   })
 
+  it('does not start a task with less left than tasks like it cost, and Continue with a higher limit starts it', async () => {
+    // The expenses plan of the benchmark (12 Nov 2026) at its $6 limit: $2.94 and $1.74 landed, and the
+    // third task was started with $1.32, spent $0.69 and failed. Now it waits for money instead.
+    fs.writeFileSync(
+      path.join(dir, 'planning', 'PLAN.md'),
+      ['Log a line, see your month|slice · Size: L|none', 'Fix mistakes, keep data safe|feature · Size: M|1', 'Any month, at a keystroke|feature · Size: M|1, 2']
+        .map((line, i) => {
+          const [title, kind, needs] = line.split('|')
+          return `- [ ] ${i + 1}. **${title}.**\n      Done when: npm test passes.\n      Kind: ${kind}\n      Needs: ${needs}\n`
+        })
+        .join('\n')
+    )
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 6, quality: 'balanced' })
+    const land = async (costUsd: number, branch: string): Promise<void> => {
+      const build = engine.started.filter((s) => s.flowSlug === PLAN_TASK_FLOW).at(-1)!
+      runner.onEvent({ type: 'node.finished', at: 1, runId: build.runId, nodeId: 'build', attempt: 1, status: 'passed', costUsd, tokens: 10, summary: 'Built.' } as RunEvent)
+      runner.onEvent(finish(build.runId, 'passed', { branch }))
+      await settled()
+      runner.onEvent(finish(engine.started.filter((s) => s.flowSlug === LAND_FLOW).at(-1)!.runId, 'passed'))
+      await settled()
+    }
+    await land(2.94, 'b1')
+    await land(1.74, 'b2')
+    expect(statusOf('1')).toBe('landed')
+    expect(statusOf('2')).toBe('landed')
+    expect(engine.started.filter((s) => s.flowSlug === PLAN_TASK_FLOW)).toHaveLength(2)
+    expect(statusOf('3')).toBe('waiting')
+    expect(runner.get('p')!.status).toBe('budget')
+    await runner.resume('p', 10)
+    expect(engine.started.at(-1)!.inputs.task).toMatch(/^Any month/)
+  })
+
   it('stops at the limit when a task runs out of money, and Continue with a higher limit tries it again', async () => {
     await startPlan()
     expect(engine.started.every((s) => (s.limitUsd ?? 0) >= 0.5)).toBe(true)

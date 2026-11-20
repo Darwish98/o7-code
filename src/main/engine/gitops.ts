@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { stopStrays } from './strays'
 
 const exec = promisify(execFile)
 
@@ -217,6 +218,8 @@ export async function commitAll(cwd: string, message: string): Promise<boolean> 
 
 /** Removes the working directory but keeps the branch and its commits. */
 export async function removeWorktree(repo: string, wt: Worktree): Promise<void> {
+  // A dev server an agent left running holds the directory open and keeps its port: stop it first.
+  await stopStrays(wt.path, repo)
   unlinkDependencies(wt.depsLink)
   // The dependency stage may have linked a node_modules after creation; whatever
   // is linked must be unlinked, never removed through.

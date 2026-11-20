@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { addTask, analyzeGraph, applyNeeds, editTask, normalizePlan, parsePlan, removeTask, type PlanTask, type TaskEdit } from '../../../shared/planGraph'
 import { landedOf, spentOf, statusLine, tokensOf, type LandVia, type PlanRunState, type TaskRun, type TaskStatus } from '../../../shared/planRun'
-import { estimateLine, estimatePlan, limitTooLow } from '../../../shared/estimate'
+import { estimateLine, estimatePlan, limitTooLow, suggestedLimit } from '../../../shared/estimate'
 import { parseQuality, type Quality } from '../../../shared/router'
 import { formatUsd } from '../../../shared/runs'
 import { Icon, type IconName } from '../components/Icon'
@@ -86,8 +86,9 @@ export function PlanMap({
   const [busy, setBusy] = useState(false)
   const [via, setVia] = useState<LandVia>(run?.landVia ?? 'local')
   const [test, setTest] = useState('')
-  const [limit, setLimit] = useState('10')
-  /** The new work limit offered when the old one is used up: half again, and at least $5 more. */
+  /** What the person typed as the work limit. Empty until they do: the plan's own figure stands. */
+  const [typedLimit, setLimit] = useState('')
+  /** The new work limit typed when the old one is used up. Empty until then: what the rest of the plan needs is offered. */
   const [raise, setRaise] = useState('')
   const [parallel, setParallel] = useState(2)
   const [quality, setQuality] = useState<Quality>(run?.quality ?? 'balanced')
@@ -237,6 +238,8 @@ export function PlanMap({
 
   // What this plan will probably cost at the chosen quality, before anything is approved.
   const estimate = useMemo(() => estimatePlan(tasks, quality, run), [tasks, quality, run])
+  // The limit offered is what this plan needs to finish and be tried out, not one figure for every plan.
+  const limit = typedLimit || String(suggestedLimit(estimate) || 10)
   const tooLow = limitTooLow(estimate, Number(limit) || 0)
 
   // A finished run counts as done, unless the plan has since grown a task it never had.
@@ -261,7 +264,8 @@ export function PlanMap({
       </button>
     )
   } else if (run?.status === 'budget' && run.limitUsd > 0) {
-    const suggested = Math.ceil(Math.max(run.limitUsd * 1.5, run.limitUsd + 5))
+    // Enough for what is left of the plan and a look at the result, on top of what is already spent.
+    const suggested = Math.max(Math.ceil(run.limitUsd) + 1, Math.ceil(spentOf(run) + suggestedLimit(estimate)))
     const value = raise || String(suggested)
     const enough = Number(value) > run.limitUsd
     action = (

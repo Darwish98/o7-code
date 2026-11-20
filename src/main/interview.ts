@@ -90,7 +90,7 @@ const PLAN_PASS_PROMPT = [
   '',
   PLAN_RULES,
   '',
-  'Check the plan before you return it: every must-have in OVERVIEW and every signature moment in DIRECTION is delivered by some item, item 1 is a version a person could really use, and no item is a technical layer on its own.',
+  'Check the plan before you return it: item 1 delivers every must-have in OVERVIEW (or the items straight after it finish them), no must-have waits behind a polish item, every signature moment in DIRECTION is delivered by some item, the plan has no more items than the idea needs, and no item is a technical layer on its own.',
   'Return every section you wrote, each with status "ready". Use `message` for a short summary: how many items, what the first usable version is, and what you assumed.'
 ].join('\n')
 

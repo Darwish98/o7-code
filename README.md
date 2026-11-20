@@ -82,6 +82,9 @@ Why it is built this way: [`planning/ADR-001-plan-map.md`](planning/ADR-001-plan
   ... for the Autopilot builder) in their own branch's directory **without asking you**. Containment is the git
   worktree, not the permission mode; a worktree is not a sandbox.
 - Nothing lands on your base branch except through the Land step, after the merged result has passed its tests.
+- When a task's scratch worktree is removed, anything an agent left running from inside it (a dev server, say)
+  is stopped first. Only processes whose command line names that worktree: never anything started from your
+  project folder or anywhere else.
 - `bypassPermissions` is never used, and no step is ever allowed to prompt.
 - Every run is shown in a confirmation first: what will execute, which branch it will move, and the limit.
 
