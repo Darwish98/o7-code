@@ -52,6 +52,8 @@ export interface TaskRun {
   tries?: number
   /** It stopped because it ran out of its share of the limit, not because the work was wrong: Continue tries it again. */
   outOfMoney?: boolean
+  /** Times its build ran out of time and was carried on where it stopped. */
+  timeouts?: number
   landAttempts: number
   costUsd: number
   tokens: number

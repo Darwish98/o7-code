@@ -50,6 +50,8 @@ export type RunEvent =
       branch?: string
       /** A Join's winner: the working copy the flow continues in. */
       cwd?: string
+      /** Stopped partway (paused, closed, or out of time) rather than finished: resuming carries its session on. */
+      cutOff?: true
     })
   | (Base & { type: 'gate.awaiting'; nodeId: string; attempt: number; instructions: string })
   | (Base & {
@@ -116,6 +118,8 @@ export interface RunView {
 
 /** How the engine says it is full, and that a landing lost a race for the base branch. The plan scheduler waits or retries on these. */
 export const ENGINE_FULL = 'Four runs are already in progress. Let one finish first.'
+/** How a run that ran out of time says so. It is paused, not failed: its work is kept, and the plan runner carries it on. */
+export const RAN_OUT_OF_TIME = 'ran past its time'
 export const BASE_MOVED = 'moved while this was landing'
 
 export const isActive = (s: RunStatus): boolean => s === 'running' || s === 'awaiting'

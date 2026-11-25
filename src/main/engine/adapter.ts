@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { usageFromEvent, type PlanUsage } from '../../shared/usageLimit'
 import { projectEnv } from './env'
+import { stopDescendants } from './strays'
 
 export interface StepRequest {
   prompt: string
@@ -220,6 +221,18 @@ export function commandPrefix(): string[] {
   return ['claude']
 }
 
+/** The Claude sign-in has run out (an expired or revoked login): only the person can sign in again. */
+export const SIGNED_OUT = /failed to authenticate|oauth (session|token)[^.]*(expired|invalid|revoked)|not logged in|please run \/login|invalid api key|authentication_error/i
+
+/**
+ * A failure said so a person knows what to do. An expired sign-in is the one that needs them: nothing in
+ * Agent Ship can fix it, and the raw message ("OAuth session expired and could not be refreshed") does not
+ * say how.
+ */
+export function plainError(raw: string): string {
+  return SIGNED_OUT.test(raw) ? 'Your Claude sign-in has expired. Run claude in a terminal, sign in again, then try once more.' : raw
+}
+
 export function killTree(pid: number | undefined): void {
   if (!pid) return
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true })
@@ -358,6 +371,7 @@ ${req.prompt}` : req.prompt
     return new Promise((resolve) => {
       if (req.signal.aborted) return resolve({ ...base, cancelled: true, error: 'Cancelled before it started.' })
 
+      const startedAt = Date.now()
       const child = spawn(bin, [...prefix, ...buildClaudeArgs(req, lean, stable)], {
         cwd: req.cwd,
         windowsHide: true,
@@ -411,6 +425,9 @@ ${req.prompt}` : req.prompt
 
       child.on('close', (code) => {
         clearTimeout(timer)
+        // What the agent started and left running (its browser, a dev server) goes with it, so a day of
+        // runs does not pile them up. In the background: the result does not wait for it.
+        void stopDescendants(child.pid, startedAt)
         req.signal.removeEventListener('abort', onAbort)
         if (cancelled) return resolve({ ...base, cancelled: true, error: 'Cancelled.' })
         if (timedOut) return resolve({ ...base, timedOut: true, error: 'Timed out.' })
@@ -427,7 +444,7 @@ ${req.prompt}` : req.prompt
           }
         }
         if (!json) {
-          return resolve({ ...base, error: `No result from claude (exit ${code}). ${err.trim().slice(0, 400)}` })
+          return resolve({ ...base, error: plainError(`No result from claude (exit ${code}). ${err.trim().slice(0, 400)}`) })
         }
 
         const u = json.usage ?? {}
@@ -449,7 +466,7 @@ ${req.prompt}` : req.prompt
           error:
             code === 0 && !json.is_error
               ? undefined
-              : json.errors?.join('; ') || (json.subtype && json.subtype !== 'success' ? json.subtype : '') || json.result?.trim().slice(0, 300) || `exit ${code}`
+              : plainError(json.errors?.join('; ') || (json.subtype && json.subtype !== 'success' ? json.subtype : '') || json.result?.trim().slice(0, 300) || `exit ${code}`)
         })
       })
 

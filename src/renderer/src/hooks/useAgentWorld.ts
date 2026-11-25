@@ -8,6 +8,7 @@ import type {
   Settings
 } from '../../../preload'
 import type { Agent, HiddenAgent, Room } from '../types'
+import { isScratchCheckout } from '../../../shared/floor'
 
 /** A session counts as "live" if it emitted a hook event this recently. */
 const LIVE_WINDOW_MS = 3 * 60 * 1000
@@ -154,7 +155,8 @@ export function useAgentWorld(): World {
       ...liveList.map((l) => l.event.projectPath)
     ]
     for (const cwd of cwds) {
-      if (!cwd) continue
+      // An agent's scratch copy is where a run works, not a project: its work shows on the run's card.
+      if (!cwd || isScratchCheckout(cwd)) continue
       if (registered.some((r) => pathsMatch(cwd, r.path))) continue
       if (hiddenProjects.some((h) => pathsMatch(cwd, h))) continue
       const id = `extra:${cwd}`

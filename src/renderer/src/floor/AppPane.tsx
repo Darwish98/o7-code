@@ -1,0 +1,512 @@
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import type { Knob, Radius } from '../../../shared/knobs'
+import type { PlanTask } from '../../../shared/planGraph'
+import { Icon } from '../components/Icon'
+
+/** A line of what X-ray says about a thing ("Fog: exponential, density 0.04"), and where it was made. */
+interface Detail {
+  label: string
+  value: string
+  src?: string
+}
+
+/**
+ * What the app inside the frame says about what is under the pointer: an element or a 3D object, the sky
+ * and atmosphere around it, or code that runs every frame. Where it is written, what it is, what it shows.
+ */
+interface Spot {
+  src: string
+  tag: string
+  text: string
+  kind?: 'object' | 'atmosphere' | 'system'
+  details?: Detail[]
+  /** For a part X-ray did not tag: how to find it again, its HTML, and the page it is on. */
+  selector?: string
+  html?: string
+  page?: string
+  /** Where it is inside the app's frame, for its picture. */
+  rect?: { x: number; y: number; width: number; height: number }
+}
+
+/** Code the app runs again and again (wind, rain, a day cycle), and its share of the time. */
+interface System {
+  name: string
+  src: string
+  share: number
+}
+
+const str = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v ? v.slice(0, max) : undefined)
+const spotOf = (d: { src?: string; tag?: string; text?: string; kind?: string; details?: unknown; selector?: unknown; html?: unknown; page?: unknown; rect?: unknown }): Spot => {
+  const r = d.rect as Spot['rect'] | undefined
+  return {
+    src: d.src ?? '',
+    tag: d.tag ?? '',
+    text: d.text ?? '',
+    kind: d.kind === 'atmosphere' || d.kind === 'system' ? d.kind : 'object',
+    details: Array.isArray(d.details) ? (d.details as Detail[]).slice(0, 12) : [],
+    selector: str(d.selector, 300),
+    html: str(d.html, 700),
+    page: str(d.page, 200),
+    rect: r && [r.x, r.y, r.width, r.height].every((n) => Number.isFinite(n)) ? r : undefined
+  }
+}
+
+type Marks = Record<string, 'hit' | 'near' | 'orphan' | 'pick'>
+
+/**
+ * The project's own app, running, next to its plan. With X-ray on, pointing at any part of it says why it
+ * is there: the words it was asked for in, the task that built it and the decisions it rests on. A click
+ * picks it, to ask for a change that becomes a task in the plan.
+ */
+export function AppPane({
+  projectId,
+  tasks,
+  why,
+  knobs,
+  radius,
+  onHoverTasks,
+  onPlanChanged,
+  onClose
+}: {
+  projectId: string
+  tasks: PlanTask[]
+  why: Record<string, string>
+  knobs: Knob[]
+  /** A decision being tried: what it would touch, shown on the app too. */
+  radius: Radius | null
+  onHoverTasks: (ids: string[]) => void
+  onPlanChanged: () => void
+  onClose: () => void
+}): JSX.Element {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [url, setUrl] = useState('')
+  const [error, setError] = useState('')
+  /** What the app is made with ("Next.js"), and whether how it starts is what needs fixing. */
+  const [via, setVia] = useState('')
+  const [fixRecipe, setFixRecipe] = useState(false)
+  /** Working out how to start it: asked first (it uses Claude), then running. */
+  const [workOut, setWorkOut] = useState<'' | 'ask' | 'running'>('')
+  const [recipeNote, setRecipeNote] = useState('')
+  /** A picture of the picked part, for the agent that changes it. */
+  const [shot, setShot] = useState('')
+  // On or off as it was last left: off means using the app as it is.
+  const [xray, setXrayState] = useState(() => {
+    try {
+      return localStorage.getItem('agentship.xray') !== 'off'
+    } catch {
+      return true
+    }
+  })
+  const setXray = (next: (on: boolean) => boolean): void =>
+    setXrayState((on) => {
+      const v = next(on)
+      try {
+        localStorage.setItem('agentship.xray', v ? 'on' : 'off')
+      } catch {
+        // Only a convenience.
+      }
+      return v
+    })
+  const [hover, setHover] = useState<Spot | null>(null)
+  const [picked, setPicked] = useState<Spot | null>(null)
+  /** Per tagged element, the plan tasks that wrote it: null when none did. */
+  const [owners, setOwners] = useState<Record<string, string[] | null>>({})
+  const asked = useRef(new Set<string>())
+  const [request, setRequest] = useState('')
+  const [sending, setSending] = useState('')
+  const [sent, setSent] = useState('')
+  const [systems, setSystems] = useState<System[]>([])
+  /** The file whose objects are outlined: what a picked system works on. */
+  const [focus, setFocus] = useState('')
+
+  /** Bumped by "Try again": starts the app afresh. */
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let gone = false
+    setError('')
+    setUrl('')
+    setFixRecipe(false)
+    void window.agentShip.startPreview(projectId).then((r) => {
+      if (gone) return
+      if (r.ok) {
+        setUrl(r.url)
+        setVia(r.via)
+      } else if (r.error !== 'Stopped.') {
+        setError(r.error)
+        setFixRecipe(r.fix === 'recipe')
+      }
+    })
+    // The app may crash later: say so, instead of leaving a dead frame.
+    const off = window.agentShip.onPreviewExit((a) => {
+      if (a.projectId !== projectId || gone) return
+      setUrl('')
+      setError(a.reason)
+    })
+    return () => {
+      gone = true
+      off()
+      void window.agentShip.stopPreview(projectId)
+    }
+  }, [projectId, attempt])
+
+  const post = (data: Record<string, unknown>): void => {
+    if (!url) return
+    frame.current?.contentWindow?.postMessage(data, new URL(url).origin)
+  }
+
+  // What the app inside says. Only the frame's own window is listened to.
+  useEffect(() => {
+    const onMessage = (e: MessageEvent): void => {
+      if (e.source !== frame.current?.contentWindow) return
+      const d = (e.data ?? {}) as { source?: string; type?: string; src?: string; tag?: string; text?: string; kind?: string; details?: unknown; srcs?: string[]; systems?: System[]; selector?: unknown }
+      if (d.source !== 'agentship-xray') return
+      if (d.type === 'ready') post({ type: 'agentship:xray', on: xray })
+      if ((d.type === 'hover' || d.type === 'select') && (d.src || d.kind === 'atmosphere' || d.selector)) {
+        const spot = spotOf(d)
+        void learn([spot.src, ...(spot.details ?? []).flatMap((x) => (x.src ? [x.src] : []))])
+        if (d.type === 'hover') setHover(spot)
+        else {
+          setPicked(spot)
+          setFocus('')
+          setSent('')
+          void photograph(spot)
+        }
+      }
+      if (d.type === 'inventory' && Array.isArray(d.srcs)) void learn(d.srcs)
+      if (d.type === 'systems' && Array.isArray(d.systems)) {
+        // Keep each system where it was, so the list does not jump under the pointer between samples. A system
+        // a sample missed stays: light code near the cut-off is caught by some samples and not others.
+        const next = d.systems.slice(0, 8)
+        setSystems((was) => [...was.map((x) => next.find((n) => n.src === x.src) ?? x), ...next.filter((n) => !was.some((x) => x.src === n.src))].slice(0, 8))
+        void learn(d.systems.map((x) => x.src))
+      }
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  })
+
+  /** Takes a picture of a picked part, with a little room around it, cut to the app's frame. */
+  async function photograph(spot: Spot): Promise<void> {
+    setShot('')
+    const box = frame.current?.getBoundingClientRect()
+    if (!spot.rect || !box) return
+    const pad = 8
+    const left = Math.max(box.left, box.left + spot.rect.x - pad)
+    const top = Math.max(box.top, box.top + spot.rect.y - pad)
+    const right = Math.min(box.right, box.left + spot.rect.x + spot.rect.width + pad)
+    const bottom = Math.min(box.bottom, box.top + spot.rect.y + spot.rect.height + pad)
+    if (right - left < 4 || bottom - top < 4) return
+    // A frame later, so the box around what was picked is in the picture.
+    await new Promise((r) => requestAnimationFrame(() => r(null)))
+    const png = await window.agentShip.previewShot({ x: left, y: top, width: right - left, height: bottom - top })
+    if (png) setShot(png)
+  }
+
+  const letGo = (): void => {
+    setPicked(null)
+    setShot('')
+    post({ type: 'agentship:unpick' })
+  }
+
+  /** Has an agent read the project and write how to start it; then tries again. Asked first. */
+  async function workItOut(): Promise<void> {
+    setWorkOut('running')
+    setRecipeNote('')
+    const r = await window.agentShip.workOutRecipe(projectId, error)
+    setWorkOut('')
+    if (!r.ok) return setRecipeNote(r.error)
+    setRecipeNote(`Saved how to start it (${r.recipe.name}) in .agentship/run.json.`)
+    setAttempt((n) => n + 1)
+  }
+
+  async function editRecipe(): Promise<void> {
+    const r = await window.agentShip.editRecipe(projectId)
+    setRecipeNote(r.ok ? `Opened ${r.path}. Save it, then Try again.` : r.error)
+  }
+
+  /** Asks git which task wrote each new element, one call per file. */
+  async function learn(srcs: string[]): Promise<void> {
+    const byFile = new Map<string, number[]>()
+    for (const src of srcs) {
+      if (!src || asked.current.has(src)) continue
+      asked.current.add(src)
+      const m = /^(.*):(\d+)$/.exec(src)
+      if (m) byFile.set(m[1], [...(byFile.get(m[1]) ?? []), Number(m[2])])
+    }
+    for (const [file, lines] of byFile) {
+      const found = await window.agentShip.xrayLines(projectId, file, lines)
+      setOwners((o) => ({ ...o, ...Object.fromEntries(lines.map((l) => [`${file}:${l}`, found[l] ?? null])) }))
+    }
+  }
+
+  useEffect(() => post({ type: 'agentship:xray', on: xray }), [xray, url]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks])
+  // A task that lands changes who wrote what: look everything up again, and ask the app what it shows.
+  const landed = tasks.map((t) => `${t.id}${t.done ? '+' : ''}`).join()
+  const seen = useRef(landed)
+  useEffect(() => {
+    if (seen.current === landed) return
+    seen.current = landed
+    asked.current.clear()
+    setOwners({})
+    post({ type: 'agentship:inventory' })
+  }, [landed]) // eslint-disable-line react-hooks/exhaustive-deps
+  // On the app: what a tried decision would change, or else what nobody asked for.
+  const marks = useMemo(() => {
+    const out: Marks = {}
+    const hit = new Set(radius?.direct ?? [])
+    const near = new Set(radius?.downstream ?? [])
+    for (const [src, ids] of Object.entries(owners)) {
+      if (!ids?.length) continue
+      if (radius) {
+        if (ids.some((id) => hit.has(id))) out[src] = 'hit'
+        else if (ids.some((id) => near.has(id))) out[src] = 'near'
+      } else if (ids.every((id) => byId.get(id) && !(byId.get(id)!.covers ?? []).length && byId.get(id)!.covers !== undefined)) out[src] = 'orphan'
+    }
+    if (picked?.src) out[picked.src] = 'pick'
+    return out
+  }, [owners, radius, byId, picked])
+  useEffect(() => post({ type: 'agentship:marks', marks }), [marks, url]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => post({ type: 'agentship:focus', file: focus }), [focus, url]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Picks something X-ray reported elsewhere: a running system, or a line of a card (the fog, a material). */
+  const pickSrc = (spot: Spot): void => {
+    setPicked(spot)
+    setShot('')
+    post({ type: 'agentship:unpick' })
+    setSent('')
+    setFocus(spot.kind === 'system' ? spot.src.replace(/:\d+$/, '') : '')
+    void learn([spot.src])
+  }
+
+  const shown = picked ?? hover
+  // While something is picked, the card stays on it; a slim line says what the pointer is on now.
+  const same = (a: Spot, b: Spot): boolean => a.src === b.src && (a.src !== '' || a.selector === b.selector)
+  const elsewhere = picked && hover && !same(hover, picked) ? hover : null
+  const [allDetails, setAllDetails] = useState(false)
+  useEffect(() => setAllDetails(false), [shown?.src, shown?.selector])
+  const details = shown?.details ?? []
+  const visible = allDetails ? details : details.slice(0, 4)
+  const ids = shown?.src ? owners[shown.src] : shown ? null : undefined
+  useEffect(() => onHoverTasks(ids ?? []), [ids, onHoverTasks])
+
+  async function askForChange(): Promise<void> {
+    if (!picked || !request.trim()) return
+    setSending('Placing it in the plan…')
+    const built = ids?.length ? `, built by task ${ids.join(', ')}` : ''
+    const said = picked.text ? ` ("${picked.text}")` : ''
+    const what = picked.kind === 'system' ? `the code that runs every frame in ${picked.text}` : picked.kind === 'atmosphere' ? 'the sky and atmosphere' : `the ${picked.tag || 'element'}`
+    const where = picked.src ? ` written at ${picked.src}` : ''
+    const page = picked.page && picked.page !== '/' ? ` on the page ${picked.page}` : ''
+    // A part X-ray did not tag is described so the builder can find it: how to select it, and its HTML.
+    const found = !picked.src && picked.selector ? `\nIt is the element at "${picked.selector}"${picked.html ? `; its HTML in the running app: ${picked.html}` : ''}` : ''
+    const r = await window.agentShip.addTaskToPlan(projectId, `In the running app${page}, change ${what}${where}${said}${built}: ${request.trim()}${found}`, shot || undefined)
+    setSending('')
+    if (!r.ok) return setSent(r.error)
+    setSent(`${r.action === 'added' ? 'Added' : 'Folded into'} task ${r.id}: ${r.title}`)
+    setRequest('')
+    onPlanChanged()
+  }
+
+  return (
+    <section className="ap" aria-label="Your app, running">
+      <header className="ap-head">
+        <Icon name="eye" size={14} />
+        <span className="ap-url" title={url}>
+          {url ? new URL(url).host : error ? 'Not running' : 'Starting your app…'}
+        </span>
+        {url && via && (
+          <span className="ap-via" title={via === 'Vite' ? 'X-ray knows which line, and which task, made each part' : 'X-ray can pick any part of this app; which task made it is not known yet'}>
+            {via}
+          </span>
+        )}
+        <button type="button" className={`btn btn-sm${xray ? ' ap-on' : ''}`} aria-pressed={xray} title="Point at any part of the app to see why it is there" onClick={() => setXray((x) => !x)}>
+          <Icon name="search" size={13} /> X-ray
+        </button>
+        <button type="button" className="btn btn-sm btn-ghost" aria-label="Reload the app" title="Reload" disabled={!url} onClick={() => frame.current && url && (frame.current.src = url)}>
+          <Icon name="retry" size={13} />
+        </button>
+        <button type="button" className="btn btn-sm btn-ghost" aria-label="Close the app" title="Close" onClick={onClose}>
+          <Icon name="x" size={13} />
+        </button>
+      </header>
+      {xray && systems.length > 0 && (
+        <div className="ap-systems" role="group" aria-label="Running every frame">
+          <span className="ap-systems-label" title="The app's own code that takes a real share of the time, sampled while X-ray is on">
+            <Icon name="zap" size={12} /> Every frame
+          </span>
+          {systems.map((x) => (
+            <button
+              key={x.src}
+              type="button"
+              className={`ap-system${picked?.src === x.src ? ' ap-system-on' : ''}`}
+              title={`${x.src} · ${Math.round(x.share * 100)}% of the time`}
+              onClick={() => pickSrc({ src: x.src, tag: 'system', text: x.name, kind: 'system', details: [{ label: 'Share of the time', value: `${Math.round(x.share * 100)}%` }] })}
+            >
+              {x.name}
+              {/* A name like "update" says little on its own: its file says which one. */}
+              <small>
+                {x.name.includes('.') ? '' : `${x.src.replace(/:\d+$/, '').split('/').pop()} · `}
+                {Math.max(1, Math.round(x.share * 100))}%
+              </small>
+            </button>
+          ))}
+        </div>
+      )}
+      {error ? (
+        <div className="ap-error" role="alert">
+          <p>
+            <Icon name="alert" size={14} /> {error}
+          </p>
+          {workOut === 'ask' ? (
+            <div className="ap-ask">
+              <p>Claude reads the project and writes how to start it. This uses a little of your Claude usage.</p>
+              <div className="ap-actions">
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => void workItOut()}>
+                  <Icon name="zap" size={13} /> Go
+                </button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setWorkOut('')}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="ap-actions">
+              {fixRecipe && (
+                <button type="button" className="btn btn-sm btn-primary" disabled={workOut === 'running'} title="Claude reads the project and writes how to start its app" onClick={() => setWorkOut('ask')}>
+                  <Icon name="zap" size={13} /> {workOut === 'running' ? 'Working it out…' : 'Work it out'}
+                </button>
+              )}
+              <button type="button" className="btn btn-sm" disabled={workOut === 'running'} onClick={() => setAttempt((n) => n + 1)}>
+                <Icon name="retry" size={13} /> Try again
+              </button>
+              {fixRecipe && (
+                <button type="button" className="btn btn-sm btn-ghost" disabled={workOut === 'running'} title="Open .agentship/run.json, which says how the app is started" onClick={() => void editRecipe()}>
+                  <Icon name="pencil" size={13} /> Edit how it starts
+                </button>
+              )}
+            </div>
+          )}
+          {recipeNote && <p className="ap-hint">{recipeNote}</p>}
+        </div>
+      ) : url ? (
+        <iframe ref={frame} className="ap-frame" src={url} title="Your app" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals" />
+      ) : (
+        <div className="ap-wait">Starting your app…</div>
+      )}
+      {xray && url && (
+        <div className={`ap-card${picked ? ' ap-card-picked' : ''}`} role="status">
+          {!shown ? (
+            <p className="ap-hint">
+              <Icon name="search" size={13} /> Point at any part of your app, or its sky, to see why it is there. Click to pick it; turn X-ray off to use the app.
+            </p>
+          ) : (
+            <>
+              {elsewhere && (
+                <p className="ap-elsewhere">
+                  <Icon name="search" size={11} /> Pointing at {elsewhere.text || elsewhere.tag}: click to pick it instead
+                </p>
+              )}
+              <p className="ap-what">
+                {picked && (
+                  <span className="ap-pin" title="Picked: the card stays on it until you pick something else">
+                    <Icon name="flag" size={11} /> Picked
+                  </span>
+                )}
+                <code>{shown.kind === 'system' ? 'runs every frame' : shown.tag}</code> {shown.text && <span>{shown.kind === 'object' ? `“${shown.text}”` : shown.text}</span>}
+                {picked && (
+                  <button type="button" className="btn btn-sm btn-ghost ap-unpick" aria-label="Let go of this part" onClick={letGo}>
+                    <Icon name="x" size={12} />
+                  </button>
+                )}
+              </p>
+              {details.length > 0 && (
+                <ul className="ap-details">
+                  {visible.map((d, k) => (
+                    <li key={k}>
+                      {d.src ? (
+                        <button type="button" title={`Pick it: ${d.src}`} onClick={() => pickSrc({ src: d.src!, tag: d.label, text: d.value, kind: 'object' })}>
+                          <b>{d.label}</b> {d.value}
+                        </button>
+                      ) : (
+                        <span>
+                          <b>{d.label}</b> {d.value}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                  {details.length > visible.length && (
+                    <li>
+                      <button type="button" className="ap-more" onClick={() => setAllDetails(true)}>
+                        {details.length - visible.length} more
+                      </button>
+                    </li>
+                  )}
+                </ul>
+              )}
+              {!shown.src && shown.selector && (
+                <div className="ap-found">
+                  {picked && shot && <img className="ap-shot" src={shot} alt="The part you picked" />}
+                  <p className="ap-hint">
+                    <code title={shown.selector}>{shown.selector}</code>
+                    {shown.page && shown.page !== '/' && <span> on {shown.page}</span>}
+                    <br />
+                    {via && via !== 'Vite' ? "Which task made this isn't known yet in apps not built with Vite." : 'Not tagged: it comes from a library or the page itself.'} Change this still works: the agent gets this part and a picture of it.
+                  </p>
+                </div>
+              )}
+              {!shown.src ? null : ids === undefined ? (
+                <p className="ap-hint">Looking it up…</p>
+              ) : ids === null ? (
+                <p className="ap-hint">Not built by a task: the project’s own code, or a change not landed yet.</p>
+              ) : !ids.length ? (
+                <p className="ap-hint">Built by an earlier plan run, before Agent Ship recorded which task made what.</p>
+              ) : (
+                ids.map((id) => {
+                  const t = byId.get(id)
+                  const covers = (t?.covers ?? []).filter((c) => why[c])
+                  const rests = (t?.restsOn ?? []).map((k) => knobs.find((x) => x.id === k)).filter((k): k is Knob => Boolean(k))
+                  return (
+                    <div key={id} className="ap-task">
+                      {covers.length ? (
+                        covers.map((c) => (
+                          <p key={c} className="ap-words">
+                            <Icon name="user" size={12} /> {why[c]}
+                          </p>
+                        ))
+                      ) : t?.covers !== undefined ? (
+                        <p className="ap-orphan">
+                          <Icon name="alert" size={12} /> Nobody asked for this: the planner added it on its own.
+                        </p>
+                      ) : null}
+                      <p className="ap-meta">
+                        <span className="ap-chip">
+                          <Icon name="list" size={11} /> {id}. {t?.title ?? 'A task no longer in the plan'}
+                        </span>
+                        {rests.map((k) => (
+                          <span key={k.id} className="ap-chip">
+                            {k.name}: {k.value}
+                          </span>
+                        ))}
+                      </p>
+                    </div>
+                  )
+                })
+              )}
+              {picked && (
+                <div className="ap-change">
+                  <input value={request} placeholder="Make it a donut chart" aria-label="What should change" onChange={(e) => setRequest(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void askForChange()} />
+                  <button type="button" className="btn btn-sm btn-primary" disabled={Boolean(sending) || !request.trim()} onClick={() => void askForChange()}>
+                    <Icon name="plus" size={12} /> Change this
+                  </button>
+                </div>
+              )}
+              {(sending || sent) && <p className="ap-hint">{sending || sent}</p>}
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}

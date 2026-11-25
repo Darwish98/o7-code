@@ -227,7 +227,14 @@ export function applyTurn(sections: readonly SectionState[], assumptions: readon
     s.content = u.content
   }
   const merged = [...assumptions]
-  for (const a of turn.assumptions) if (!merged.includes(a)) merged.push(a)
+  // A knob ("A2 Who uses it: …") said again replaces itself, so a corrected knob is never listed twice.
+  const knobId = (a: string): string | null => /^\s*(A\d+)\b/i.exec(a)?.[1].toUpperCase() ?? null
+  for (const a of turn.assumptions) {
+    const id = knobId(a)
+    const at = id ? merged.findIndex((m) => knobId(m) === id) : -1
+    if (at >= 0) merged[at] = a
+    else if (!merged.includes(a)) merged.push(a)
+  }
   return { sections: next, assumptions: merged }
 }
 

@@ -16,7 +16,7 @@ The positioning is **proof, price and landing for every agent task**: a board
 where each card is a receipt (what was asked, what it cost, what proved it,
 where it landed). Items in build order; the first two are done.
 
-- [x] **T1. A board worth screenshotting.** Cards are titled by what was asked
+- [x] 1. **T1. A board worth screenshotting.** Cards are titled by what was asked
   (not the playbook or `agentship/1a2b-build`), carry a wordless four-segment
   Build/Test/Merge/Land track, one status line, the cost, and at most one
   action; everything else is in the drawer, which opens on a receipt (cost,
@@ -25,11 +25,15 @@ where it landed). Items in build order; the first two are done.
   keyboard triage (`j`/`k`/arrows, `h`/`l` across lanes, `n` new task, `/`
   filter, `Esc`). A new palette with one colour per status, SVG icons, real dark
   mode. *Done when:* typecheck, unit tests and `npm run smoke` pass on the new UI.
-- [x] **T2. Playbooks replace Blueprints as the front page.** Cards show the
+      Needs: none
+
+- [x] 2. **T2. Playbooks replace Blueprints as the front page.** Cards show the
   steps as a chain of icons, what the playbook guarantees (read from its shape:
   "Tests must pass", "3 in parallel", "Judge picks"...), its last run and cost,
   and **Run** as the main action; the node editor is behind Edit/Customize.
-- [x] **L1. The Live tab: inside the agent's mind, and the wheel** (VISION.md §4). Every
+      Needs: 1
+
+- [x] 3. **L1. The Live tab: inside the agent's mind, and the wheel** (VISION.md §4). Every
   agent at work (ad-hoc sessions and the engine's own steps) in one list; one up close as a
   live stream read from its transcript (`src/shared/mind.ts`): what it was asked, what it
   says, every tool call with its target and result, edits with +/− lines, thoughts where the
@@ -42,41 +46,62 @@ where it landed). Items in build order; the first two are done.
   answered over HTTP, and an opt-in live test where the real CLI acts on a note and a refused
   call never runs (`AGENT_SHIP_LIVE=1 npx vitest run src/main/control.live.test.ts`, passed
   2026-10-24 on claude 2.1.310, under $0.01).
-- [ ] **T3. Every card has a price.** Ad-hoc sessions get an estimated dollar
+      Needs: 2
+
+- [ ] 4. **T3. Every card has a price.** Ad-hoc sessions get an estimated dollar
   figure from their transcripts (input, output, cache-write and cache-read tokens
   per model, times a small pricing table kept in one file). *Done when:* a session
   card shows `~$1.20`, the drawer says it is an estimate and from which model
   prices, and the calculation is unit-tested against a transcript fixture.
-- [ ] **T4. Cost per landed change.** A weekly summary on the board: changes
+      Needs: 3
+
+- [ ] 5. **T4. Cost per landed change.** A weekly summary on the board: changes
   landed, share verified by a gate, total spend, and dollars per landed change,
   computed from the run store and landing runs. *Done when:* the numbers are
   derived by a pure, tested function and shown in the board header.
-- [ ] **T5. A second agent: Codex CLI.** An adapter behind `src/main/engine/adapter.ts`
+      Needs: 4
+
+- [ ] 6. **T5. A second agent: Codex CLI.** An adapter behind `src/main/engine/adapter.ts`
   so a playbook step can name its runtime. *Done when:* an opt-in live test runs a
   one-agent flow on Codex, with cost recorded, and the board shows it like any run.
-- [ ] **T6. A dry-run estimate** in the run confirmation, from past runs of the
+      Needs: 5
+
+- [ ] 7. **T6. A dry-run estimate** in the run confirmation, from past runs of the
   same playbook (old backlog 5). *Done when:* the dialog shows "usually $X–$Y"
   once there are three or more finished runs, and nothing before that.
-- [ ] **T7. Notify for sessions too** (old backlog 10): an OS notification when an
+      Needs: 6
+
+- [ ] 8. **T7. Notify for sessions too** (old backlog 10): an OS notification when an
   ad-hoc session enters Needs you while the window is unfocused.
-- [ ] **T8. Reproducible installs** (old backlog 14): commit `package-lock.json`,
+      Needs: 7
+
+- [ ] 9. **T8. Reproducible installs** (old backlog 14): commit `package-lock.json`,
   `npm ci` in both workflows.
-- [ ] **T9. Land through a pull request.** The Land dialog's default becomes "open a PR"
+      Needs: 8
+
+- [ ] 10. **T9. Land through a pull request.** The Land dialog's default becomes "open a PR"
   (`gh pr create`, the receipt in its body: cost, proof, the gate's output); moving the base
   locally stays as the solo option. *Done when:* a real-git test lands a branch as a PR
   against a stubbed `gh`, and the card shows the PR link and its state. (VISION.md §1, item 2:
   without this a team repo will not accept the tool.)
-- [ ] **T10. Skills per playbook step.** A step can list skills; the engine stops passing
+      Needs: 9
+
+- [ ] 11. **T10. Skills per playbook step.** A step can list skills; the engine stops passing
   `--disable-slash-commands` for it and ships the named skills, vendored and pinned, into the
   step's working copy. *Done when:* a step with a skill runs with it (fake-CLI test of the
   args and files) and the run confirmation names the skills it loads.
-- [ ] **T11. Autopilot v8** (VISION.md §2): a separate Reviewer step per item that reads the
+      Needs: 10
+
+- [ ] 12. **T11. Autopilot v8** (VISION.md §2): a separate Reviewer step per item that reads the
   diff against the plan item before it lands; the builder gets test-driven-development and
   verification-before-completion (T10); a stuck run parks in Needs you with its question
   instead of stopping. *Done when:* the Autopilot live test passes with the reviewer, and its
   timeline is compared with v7's for cost and time in `PLATFORM_PLAN.md`.
-- [ ] **T12. Steering, mirrored:** an OS notification when a paused agent is waiting on you,
+      Needs: 11
+
+- [ ] 13. **T12. Steering, mirrored:** an OS notification when a paused agent is waiting on you,
   and a Live badge per project on the board rail.
+      Needs: 12
 
 Needs a person, not this loop: running the smoke tests on macOS (release
 blocker for a paid plan); ten design-partner teams (STRATEGY §7 step 4); the
@@ -93,26 +118,55 @@ of these are in `PLATFORM_PLAN.md` §7 and §13.
 
 ## Plan map (2026-11-01, see ADR-001-plan-map.md and TOKENS.md)
 
-- [x] **P1. The whole plan up front.** A map of every task, editable, and nothing runs until approved. Live status per task once it runs.
-- [x] **P2. Dependencies.** `Needs:` lines in the plan, worked out by one cheap call when missing. Parallel where independent, loops refused, failures block only their dependents.
-- [x] **P3. Board tasks up front.** A Planned lane; edits never duplicate a task.
-- [x] **P4. GitHub.** PR, merged-result proof, checks, merge of the tested commit only, respecting branch protection.
-- [x] **P5. Any folder.** Automatic git init, never inside an existing repository.
-- [x] **P6. Interview.** A Plan button, automatic on empty projects, and options you can choose by looking.
-- [x] **P7. The merged-PR journey on a real GitHub repository.** `npm run e2e:plan -- --journey pr` creates a private repository from the map and ends in merged PRs. *Real branch protection is still untested.*
-- [x] **P8. Group small chained tasks into one session.** Up to three tasks that each need only the one before are built, checked and landed together: 44% cheaper and 47% fewer tokens per landed task on a three-task chain, with the same result (see TOKENS.md).
+- [x] 14. **P1. The whole plan up front.** A map of every task, editable, and nothing runs until approved. Live status per task once it runs.
+      Needs: 13
 
-- [x] **P9. Squash-only repositories and other default branches.** Local commits replay onto GitHub's, and a conflict is undone rather than guessed at. Checked on a real squash-only repository whose default is `trunk`.
-- [x] **P10. Branch protection on real GitHub.** With a required review, a plan stops at "Needs you", nothing merges, and it picks up by itself once allowed. A pull request tested before another merged is tested again first. It never merges if it cannot tell where the base is. `npm run e2e:plan -- --journey protect`.
+- [x] 15. **P2. Dependencies.** `Needs:` lines in the plan, worked out by one cheap call when missing. Parallel where independent, loops refused, failures block only their dependents.
+      Needs: 14
+
+- [x] 16. **P3. Board tasks up front.** A Planned lane; edits never duplicate a task.
+      Needs: 15
+
+- [x] 17. **P4. GitHub.** PR, merged-result proof, checks, merge of the tested commit only, respecting branch protection.
+      Needs: 16
+
+- [x] 18. **P5. Any folder.** Automatic git init, never inside an existing repository.
+      Needs: 17
+
+- [x] 19. **P6. Interview.** A Plan button, automatic on empty projects, and options you can choose by looking.
+      Needs: 18
+
+- [x] 20. **P7. The merged-PR journey on a real GitHub repository.** `npm run e2e:plan -- --journey pr` creates a private repository from the map and ends in merged PRs. *Real branch protection is still untested.*
+      Needs: 19
+
+- [x] 21. **P8. Group small chained tasks into one session.** Up to three tasks that each need only the one before are built, checked and landed together: 44% cheaper and 47% fewer tokens per landed task on a three-task chain, with the same result (see TOKENS.md).
+      Needs: 20
+
+- [x] 22. **P9. Squash-only repositories and other default branches.** Local commits replay onto GitHub's, and a conflict is undone rather than guessed at. Checked on a real squash-only repository whose default is `trunk`.
+      Needs: 21
+
+- [x] 23. **P10. Branch protection on real GitHub.** With a required review, a plan stops at "Needs you", nothing merges, and it picks up by itself once allowed. A pull request tested before another merged is tested again first. It never merges if it cannot tell where the base is. `npm run e2e:plan -- --journey protect`.
+      Needs: 22
 
 ## Quality (2026-11-03, see QUALITY.md and ADR-002-quality-loop.md)
 
-- [x] **Q1. Model router.** Every agent's model and effort from its role, the task's kind and size, retries, budget and what the project learned, with fallbacks and a reason the person can see.
-- [x] **Q2. Eyes.** Builders and reviewers of anything people see get a browser; reviewers may run the app and the tests.
-- [x] **Q3. Direction and plan rules.** The interview opens with three concepts, writes DIRECTION.md, and closes with an Opus planner pass: a first usable version built alone, then features, polish as its own items.
-- [x] **Q4. Taste.** design-taste, make-it-feel-good and free-assets skills; builders read OVERVIEW and DIRECTION and get web search and free assets.
-- [x] **Q5. Trying the result out.** After everything lands, an Opus judge uses the product, scores works, looks and feels, and adds polish tasks, up to the rounds the chosen quality allows.
-- [ ] **Q6. Prove it.** `scripts/eval-quality.mjs`: the same idea through one Claude session and through the pipeline, judged blind. The pipeline should win, or the app should default to one session.
+- [x] 24. **Q1. Model router.** Every agent's model and effort from its role, the task's kind and size, retries, budget and what the project learned, with fallbacks and a reason the person can see.
+      Needs: 23
+
+- [x] 25. **Q2. Eyes.** Builders and reviewers of anything people see get a browser; reviewers may run the app and the tests.
+      Needs: 24
+
+- [x] 26. **Q3. Direction and plan rules.** The interview opens with three concepts, writes DIRECTION.md, and closes with an Opus planner pass: a first usable version built alone, then features, polish as its own items.
+      Needs: 25
+
+- [x] 27. **Q4. Taste.** design-taste, make-it-feel-good and free-assets skills; builders read OVERVIEW and DIRECTION and get web search and free assets.
+      Needs: 26
+
+- [x] 28. **Q5. Trying the result out.** After everything lands, an Opus judge uses the product, scores works, looks and feels, and adds polish tasks, up to the rounds the chosen quality allows.
+      Needs: 27
+
+- [ ] 29. **Q6. Prove it.** `scripts/eval-quality.mjs`: the same idea through one Claude session and through the pipeline, judged blind. The pipeline should win, or the app should default to one session.
+      Needs: 28
 
 ## Items
 

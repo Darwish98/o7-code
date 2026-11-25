@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { addTask, analyzeGraph, applyNeeds, editTask, normalizePlan, parsePlan, removeTask, type PlanTask, type TaskEdit } from '../../../shared/planGraph'
 import { landedOf, spentOf, statusLine, tokensOf, type LandVia, type PlanRunState, type TaskRun, type TaskStatus } from '../../../shared/planRun'
-import { estimateLine, estimatePlan, limitTooLow, suggestedLimit } from '../../../shared/estimate'
+import { estimateLine, estimatePlan, limitTooLow, suggestedLimit, typicalTaskUsd } from '../../../shared/estimate'
+import { askedFor, blastRadius, parseKnobs, setKnob, type Knob } from '../../../shared/knobs'
 import { parseQuality, type Quality } from '../../../shared/router'
 import { formatUsd } from '../../../shared/runs'
 import { Icon, type IconName } from '../components/Icon'
+import { AppPane } from './AppPane'
 import { PipBadge, type PipState, type PipTone } from '../components/Pip'
 
 /** What each quality spends on, in one line for the person choosing. */
@@ -95,6 +97,16 @@ export function PlanMap({
   const [access, setAccess] = useState<{ ok: boolean; code?: string; reason?: string } | null>(null)
   const [repoName, setRepoName] = useState(projectName.replace(/[^A-Za-z0-9._-]+/g, '-'))
   const asked = useRef(false)
+  /** What the plan rests on: OVERVIEW (knobs, must-haves) and DIRECTION (signature moments). */
+  const [docs, setDocs] = useState<{ overview: string; direction: string } | null>(null)
+  /** A knob being tried: what it would touch is shown before anything is written. */
+  const [trial, setTrial] = useState<{ knob: string; value: string } | null>(null)
+  const [flipping, setFlipping] = useState('')
+  /** The project's own app, running next to the plan. */
+  const [showApp, setShowApp] = useState(false)
+  /** The tasks that built the part of the app being pointed at. */
+  const [pointed, setPointed] = useState<string[]>([])
+  const onPointed = useCallback((ids: string[]) => setPointed((p) => (p.join() === ids.join() ? p : ids)), [])
   const closeRef = useRef<HTMLButtonElement>(null)
   // Keyboard and screen reader users land inside the map, not behind it.
   useEffect(() => closeRef.current?.focus(), [])
@@ -118,6 +130,11 @@ export function PlanMap({
   }, [])
 
   useEffect(() => setTest((t) => t || defaults?.test || ''), [defaults])
+
+  const loadDocs = useCallback(() => void window.agentShip.readPlanDocs(projectId).then((d) => setDocs(d)), [projectId])
+  useEffect(loadDocs, [loadDocs])
+  // While a knob's change is being planned, show what the planner is doing.
+  useEffect(() => window.agentShip.onPlanAddActivity((a) => a.projectId === projectId && setFlipping((f) => (f ? a.line : f))), [projectId])
 
   const save = useCallback(
     (next: string) => {
@@ -194,6 +211,40 @@ export function PlanMap({
     }
     return { out, width: PAD * 2 + (Math.max(0, ...rows.keys()) + 1) * COL_W, height: PAD * 2 + Math.max(1, ...rows.values()) * ROW_H }
   }, [tasks, graph])
+
+  const knobs = useMemo(() => (docs ? parseKnobs(docs.overview) : []), [docs])
+  const why = useMemo(() => (docs ? askedFor(docs.overview, docs.direction) : {}), [docs])
+  // A knob being tried: what it changes (with any knob it forces), which tasks rest on it, what follows from them.
+  const preview = useMemo(() => {
+    if (!trial || !docs) return null
+    const { changes } = setKnob(docs.overview, trial.knob, trial.value)
+    if (!changes.length) return null
+    const radius = blastRadius(tasks, changes.map((c) => c.id))
+    const built = radius.direct.filter((id) => {
+      const t = tasks.find((x) => x.id === id)
+      return Boolean(t && (t.done || statusOf(t)?.status === 'landed'))
+    })
+    // Planning the change, and one task to change what is already built.
+    const change: PlanTask = { id: '0', key: 'change', title: 'Change', detail: '', done: false, doneWhen: '', inApp: '', needs: [], kind: 'feature', size: 'M', start: 0, end: 0 }
+    const usd = 0.3 + (built.length ? typicalTaskUsd(change, run?.quality ?? 'balanced') : 0)
+    return { changes, radius, built, usd }
+  }, [trial, docs, tasks, statusOf, run?.quality])
+  const hit = new Set(preview?.radius.direct ?? [])
+  const near = new Set(preview?.radius.downstream ?? [])
+
+  async function applyFlip(): Promise<void> {
+    if (!trial) return
+    setFlipping('Changing the plan…')
+    setError('')
+    const r = await window.agentShip.flipKnob(projectId, trial.knob, trial.value)
+    setFlipping('')
+    if (!r.ok) return setError(r.error)
+    setTrial(null)
+    loadDocs()
+    const p = await window.agentShip.readPlan(projectId)
+    if (p) setText(normalizePlan(p.text))
+    setNote([r.summary, r.added ? `Task ${r.added} will change what is already built.` : ''].filter(Boolean).join(' '))
+  }
 
   const inCycle = (a: string, b: string): boolean => {
     const c = graph.cycle
@@ -319,6 +370,9 @@ export function PlanMap({
             {landedOf(run) > 0 && <small>{formatUsd(spentOf(run) / landedOf(run))} per task</small>}
           </span>
         )}
+        <button type="button" className={`btn btn-ghost${showApp ? ' pm-app-on' : ''}`} aria-pressed={showApp} title="Run your app here, and point at any part of it to see why it is there" onClick={() => setShowApp((v) => !v)}>
+          <Icon name="eye" size={14} /> Try it
+        </button>
         {!live && (run || tasks.some((t) => t.done)) && (
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void startOver()} title="Untick every task and drop the old run, so the plan builds again from task 1">
             <Icon name="retry" size={14} /> Start over
@@ -394,6 +448,49 @@ export function PlanMap({
         </div>
       )}
 
+      {knobs.length > 0 && (
+        <KnobStrip
+          knobs={knobs}
+          tried={Object.fromEntries((preview?.changes ?? []).map((c) => [c.id, c.to]))}
+          busy={Boolean(flipping)}
+          onTry={(knob, value) => {
+            if (live) return setError('Stop the plan first: a decision can only change while nothing is building.')
+            setError('')
+            setTrial(knobs.find((k) => k.id === knob)?.value === value ? null : { knob, value })
+          }}
+        />
+      )}
+      {preview && (
+        <div className="pm-flip" role="status">
+          <Icon name="zap" size={14} />
+          <span className="pm-flip-text">
+            {preview.changes.map((c, i) => (
+              <b key={c.id}>
+                {i > 0 && ' and '}
+                {c.name}: {c.to}
+              </b>
+            ))}
+            {' · '}
+            {preview.radius.direct.length
+              ? `${preview.radius.direct.length} task${preview.radius.direct.length === 1 ? '' : 's'} change${preview.radius.direct.length === 1 ? 's' : ''}${preview.radius.downstream.length ? `, ${preview.radius.downstream.length} may follow` : ''}${preview.built.length ? `, ${preview.built.length} already built` : ''}`
+              : 'no task says it rests on this'}
+            {` · about ${formatUsd(preview.usd)}`}
+          </span>
+          {flipping ? (
+            <span className="pm-flip-busy">{flipping}</span>
+          ) : (
+            <>
+              <button type="button" className="btn btn-sm" onClick={() => setTrial(null)}>
+                Keep it
+              </button>
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => void applyFlip()}>
+                <Icon name="check" size={13} /> Change the plan
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       {(note || error) && (
         <p className={error ? 'pm-note pm-note-bad' : 'pm-note'} role={error ? 'alert' : undefined}>
           {error || note}
@@ -446,7 +543,7 @@ export function PlanMap({
                   <button
                     key={t.key + t.id}
                     type="button"
-                    className={`pm-node pm-tone-${loop ? 'bad' : look.tone}${selected === t.id ? ' pm-node-on' : ''}`}
+                    className={`pm-node pm-tone-${loop ? 'bad' : look.tone}${selected === t.id ? ' pm-node-on' : ''}${hit.has(t.id) ? ' pm-node-hit' : near.has(t.id) ? ' pm-node-near' : preview ? ' pm-node-dim' : ''}${pointed.includes(t.id) ? ' pm-node-pointed' : ''}`}
                     style={{ left: pos.x, top: pos.y, width: NODE_W, height: NODE_H }}
                     aria-pressed={selected === t.id}
                     aria-label={`Task ${t.id}, ${t.title}. ${look.label}.`}
@@ -482,8 +579,22 @@ export function PlanMap({
           )}
         </div>
 
+        {showApp && (
+          <AppPane
+            projectId={projectId}
+            tasks={tasks}
+            why={why}
+            knobs={knobs}
+            radius={preview?.radius ?? null}
+            onHoverTasks={onPointed}
+            onPlanChanged={() => void window.agentShip.readPlan(projectId).then((p) => p && setText(normalizePlan(p.text)))}
+            onClose={() => setShowApp(false)}
+          />
+        )}
+
         {current && (
           <aside className="pm-side" aria-label={`Task ${current.id}`}>
+            <TaskWhy task={current} why={why} knobs={knobs} />
             {currentRun && !['waiting', 'blocked'].includes(currentRun.status) ? (
               <>
                 <h3>
@@ -536,6 +647,67 @@ export function PlanMap({
           </aside>
         )}
       </div>
+    </div>
+  )
+}
+
+/** A row of the plan's knobs: each decision it rests on, with its options. Choosing one shows what it would touch. */
+function KnobStrip({ knobs, tried, busy, onTry }: { knobs: Knob[]; tried: Record<string, string>; busy: boolean; onTry: (knob: string, value: string) => void }): JSX.Element {
+  return (
+    <div className="pm-knobs" role="group" aria-label="Decisions this plan rests on">
+      <span className="pm-knobs-label" title="Decisions made for you. Flip one to see what it would change, before anything is written.">
+        <Icon name="layers" size={13} /> Decisions
+      </span>
+      {knobs.map((k) => (
+        <span key={k.id} className="pm-knob">
+          <span className="pm-knob-name" title={k.id}>
+            {k.name}
+          </span>
+          <span className="pm-seg">
+            {k.options.map((o) => {
+              // A knob the tried one forces shows its new value too.
+              const trying = tried[k.id] === o
+              const on = k.id in tried ? trying : k.value === o
+              return (
+                <button key={o} type="button" disabled={busy} aria-pressed={on} className={`${on ? 'pm-seg-on' : ''}${trying ? ' pm-seg-try' : ''}`} onClick={() => onTry(k.id, o)}>
+                  {o}
+                </button>
+              )
+            })}
+          </span>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+/** Why a task exists, in the person's own words, and the decisions it rests on. */
+function TaskWhy({ task, why, knobs }: { task: PlanTask; why: Record<string, string>; knobs: Knob[] }): JSX.Element | null {
+  if (task.covers === undefined && task.restsOn === undefined) return null
+  const covers = (task.covers ?? []).filter((c) => why[c])
+  const rests = (task.restsOn ?? []).map((id) => knobs.find((k) => k.id === id)).filter((k): k is Knob => Boolean(k))
+  return (
+    <div className="pm-why">
+      {covers.length ? (
+        covers.map((c) => (
+          <p key={c} className="pm-why-words">
+            <Icon name="user" size={12} /> {why[c]}
+          </p>
+        ))
+      ) : (
+        <p className="pm-why-none">
+          <Icon name="alert" size={12} /> Nobody asked for this: the planner added it on its own.
+        </p>
+      )}
+      {rests.length > 0 && (
+        <p className="pm-why-rests">
+          {rests.map((k) => (
+            <span key={k.id} className="pm-why-chip">
+              {k.name}: {k.value}
+            </span>
+          ))}
+        </p>
+      )}
     </div>
   )
 }

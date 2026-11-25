@@ -19,7 +19,8 @@
     "smoke:parallel": "node scripts/smoke-parallel.mjs",
     "smoke:packaged": "node scripts/smoke-packaged.mjs",
     "probe:tokens": "node scripts/probe-tokens.mjs",
-    "e2e:plan": "node scripts/e2e-plan.mjs"
+    "e2e:plan": "node scripts/e2e-plan.mjs",
+    "smoke:tryit": "node scripts/smoke-tryit.mjs"
   },
   "author": "",
   "license": "MIT",

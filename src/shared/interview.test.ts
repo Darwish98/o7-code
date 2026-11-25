@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { compilePackage, emptySections, parsePreview, parseTurn, pickedOption } from './interview'
+import { applyTurn, compilePackage, emptySections, parsePreview, parseTurn, pickedOption } from './interview'
+import { parseKnobs } from './knobs'
 
 
 describe('option previews', () => {
@@ -38,5 +39,16 @@ describe('choices', () => {
   it('writes them into the plan word for word', () => {
     const { files } = compilePackage(emptySections(), [], 'Demo', ['Delete behaviour? **Ask first**'])
     expect(files.find((f) => f.path.endsWith('OVERVIEW.md'))!.content).toContain('- Delete behaviour? **Ask first**')
+  })
+})
+
+describe('assumptions written as knobs', () => {
+  it('keeps one line per knob when a turn corrects it, and writes them so the app can read them as knobs', () => {
+    const turn = (assumptions: string[]) => ({ message: '', options: [], sections: [], assumptions })
+    let state = applyTurn(emptySections(), [], turn(['A1 Currency: € | $', 'Dates use the local format.']))
+    state = applyTurn(state.sections, state.assumptions, turn(['A1 Currency: $ | €', 'A2 Data: this browser | synced']))
+    expect(state.assumptions).toEqual(['A1 Currency: $ | €', 'Dates use the local format.', 'A2 Data: this browser | synced'])
+    const overview = compilePackage(state.sections, state.assumptions, 'Demo').files.find((f) => f.path.endsWith('OVERVIEW.md'))!.content
+    expect(parseKnobs(overview).map((k) => `${k.id} ${k.value}`)).toEqual(['A1 $', 'A2 this browser'])
   })
 })

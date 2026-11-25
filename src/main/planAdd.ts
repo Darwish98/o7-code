@@ -36,6 +36,7 @@ const prompt = (task: string, plan: string): string =>
     '  Its Needs line names only the tasks it really builds on, ticked or not. If open tasks after it should wait for it,',
     '  add its number to their Needs lines. Never make tasks wait for each other in a loop.',
     '- If it changes what the product is (a new must-have, screen or rule), say so in a sentence in OVERVIEW.md or DESIGN.md.',
+    '- If the request names a screenshot file, keep that exact path in the task text, so whoever builds it can look at it.',
     '',
     'Change nothing else, and write no code: it is built later with the rest of the plan.',
     'Reply with JSON: whether you added or extended a task, its number and title, and one sentence on where it went and why.'

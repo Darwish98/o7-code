@@ -37,6 +37,8 @@ export interface Seed {
   /** Working copies and branches that copies of an unfinished parallel section
    *  made. The section runs again from its start, so resuming clears these first. */
   abandoned: { path: string; branch: string }[]
+  /** The agent step that was cut off mid-way (a time limit, the app closing), and its session: continued, not begun again. */
+  cutOff?: { nodeId: string; id: string; cwd: string }
 }
 
 export const freshSeed = (bp: Blueprint, projectPath: string): Seed => ({
@@ -74,6 +76,9 @@ export function planResume(events: readonly RunEvent[], bp: Blueprint, projectPa
   const byId = new Map(bp.nodes.map((n) => [n.id, n]))
   const started = new Map<string, Extract<RunEvent, { type: 'node.started' }>>()
   let last: Last = { kind: 'none' }
+  let lastStart: Extract<RunEvent, { type: 'node.started' }> | undefined
+  // The last agent step that ended cut off (paused, closed, out of time) rather than finished.
+  let cut: Seed['cutOff']
   // The merged result lives in a scratch copy that does not survive a restart,
   // and nothing reaches the base branch before Land, so a run that got past the
   // Merge step goes back to it rather than continuing from a copy that is gone.
@@ -106,6 +111,7 @@ export function planResume(events: readonly RunEvent[], bp: Blueprint, projectPa
       // that merely works inside the builder's has the same cwd and branch.
       if (node.kind === 'agent' && node.config.worktree && e.branch) seed.worktrees.set(e.nodeId, { path: e.cwd, branch: e.branch })
       last = { kind: 'started', node }
+      lastStart = e
     } else if (e.type === 'gate.awaiting') {
       if (!inCopy) last = { kind: 'started', node }
     } else if (e.type === 'node.finished') {
@@ -128,6 +134,7 @@ export function planResume(events: readonly RunEvent[], bp: Blueprint, projectPa
         continue
       }
       if (s?.sessionId && e.status === 'passed') seed.sessions.set(e.nodeId, { id: s.sessionId, cwd: s.cwd })
+      cut = node.kind === 'agent' && e.cutOff && s?.sessionId ? { nodeId: node.id, id: s.sessionId, cwd: s.cwd } : undefined
       if (e.branch && s) {
         seed.branch = e.branch
         seed.cwd = s.cwd
@@ -153,9 +160,12 @@ export function planResume(events: readonly RunEvent[], bp: Blueprint, projectPa
       break
     case 'started':
       seed.node = last.node
+      // An agent cut off mid-step left its session behind: it carries on from there, in the same folder.
+      if (last.node.kind === 'agent' && lastStart?.nodeId === last.node.id && lastStart.sessionId) seed.cutOff = { nodeId: last.node.id, id: lastStart.sessionId, cwd: lastStart.cwd }
       break
     case 'agent':
       seed.node = last.passed ? nextNode(bp, last.node, 'next') : last.node
+      if (!last.passed && cut?.nodeId === last.node.id) seed.cutOff = cut
       break
     case 'gate': {
       if (last.pass) {

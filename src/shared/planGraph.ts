@@ -27,6 +27,10 @@ export interface PlanTask {
   size?: string
   /** Ids. `null` when the item has no `Needs:` line: nobody has said yet, as opposed to `[]`, "needs nothing". */
   needs: string[] | null
+  /** What the person asked for that this item delivers: must-haves (M1, M2 …) and signature moments (D1 …). Absent when it has no `Covers:` line. */
+  covers?: string[]
+  /** The assumptions (A1, A2 …) this item depends on, from its `Rests on:` line: flipping one of them changes it. */
+  restsOn?: string[]
   /** Lines of the file this item occupies: [start, end). */
   start: number
   end: number
@@ -38,6 +42,8 @@ const BOLD = /^\*\*(.+?)\*\*\s*(.*)$/
 const NEEDS_LINE = /^\s*Needs:\s*(.*)$/i
 const DONE_WHEN_LINE = /^\s*Done when:\s*(.*)$/i
 const IN_APP_LINE = /^\s*In the app:\s*(.*)$/i
+const COVERS_LINE = /^\s*Covers:\s*(.*)$/i
+const RESTS_ON_LINE = /^\s*Rests on:\s*(.*)$/i
 /** `Kind:` and `Size:` may share a line ("Kind: ui · Size: M") or have one each. */
 const KIND = /\bKind:\s*([A-Za-z]+)/i
 const SIZE = /\bSize:\s*([A-Za-z]+)/i
@@ -54,6 +60,12 @@ export const taskKey = (title: string): string =>
 function parseNeeds(raw: string): string[] {
   if (/^(none|nothing|-|n\/a)?\.?$/i.test(raw.trim())) return []
   return [...new Set(raw.match(/\d+/g) ?? [])]
+}
+
+/** "M1, D2" or "A1 and A3": the references a `Covers:` or `Rests on:` line names, upper-cased. "none" is none. */
+export function parseRefs(raw: string, letters: string): string[] {
+  if (/^(none|nothing|-|n\/a)?\.?$/i.test(raw.trim())) return []
+  return [...new Set((raw.match(new RegExp(`\\b[${letters}]\\d+\\b`, 'gi')) ?? []).map((r) => r.toUpperCase()))]
 }
 
 function splitTitle(rest: string): { title: string; detail: string } {
@@ -96,8 +108,12 @@ export function parsePlan(text: string): PlanTask[] {
     const needs = NEEDS_LINE.exec(line)
     const doneWhen = DONE_WHEN_LINE.exec(line)
     const inApp = IN_APP_LINE.exec(line)
+    const covers = COVERS_LINE.exec(line)
+    const restsOn = RESTS_ON_LINE.exec(line)
     const t = current as PlanTask
     if (needs) t.needs = parseNeeds(needs[1])
+    else if (covers) t.covers = parseRefs(covers[1], 'MD')
+    else if (restsOn) t.restsOn = parseRefs(restsOn[1], 'A')
     else if (doneWhen) t.doneWhen = doneWhen[1].trim()
     else if (inApp) t.inApp = inApp[1].trim()
     else if (LABEL_LINE.test(line)) {

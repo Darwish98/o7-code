@@ -85,6 +85,25 @@ Why it is built this way: [`planning/ADR-001-plan-map.md`](planning/ADR-001-plan
 - When a task's scratch worktree is removed, anything an agent left running from inside it (a dev server, say)
   is stopped first. Only processes whose command line names that worktree: never anything started from your
   project folder or anywhere else.
+- "Try it" runs your project's own Vite dev server on this machine (127.0.0.1 only) and shows it inside Agent Ship.
+  It adds X-ray through a config in `node_modules/.agentship-xray`, which loads your own config first; your source
+  files are never changed. In a three.js, Babylon, Pixi, Phaser or PlayCanvas app it also notes where each object is made, in the
+  served code only. While X-ray is on, the page samples which of your app's own functions run (a
+  `Document-Policy: js-profiling` header lets it), to show what runs every frame; nothing leaves the machine. The server is stopped when you close the app pane or quit.
+- An app that does not use Vite is started the way its recipe says: worked out from the project's files for common
+  stacks (Next, Nuxt, Astro, Angular, Create React App, Express and other Node servers, Django, Flask, FastAPI, Streamlit,
+  Rails, Laravel, PHP, Go, .NET, Rust web servers, Flutter web, plain HTML), or read from `.agentship/run.json`, a file
+  you can edit. "Work it out" asks first, then has Claude read (never run or change) the project and write that file.
+  The app runs on 127.0.0.1 behind a local proxy that adds the X-ray script to its pages, drops the headers that stop
+  a site showing inside a frame, keeps links to the app's own port inside the proxy, and lets cookies work inside the
+  frame. Any part can be picked; "Change this" sends the builder the part's selector, its HTML and a screenshot, saved
+  in `planning/shots/` with the plan. Which task made a part is only known in Vite apps for now. If the app is already
+  running on the fixed port its recipe names, it is shown as it is and left running. Every app server Try it starts
+  is noted until it stops; if Agent Ship crashes or is killed, the next launch stops the ones still noted (checked by
+  start time, so a process that later got the same id is left alone). On Windows the PATH is read fresh before an
+  app starts, so a language installed while Agent Ship is open is found without restarting it. In a Laravel, Rails
+  or Django project that also uses Vite for its assets, the framework's own server is started, not Vite.
+  `npm run build && npm run smoke:tryit` checks all of this against the real app with a fake `claude`.
 - `bypassPermissions` is never used, and no step is ever allowed to prompt.
 - Every run is shown in a confirmation first: what will execute, which branch it will move, and the limit.
 

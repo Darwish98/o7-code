@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { foldRun, type RunEvent } from '../../shared/runs'
+import { foldRun, RAN_OUT_OF_TIME, type RunEvent } from '../../shared/runs'
 import { buildLandBlueprint, emptyBlueprint, fromPattern, PATTERNS } from '../../shared/patterns'
 import type { Blueprint } from '../../shared/schema'
 import type { AgentAdapter, StepRequest, StepResult } from './adapter'
@@ -125,10 +125,12 @@ describe('resume after the app closes', () => {
     expect(files).toContain('partial.txt')
     expect(files).toContain('built.txt')
     expect(git(repo, 'worktree', 'list').split('\n')).toHaveLength(1)
-    // The interrupted build never finished, so it starts a new session rather
-    // than resuming one that may not exist.
+    // The build was cut off, not wrong: it carries on in its own session, told to finish what it started.
     expect(secondFake.reqs.map((q) => q.access)).toEqual(['edit', 'read'])
-    expect(secondFake.reqs[0].resume).toBe(false)
+    const cutSession = persisted.find((e) => e.type === 'node.started' && e.nodeId === 'build')
+    expect(secondFake.reqs[0].resume).toBe(true)
+    expect(secondFake.reqs[0].sessionId).toBe(cutSession?.type === 'node.started' ? cutSession.sessionId : 'missing')
+    expect(secondFake.reqs[0].prompt).toMatch(/stopped partway/)
   })
 
   it('pauses a run while the app keeps going, and resumes that same run in the same engine', async () => {
@@ -161,6 +163,57 @@ describe('resume after the app closes', () => {
     const files = git(repo, 'ls-tree', '-r', '--name-only', v.branch!)
     expect(files).toContain('partial.txt')
     expect(files).toContain('built.txt')
+  })
+
+  it('pauses a build that ran out of time, keeps its work, and carries it on in the same session', async () => {
+    const fake = new Fake((req, n) => {
+      if (req.access === 'edit' && n === 2) {
+        fs.writeFileSync(path.join(req.cwd, 'partial.txt'), 'half\n')
+        return { ...ok(), ok: false, timedOut: true, error: 'Timed out.' }
+      }
+      if (req.access === 'edit') fs.writeFileSync(path.join(req.cwd, 'built.txt'), 'built\n')
+      return ok()
+    })
+    const h = harness(fake)
+    const r = await h.engine.start(args(pipeline(fileExists)))
+    if (!r.ok) throw new Error(r.error)
+    await h.engine.whenDone(r.runId)
+    const paused = foldRun(h.events)!
+    // Out of time is a pause, not a failure: the work is on the branch.
+    expect(paused.status).toBe('interrupted')
+    expect(paused.reason).toContain(RAN_OUT_OF_TIME)
+    expect(git(repo, 'ls-tree', '-r', '--name-only', paused.branch!)).toContain('partial.txt')
+
+    const resumed = await h.engine.resume(h.store.read(r.runId))
+    if (!resumed.ok) throw new Error(resumed.error)
+    await h.engine.whenDone(r.runId)
+    const [cut, again] = fake.reqs.filter((q) => q.access === 'edit')
+    expect(again.resume).toBe(true)
+    expect(again.sessionId).toBe(cut.sessionId)
+    expect(again.prompt).toMatch(/stopped partway/)
+    const v = foldRun(h.events)!
+    expect(v.status).toBe('passed')
+    const files = git(repo, 'ls-tree', '-r', '--name-only', v.branch!)
+    expect(files).toContain('partial.txt')
+    expect(files).toContain('built.txt')
+  })
+
+  it('carries on in a fresh session when the cut-off one cannot be found', async () => {
+    const h = harness(
+      new Fake((req, n) => {
+        if (req.access === 'edit' && n === 2) return { ...ok(), ok: false, timedOut: true, error: 'Timed out.' }
+        if (req.access === 'edit' && req.resume) return { ...ok(), ok: false, error: 'No conversation found with session ID: x' }
+        if (req.access === 'edit') fs.writeFileSync(path.join(req.cwd, 'built.txt'), 'built\n')
+        return ok()
+      })
+    )
+    const r = await h.engine.start(args(pipeline(fileExists)))
+    if (!r.ok) throw new Error(r.error)
+    await h.engine.whenDone(r.runId)
+    const resumed = await h.engine.resume(h.store.read(r.runId))
+    if (!resumed.ok) throw new Error(resumed.error)
+    await h.engine.whenDone(r.runId)
+    expect(foldRun(h.events)!.status).toBe('passed')
   })
 
   it('resumes a run whose scratch directory survived a hard kill', async () => {

@@ -13,6 +13,7 @@ import { slugify, usdCeiling } from '../../../shared/blueprint'
 import { applyTurn, compilePackage, editSection, emptySections, readinessOf, type InterviewOption, type InterviewState } from '../../../shared/interview'
 import { parseMind, type SessionControlState } from '../../../shared/mind'
 import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
+import { blastRadius, setKnob } from '../../../shared/knobs'
 import { addTask, parsePlan, sequentialNeeds, untickAll } from '../../../shared/planGraph'
 import { initialRun, overallStatus, readyToStart, retryTask, settle, type PlanRunState, type TaskRun } from '../../../shared/planRun'
 import { buildLandBlueprint, buildPlanBlueprint, fromPattern, LAND_FLOW, PATTERNS, PLAN_FLOW } from '../../../shared/patterns'
@@ -168,26 +169,38 @@ const mockPlans: Record<string, string> = {
 
 - [ ] 1. **Design tokens.** Move colours and spacing into one file.
       Done when: \`npm test\` passes with a test that every token resolves.
+      Covers: M1
+      Rests on: A1
       Needs: none
 
 - [ ] 2. **Card component.** Restyle the card from the tokens.
       Done when: a snapshot test of the card passes in both themes.
+      Covers: M1
+      Rests on: A1
       Needs: 1
 
 - [ ] 3. **Metrics API.** Add GET /metrics.
       Done when: an API test covers an empty account.
+      Covers: M3
+      Rests on: A3
       Needs: none
 
 - [ ] 4. **Dashboard grid.** Lay the cards out in two columns under 900px.
       Done when: a layout test passes at both widths.
+      Covers: M1, M2
+      Rests on: A2
       Needs: 2
 
 - [ ] 5. **Live numbers.** Fill the cards from the API.
       Done when: a test shows a card with real data.
+      Covers: M3
+      Rests on: A3
       Needs: 3, 4
 
 - [ ] 6. **Docs.** Describe the dashboard in the README.
       Done when: the README has a Dashboard section.
+      Covers: none
+      Rests on: none
       Needs: none
 `,
   p2: `# Auth - Plan
@@ -196,6 +209,29 @@ const mockPlans: Record<string, string> = {
 - [ ] Add session cookie
 - [ ] Add logout
 `
+}
+/** What the sample plan rests on: its must-haves and knobs, and its signature moments. */
+const mockDocs: Record<string, { overview: string; direction: string }> = {
+  p1: {
+    overview: `# Dashboard - Overview
+
+## Must-haves
+
+1. See the key metrics at a glance.
+2. Works on a phone.
+3. The numbers are live.
+
+## Assumptions
+
+- A1 Theme: follow the system | light | dark
+- A2 Layout: two columns | one column
+- A3 Data: live API | sample data (sample data needs A2 = one column)
+`,
+    direction: `## Signature moments
+
+- Numbers count up when they change.
+`
+  }
 }
 const mockRuns = new Map<string, PlanRunState>()
 const mockUsageWait: UsageWait | null = /[?&]limit\b/.test(window.location.search)
@@ -692,6 +728,36 @@ export function installDevMock(): void {
       mockPlans[projectId] = added.text
       return { ok: true, action: 'added', id: added.id, title, summary: `Added after task ${last?.id ?? '1'}, which it builds on.`, costUsd: 0.21 }
     },
+    readPlanDocs: async (projectId) => mockDocs[projectId] ?? { overview: '', direction: '' },
+    flipKnob: async (projectId, knob, value) => {
+      for (const line of ['Reading PLAN.md', 'Reading OVERVIEW.md', 'Rewriting the items that rest on it']) {
+        for (const cb of mockPlanAddListeners) cb({ projectId, line })
+        await new Promise((r) => setTimeout(r, 600))
+      }
+      const docs = mockDocs[projectId]
+      if (!docs) return { ok: false, error: 'This project has no plan yet.' }
+      const { text, changes } = setKnob(docs.overview, knob, value)
+      if (!changes.length) return { ok: false, error: 'That is already the choice.' }
+      mockDocs[projectId] = { ...docs, overview: text }
+      const changed = blastRadius(parsePlan(mockPlans[projectId] ?? ''), changes.map((c) => c.id)).direct
+      return { ok: true, changes, added: '', changed, summary: `${changes.map((c) => `${c.name} is now ${c.to}`).join(', ')}.`, costUsd: 0.18 }
+    },
+    // `?app=<address>` in the preview's address shows that running app in the live preview.
+    startPreview: async () => {
+      const url = new URLSearchParams(window.location.search).get('app')
+      await new Promise((r) => setTimeout(r, 500))
+      return url ? { ok: true, url, via: new URLSearchParams(window.location.search).get('via') ?? 'Vite' } : { ok: false, error: "Agent Ship doesn't know how to start this app yet.", fix: 'recipe' }
+    },
+    stopPreview: async () => undefined,
+    workOutRecipe: async () => {
+      await new Promise((r) => setTimeout(r, 1200))
+      return { ok: false, error: 'Working it out needs the real app; the browser preview has no agent.' }
+    },
+    editRecipe: async () => ({ ok: false, error: 'Editing the recipe needs the real app.' }),
+    previewShot: async () => null,
+    onPreviewExit: () => () => undefined,
+    // In the sample, task 4 wrote the first lines of every file, task 6 the rest.
+    xrayLines: async (_projectId, _file, lines) => Object.fromEntries(lines.map((l) => [l, l < 12 ? ['4'] : ['6']])),
     onPlanAddActivity: (cb) => {
       mockPlanAddListeners.add(cb)
       return () => mockPlanAddListeners.delete(cb)

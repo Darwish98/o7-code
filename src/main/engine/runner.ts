@@ -16,7 +16,7 @@ import { route, type Route } from '../../shared/router'
 import { ranNoTests, repairFeedback } from '../../shared/gateParse'
 import { planProgress, type PlanProgress } from '../../shared/planProgress'
 import { RESOLVER_PROMPT } from '../../shared/patterns'
-import { BASE_MOVED, ENGINE_FULL, foldRun, isResumable, promptVars, type NodeRun, type RunEvent, type RunView } from '../../shared/runs'
+import { BASE_MOVED, ENGINE_FULL, foldRun, isResumable, promptVars, RAN_OUT_OF_TIME, type NodeRun, type RunEvent, type RunView } from '../../shared/runs'
 import type { Blueprint, BlueprintNode, RouteConfig } from '../../shared/schema'
 import { killTree, type AgentAdapter, type StepResult } from './adapter'
 import { browserChannel } from './browser'
@@ -125,6 +125,8 @@ interface Ctx {
   loopBack?: string
   /** How a resumed step is told why it is back, when it is not a failed check (a reviewer, an answer). */
   feedbackLead?: string
+  /** An agent step cut off mid-way last time (its time ran out, the app closed): it carries on in the same session. */
+  cutOff?: { nodeId: string; id: string; cwd: string }
   /** Set inside a parallel copy (1-based). */
   copy?: { index: number; total: number }
   /** What this copy's nodes returned, shadowing the run-wide results in prompts. */
@@ -346,6 +348,7 @@ export class RunEngine {
       upstream: seed.upstream,
       feedback: seed.feedback,
       sessions: new Map(seed.sessions),
+      cutOff: seed.cutOff,
       worktrees: new Map<string, git.Worktree>(seed.worktrees),
       fails: new Map(seed.fails),
       signal: live.abort.signal,
@@ -438,8 +441,13 @@ export class RunEngine {
       // the gate, with the install output.
       if (node.config.worktree) await syncDeps(stepCwd, c.signal)
 
-      const sessionId = prior?.id ?? crypto.randomUUID()
-      const resume = Boolean(prior)
+      // The step that was cut off last time carries on in its own session, on the work it already did,
+      // instead of a fresh agent reading everything again.
+      const cut = !prior && c.cutOff?.nodeId === node.id ? c.cutOff : undefined
+      if (cut) c.cutOff = undefined
+      let sessionId = prior?.id ?? cut?.id ?? crypto.randomUUID()
+      const resume = Boolean(prior || cut)
+      if (cut) c.feedbackLead = 'You were stopped partway through this task (your time ran out, or Agent Ship closed). Everything you changed so far is still in the files on this branch. Look at what is already done, finish the rest, run the build and the tests, then reply with the short summary the task asks for.'
       const extra: Record<string, string> = { branch: stepBranch ?? '' }
       if (c.copy) Object.assign(extra, { copy: String(c.copy.index), copies: String(c.copy.total) })
       const vars = promptVars(viewFor(c), c.upstream, extra)
@@ -447,7 +455,7 @@ export class RunEngine {
       const lead = c.feedbackLead ?? 'The check after your last change failed. Fix the problems, then reply with a short summary.'
       c.feedbackLead = undefined
       const prompt = resume
-        ? `${lead}\n\n${c.feedback}`
+        ? `${lead}\n\n${c.feedback}`.trimEnd()
         : c.feedback
           ? `${base}\n\nA previous check failed:\n${c.feedback}`
           : base
@@ -510,6 +518,11 @@ export class RunEngine {
 
       const startDone = node.config.worktree ? readPlan()?.done : undefined
       let res = await callAgent(prompt, resume, capUsd)
+      // A session that cannot be reopened (cut off before it saved anything): a fresh one, on the same files.
+      if (cut && !res.ok && !res.cancelled && !res.timedOut && /no conversation|session[^.]*not found|could not (find|resume)/i.test(res.error ?? '')) {
+        sessionId = crypto.randomUUID()
+        res = await callAgent(base, false, capUsd)
+      }
       let stepCost = res.costUsd
       let stepTokens = res.tokens
       const denied = new Set<string>(res.denials ?? [])
@@ -604,7 +617,8 @@ export class RunEngine {
         tokens: res.tokens,
         summary,
         error,
-        branch: stepBranch
+        branch: stepBranch,
+        ...(res.cancelled || res.timedOut ? { cutOff: true as const } : {})
       })
       if (c.local) {
         const before = c.local[node.id]
@@ -627,6 +641,8 @@ export class RunEngine {
       if (res.cancelled) return { stop: stopOf(c) }
       if (res.budgetExhausted) return { stop: { status: 'budget', reason: `"${label}" hit its dollar limit.` } }
       if (tokenBust) return { stop: { status: 'budget', reason: `"${label}" exceeded its token limit.` } }
+      // Out of time is not wrong: the work so far is kept on its branch, and continuing picks it up in the same session.
+      if (res.timedOut) return { stop: { status: 'interrupted', reason: `"${label}" ${RAN_OUT_OF_TIME} (${node.budget?.maxMinutes ?? DEFAULT_AGENT_MINUTES} minutes). Its work so far is kept; continuing picks it up where it stopped.` } }
       if (!res.ok) return { stop: { status: 'failed', reason: `"${label}" failed: ${res.error ?? 'unknown error'}` } }
 
       // A step that edits the tree and leaves it exactly as it was. Once is fine (the
@@ -1140,7 +1156,7 @@ ${hint}` : repairFeedback(detail)
             let cost = 0
             let tokens = 0
             let summary = ''
-            const m = await git.mergeNoFf(wt.path, source).catch((err: Error) => err)
+            const m = await git.mergeNoFf(wt.path, source, node.config.message).catch((err: Error) => err)
             if (m instanceof Error) return failed(`Could not merge ${source} into ${base}: ${m.message}`)
             if (m.ok) {
               summary = `Merged ${source} into a scratch copy of ${base} with no conflicts.`

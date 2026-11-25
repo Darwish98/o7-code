@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { isScratchDir, stopStrays } from './strays'
+import { isScratchDir, stopDescendants, stopStrays } from './strays'
 
 const started: ChildProcess[] = []
 const dirs: string[] = []
@@ -45,6 +45,38 @@ afterEach(() => {
     }
   }
   for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true })
+})
+
+describe('what a finished agent left running', () => {
+  it('is stopped: the children of a process that has exited, and only those', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-left-'))
+    dirs.push(root)
+    // A parent that starts a long-running child and exits at once, as an agent run leaves a browser behind.
+    const leftover = path.join(root, 'leftover.js')
+    fs.writeFileSync(leftover, 'setInterval(() => {}, 1000)\n')
+    const pidFile = path.join(root, 'pid.txt')
+    const parentJs = path.join(root, 'parent.js')
+    fs.writeFileSync(parentJs, `const { spawn } = require('child_process'); const c = spawn(process.execPath, [${JSON.stringify(leftover)}], { stdio: 'ignore', detached: true }); c.unref(); require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(c.pid))\n`)
+    const unrelated = server(path.join(root, 'elsewhere'))
+    const since = Date.now()
+    const parent = spawn(process.execPath, [parentJs], { stdio: 'ignore' })
+    await new Promise((r) => parent.on('exit', r))
+    await until(() => fs.existsSync(pidFile))
+    const childPid = Number(fs.readFileSync(pidFile, 'utf8'))
+    const childAlive = (): boolean => {
+      try {
+        process.kill(childPid, 0)
+        return true
+      } catch {
+        return false
+      }
+    }
+    expect(childAlive()).toBe(true)
+
+    expect(await stopDescendants(parent.pid, since)).toBeGreaterThanOrEqual(1)
+    expect(await until(() => !childAlive())).toBe(true)
+    expect(alive(unrelated)).toBe(true)
+  }, 40_000)
 })
 
 describe('what an agent left running in its scratch worktree', () => {

@@ -8,7 +8,7 @@ import { checksState, createPrivateRepo, githubAccess, mergeBlockedReason, syncB
 import { PlanRunner, type RunStarter } from './planRunner'
 import { parsePlan } from '../shared/planGraph'
 import { buildTaskBlueprint, LAND_FLOW, PLAN_QA_FLOW, PLAN_TASK_FLOW } from '../shared/patterns'
-import { BASE_MOVED, ENGINE_FULL, type RunEvent } from '../shared/runs'
+import { BASE_MOVED, ENGINE_FULL, RAN_OUT_OF_TIME, type RunEvent } from '../shared/runs'
 
 const PLAN = `# Plan
 
@@ -294,6 +294,33 @@ describe('PlanRunner', () => {
     expect(engine.resumed).toEqual(['run-1', 'run-2'])
     expect(engine.started).toHaveLength(2)
     expect(runner.get('p')!.status).toBe('running')
+  })
+
+  it('carries a build that ran out of time on where it stopped, and Try again carries it on too', async () => {
+    await startPlan()
+    const outOfTime = finish('run-1', 'interrupted' as 'failed', { reason: `"Build" ${RAN_OUT_OF_TIME} (30 minutes).` })
+    events['run-1'] = [{ type: 'run.started', at: 1, runId: 'run-1', projectId: 'p', projectName: 'demo', projectPath: dir, flowSlug: PLAN_TASK_FLOW, blueprint: { nodes: [], edges: [] }, inputs: {}, ceilingUsd: 5 } as unknown as RunEvent, outOfTime]
+    for (let i = 1; i <= 2; i++) {
+      runner.onEvent(outOfTime)
+      await settled()
+      // The same run goes on, and the rest of the plan never stopped.
+      expect(engine.resumed).toHaveLength(i)
+      expect(statusOf('1')).toBe('running')
+      expect(runner.get('p')!.status).toBe('running')
+    }
+    runner.onEvent(outOfTime)
+    await settled()
+    expect(engine.resumed).toHaveLength(2)
+    expect(statusOf('1')).toBe('failed')
+    expect(runner.get('p')!.tasks[0].reason).toMatch(/Try again carries on/)
+
+    const starts = engine.started.length
+    await runner.retry('p', runner.get('p')!.tasks[0].key)
+    // Carried on, not built again from zero.
+    expect(engine.resumed).toEqual(['run-1', 'run-1', 'run-1'])
+    expect(engine.started).toHaveLength(starts)
+    expect(statusOf('1')).toBe('running')
+    expect(runner.get('p')!.tasks[0].runId).toBe('run-1')
   })
 
   it('remembers a plan across a restart, waiting for a person to continue', async () => {

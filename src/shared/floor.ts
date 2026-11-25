@@ -795,3 +795,10 @@ export function sessionActivity(i: ActivityInput): Activity {
   const recent = hookIsTool && i.now - (i.lastHookAt as number) < HOOK_RECENT_MS
   return { working: recent, needsInput: false, waitingFor: '', basis: recent ? 'hook-activity' : 'no-signal' }
 }
+
+/**
+ * A scratch copy Agent Ship made for one run (`<userData>/worktrees/6a2a9da5-build`, `…-merge`, `…-src`), or a
+ * folder inside one. Agents work there, so Claude Code keeps sessions for it, but it is not a project of its own.
+ */
+export const isScratchCheckout = (p: string): boolean => /[\\/]worktrees[\\/][0-9a-f]{8}-[\w.-]+(?:[\\/]|$)/i.test(p)
+

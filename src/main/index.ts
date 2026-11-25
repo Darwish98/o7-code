@@ -34,12 +34,17 @@ import { createPrivateRepo, githubAccess, loadPrs, openPullRequest, prReadiness,
 import { inferNeeds } from './planDeps'
 import { forgetProject } from './forget'
 import { addToPlan } from './planAdd'
+import { flipKnob } from './knobFlip'
+import { howToRun, onPreviewExit, startPreview, stopAllPreviews, stopLeftoverPreviews, stopPreview } from './preview'
+import { workOutRecipe } from './runAgent'
+import { RECIPE_FILE } from '../shared/runRecipe'
+import { tasksForLines } from './xray'
 import { UsageGate, waitingAdapter } from './engine/usageGate'
 import type { PlanUsage } from '../shared/usageLimit'
 import { PlanRunner } from './planRunner'
 import { parseQuality } from '../shared/router'
 import { commitPaths, initRepo, inspectProject, projectRoot } from './projectSetup'
-import { PLANNING_DIR } from '../shared/planTemplate'
+import { DIRECTION_FILE, OVERVIEW_FILE, PLANNING_DIR } from '../shared/planTemplate'
 import { parsePlan } from '../shared/planGraph'
 import type { ControlAction } from '../shared/mind'
 
@@ -322,13 +327,15 @@ function registerIpcHandlers(): void {
     shipyard.addProjectIfRepo(userDataDir(), String(projectPath))
   )
 
-  ipcMain.handle('shipyard:removeProject', (_evt, id: string) =>
-    shipyard.removeProject(userDataDir(), id)
-  )
+  ipcMain.handle('shipyard:removeProject', (_evt, id: string) => {
+    stopPreview(String(id), 0)
+    return shipyard.removeProject(userDataDir(), id)
+  })
 
   // Removes the project and everything Agent Ship kept about it: runs, plan progress, scratch copies.
   ipcMain.handle('shipyard:forgetProject', async (_evt, a: { id: string; path: string }) => {
     const id = String(a.id)
+    stopPreview(id, 0)
     const done = runStore && engine && planRunner ? await forgetProject(id, { store: runStore, engine, plans: planRunner, worktreeRoot: worktreeRootFor(userDataDir()) }) : { runs: 0, copies: 0 }
     // The ticks in its plan are progress Agent Ship recorded: adding it again builds the plan from the start.
     const project = projectById(id)
@@ -647,12 +654,20 @@ function registerIpcHandlers(): void {
   ipcMain.handle('planRun:retry', (_evt, a: { projectId: string; key: string }) => planRunner?.retry(String(a.projectId), String(a.key)))
   // The plan builds again from task 1: any run stops, its progress is dropped, and every task is unticked.
   // A task added on the board joins the plan: a planner places it, the plan documents are committed, and a running plan picks it up.
-  ipcMain.handle('plan:addTask', async (_evt, a: { projectId: string; task: string }) => {
+  ipcMain.handle('plan:addTask', async (_evt, a: { projectId: string; task: string; shot?: string }) => {
     const project = projectById(String(a.projectId))
     const planFile = project ? findPlan(project.path) : null
     if (!project || !planFile) return { ok: false, error: 'This project has no plan yet.' }
-    const task = String(a.task ?? '').trim().slice(0, 4000)
+    let task = String(a.task ?? '').trim().slice(0, 4000)
     if (!task) return { ok: false, error: 'Say what should get done.' }
+    // A picture of the part to change goes with the plan, so the builder can look at it.
+    const shot = typeof a.shot === 'string' ? /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(a.shot)?.[1] : undefined
+    if (shot && shot.length < 4_000_000) {
+      const name = `${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-')}.png`
+      fs.mkdirSync(path.join(project.path, PLANNING_DIR, 'shots'), { recursive: true })
+      fs.writeFileSync(path.join(project.path, PLANNING_DIR, 'shots', name), Buffer.from(shot, 'base64'))
+      task += `\nA screenshot of it: ${PLANNING_DIR}/shots/${name}`
+    }
     const adapter = usageGate ? waitingAdapter(claudeAdapter(), usageGate) : claudeAdapter()
     const r = await addToPlan({
       adapter,
@@ -669,6 +684,103 @@ function registerIpcHandlers(): void {
     await commitPaths(project.path, [PLANNING_DIR], r.action === 'added' ? `Plan: add task ${r.id}. ${r.title}` : `Plan: extend task ${r.id}. ${r.title}`)
     if (planRunner?.get(project.id)) await planRunner.planEdited(project.id)
     return r
+  })
+  // The documents the plan rests on: OVERVIEW holds the knobs and the must-haves, DIRECTION the signature moments.
+  ipcMain.handle('plan:docs', (_evt, projectId: string) => {
+    const project = projectById(String(projectId))
+    if (!project) return null
+    const read = (rel: string): string => {
+      try {
+        return fs.readFileSync(path.join(project.path, rel), 'utf8')
+      } catch {
+        return ''
+      }
+    }
+    return { overview: read(OVERVIEW_FILE), direction: read(DIRECTION_FILE) }
+  })
+  // A knob flipped on the plan map: the choice is written, a planner makes the plan match, and the documents are committed.
+  ipcMain.handle('plan:flipKnob', async (_evt, a: { projectId: string; knob: string; value: string }) => {
+    const project = projectById(String(a.projectId))
+    const planFile = project ? findPlan(project.path) : null
+    if (!project || !planFile) return { ok: false, error: 'This project has no plan yet.' }
+    const live = planRunner?.get(project.id)
+    if (live && (live.status === 'running' || live.status === 'blocked')) return { ok: false, error: 'Stop the plan first: it is building.' }
+    const adapter = usageGate ? waitingAdapter(claudeAdapter(), usageGate) : claudeAdapter()
+    const r = await flipKnob({
+      adapter,
+      projectPath: project.path,
+      planFile,
+      knob: String(a.knob ?? '').slice(0, 10),
+      value: String(a.value ?? '').slice(0, 200),
+      quality: live?.quality,
+      signal: new AbortController().signal,
+      onActivity: (line) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('plan-add-activity', { projectId: project.id, line })
+      }
+    })
+    if (!r.ok) return r
+    await commitPaths(project.path, [PLANNING_DIR], `Plan: ${r.changes.map((c) => `${c.name} is now ${c.to}`).join(', ')}`)
+    if (live) await planRunner?.planEdited(project.id)
+    return r
+  })
+  // The live preview: the project's own app, running here, with X-ray. Only the project id crosses IPC.
+  ipcMain.handle('preview:start', async (_evt, projectId: string) => {
+    const project = projectById(String(projectId))
+    if (!project) return { ok: false, error: 'Unknown project.' }
+    return startPreview(project.id, project.path)
+  })
+  ipcMain.handle('preview:stop', (_evt, projectId: string) => stopPreview(String(projectId)))
+  // An app Agent Ship cannot start by itself: an agent reads the project and writes .agentship/run.json. The
+  // window asks the person first, since it uses some of their Claude usage.
+  ipcMain.handle('preview:workOut', async (_evt, a: { projectId: string; failure?: string }) => {
+    const project = projectById(String(a.projectId))
+    if (!project) return { ok: false, error: 'Unknown project.' }
+    stopPreview(project.id, 0)
+    const plan = howToRun(project.path)
+    const adapter = usageGate ? waitingAdapter(claudeAdapter(), usageGate) : claudeAdapter()
+    return workOutRecipe({ adapter, projectPath: project.path, failure: String(a.failure ?? ''), tried: plan.kind === 'recipe' ? plan.recipe : undefined, signal: new AbortController().signal })
+  })
+  // The recipe as a file the person can change: written from what Agent Ship worked out, when there is none yet.
+  ipcMain.handle('preview:editRecipe', async (_evt, projectId: string) => {
+    const project = projectById(String(projectId))
+    if (!project) return { ok: false, error: 'Unknown project.' }
+    const file = path.join(project.path, RECIPE_FILE)
+    if (!fs.existsSync(file)) {
+      const plan = howToRun(project.path)
+      const recipe = plan.kind === 'recipe' ? plan.recipe : { name: 'Custom', command: 'npm run dev', env: { PORT: '{port}' } }
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, `${JSON.stringify(recipe, null, 2)}\n`)
+    }
+    const failed = await shell.openPath(file)
+    return failed ? { ok: false, error: failed } : { ok: true, path: RECIPE_FILE }
+  })
+  // A picture of the part the person picked, cut from the window: the agent that changes it gets to see it.
+  ipcMain.handle('preview:shot', async (_evt, r: { x: number; y: number; width: number; height: number }) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return null
+    const [w, h] = mainWindow.getContentSize()
+    const x = Math.max(0, Math.floor(Number(r?.x) || 0))
+    const y = Math.max(0, Math.floor(Number(r?.y) || 0))
+    const width = Math.min(w - x, Math.ceil(Number(r?.width) || 0))
+    const height = Math.min(h - y, Math.ceil(Number(r?.height) || 0))
+    if (width < 4 || height < 4) return null
+    let img = await mainWindow.webContents.capturePage({ x, y, width, height })
+    if (img.getSize().width > 900) img = img.resize({ width: 900 })
+    return img.toDataURL()
+  })
+  // A running preview that stops by itself (the app crashed) says so, instead of leaving a dead frame.
+  onPreviewExit((projectId, reason) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('preview-exit', { projectId, reason })
+  })
+  // Which plan tasks wrote these lines of a file, as git's history says.
+  ipcMain.handle('xray:lines', async (_evt, a: { projectId: string; file: string; lines: number[] }) => {
+    const project = projectById(String(a.projectId))
+    if (!project) return {}
+    const lines = (Array.isArray(a.lines) ? a.lines : []).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 2000)
+    // Landings from before task numbers were written are found by their branch, from this plan's run.
+    const branches: Record<string, string[]> = {}
+    const run = planRunner?.get(project.id)
+    for (const t of run?.tasks ?? []) if (t.branch) branches[t.branch] = [t.id, ...run!.tasks.filter((x) => x.groupOf === t.key).map((x) => x.id)]
+    return tasksForLines(project.path, String(a.file ?? ''), lines, branches)
   })
   ipcMain.handle('planRun:startOver', (_evt, projectId: string) => {
     const project = projectById(String(projectId))
@@ -811,6 +923,10 @@ app.whenReady().then(() => {
     }
   })
 
+  // A killed app cannot stop the app servers Try it started either: stop the ones it noted.
+  void stopLeftoverPreviews(path.join(userDataDir(), 'previews-running.json')).then((n) => {
+    if (n) log.info('preview', `stopped ${n} app server process(es) an earlier run left running`)
+  })
   // A killed app cannot remove its scratch worktrees. Reclaim the ones no run
   // can resume in (their work is committed to the branch first).
   const resumable = resumableRunIds(runStore.list(200), Date.now())
@@ -859,6 +975,7 @@ app.whenReady().then(() => {
 // commit their work and remove their scratch worktrees before the process exits.
 let suspended = false
 app.on('before-quit', (e) => {
+  stopAllPreviews()
   if (suspended || !engine?.activeRunIds().length) return
   e.preventDefault()
   suspended = true

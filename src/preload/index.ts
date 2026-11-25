@@ -247,8 +247,32 @@ const api = {
   /** Stops any run, drops its progress and unticks every task, so the plan builds again from task 1. */
   startOverPlan: (projectId: string): Promise<boolean> => ipcRenderer.invoke('planRun:startOver', projectId),
   /** A task from the board, placed into the plan by a planner: added after what it needs, or folded into a task that covers it. */
-  addTaskToPlan: (projectId: string, task: string): Promise<{ ok: true; action: 'added' | 'extended'; id: string; title: string; summary: string; costUsd: number } | { ok: false; error: string }> =>
-    ipcRenderer.invoke('plan:addTask', { projectId, task }),
+  addTaskToPlan: (projectId: string, task: string, shot?: string): Promise<{ ok: true; action: 'added' | 'extended'; id: string; title: string; summary: string; costUsd: number } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('plan:addTask', { projectId, task, shot }),
+  /** The documents a plan rests on: OVERVIEW (its knobs and must-haves) and DIRECTION (its signature moments). */
+  readPlanDocs: (projectId: string): Promise<{ overview: string; direction: string } | null> => ipcRenderer.invoke('plan:docs', projectId),
+  /** Sets a knob to another of its options; a planner makes the plan match. */
+  flipKnob: (projectId: string, knob: string, value: string): Promise<{ ok: true; changes: { id: string; name: string; from: string; to: string }[]; added: string; changed: string[]; summary: string; costUsd: number } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('plan:flipKnob', { projectId, knob, value }),
+  /** Runs the project's own app here, with X-ray, and says where it is served. */
+  /** `via`: what the app is made with. `fix: 'recipe'`: how it is started is what needs changing. */
+  startPreview: (projectId: string): Promise<{ ok: true; url: string; via: string } | { ok: false; error: string; fix?: 'recipe' }> => ipcRenderer.invoke('preview:start', projectId),
+  stopPreview: (projectId: string): Promise<void> => ipcRenderer.invoke('preview:stop', projectId),
+  /** An agent reads the project and writes how to start its app. Uses some Claude usage: ask first. */
+  workOutRecipe: (projectId: string, failure?: string): Promise<{ ok: true; recipe: { name: string; command: string }; costUsd: number } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('preview:workOut', { projectId, failure }),
+  /** Opens the project's start-up recipe in the person's editor, writing it first when there is none. */
+  editRecipe: (projectId: string): Promise<{ ok: true; path: string } | { ok: false; error: string }> => ipcRenderer.invoke('preview:editRecipe', projectId),
+  /** A picture of this part of the window, as a PNG data URL, or null. */
+  previewShot: (rect: { x: number; y: number; width: number; height: number }): Promise<string | null> => ipcRenderer.invoke('preview:shot', rect),
+  /** A running preview stopped by itself: the app crashed or its server died. */
+  onPreviewExit: (cb: (a: { projectId: string; reason: string }) => void): (() => void) => {
+    const listener = (_e: unknown, a: { projectId: string; reason: string }): void => cb(a)
+    ipcRenderer.on('preview-exit', listener)
+    return () => ipcRenderer.removeListener('preview-exit', listener)
+  },
+  /** Which plan tasks wrote these lines of a file: null for a line no task wrote. */
+  xrayLines: (projectId: string, file: string, lines: number[]): Promise<Record<number, string[] | null>> => ipcRenderer.invoke('xray:lines', { projectId, file, lines }),
   onPlanAddActivity: (cb: (a: { projectId: string; line: string }) => void): (() => void) => {
     const listener = (_e: unknown, a: { projectId: string; line: string }): void => cb(a)
     ipcRenderer.on('plan-add-activity', listener)

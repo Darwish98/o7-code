@@ -277,8 +277,9 @@ async function keepBoth(cwd: string, file: string): Promise<boolean> {
 }
 
 /** A real merge commit (never a fast-forward), so landing is one revertable step. */
-export async function mergeNoFf(cwd: string, source: string): Promise<{ ok: true } | { ok: false; conflicts: string[]; message: string }> {
-  const r = await gitRaw(cwd, [...(await identityArgs(cwd)), 'merge', '--no-ff', '--no-edit', source])
+export async function mergeNoFf(cwd: string, source: string, message?: string): Promise<{ ok: true } | { ok: false; conflicts: string[]; message: string }> {
+  // A message given here is kept through a conflict: git saves it for the commit that concludes the merge.
+  const r = await gitRaw(cwd, [...(await identityArgs(cwd)), 'merge', '--no-ff', '--no-edit', ...(message ? ['-m', message] : []), source])
   if (r.code === 0) return { ok: true }
   let conflicts = await unmergedPaths(cwd)
   // A failure with no conflicted files is not a conflict (unrelated histories, bad ref...).

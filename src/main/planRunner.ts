@@ -7,7 +7,7 @@ import path from 'node:path'
 import { commitPaths } from './projectSetup'
 import * as prs from './pr'
 import type { Exec, MergeMethod } from './pr'
-import { BASE_MOVED, ENGINE_FULL, foldRun, type RunEvent } from '../shared/runs'
+import { BASE_MOVED, ENGINE_FULL, foldRun, isResumable, RAN_OUT_OF_TIME, type RunEvent } from '../shared/runs'
 import { buildLandBlueprint, buildQaBlueprint, buildTaskBlueprint, LAND_FLOW, minTaskUsd, PLAN_QA_FLOW, PLAN_TASK_FLOW, PLANNING_DIR } from '../shared/patterns'
 import type { Blueprint } from '../shared/schema'
 import { addTask, analyzeGraph, dependentsOf, normalizePlan, parsePlan, taskBrief, type PlanTask } from '../shared/planGraph'
@@ -44,6 +44,8 @@ import { describeRoute, learnFloor, parseQuality, route, type Quality, type Task
 
 const CHECK_POLL_MS = 30_000
 const RETRY_START_MS = 15_000
+/** Times a build that ran out of time is carried on by itself before it waits for Try again. */
+const MAX_CARRY_ON = 2
 /** About three short tasks' worth of plan text: more than that, and they are built apart. */
 const GROUP_TEXT_CHARS = 2_400
 const MAX_LAND_ATTEMPTS = 3
@@ -131,6 +133,15 @@ export function looksLikeWebApp(dir: string): boolean {
 }
 
 /** One task's own text, or a short chain's, in build order. Its first line titles the card. */
+/** The trailer that names the plan tasks a landing merge brings in: git blame on any line leads to it. */
+export const TASK_TRAILER = 'Agent-Ship-Task'
+
+/** The landing merge's message: the task (and any that were built with it), and the trailer that names them. */
+export function landMessage(run: PlanRunState, task: TaskRun): string {
+  const group = [task, ...run.tasks.filter((t) => t.groupOf === task.key)]
+  return `Land task ${group.map((t) => t.id).join(', ')}: ${task.title}\n\n${TASK_TRAILER}: ${group.map((t) => t.id).join(', ')}`
+}
+
 function briefOf(plan: string, group: PlanTask[]): string {
   if (group.length === 1) return taskBrief(plan, group[0].id)
   return [
@@ -276,8 +287,38 @@ export class PlanRunner {
   async retry(projectId: string, key: string): Promise<void> {
     const run = this.runs.get(projectId)
     if (!run) return
-    this.put(retryTask(run, this.readTasks(run), key))
+    // A build that was cut off (out of time) still has its work and its session: carry on from there, not from zero.
+    const lead = run.tasks.find((t) => t.key === (run.tasks.find((x) => x.key === key)?.groupOf ?? key))
+    if (lead?.status === 'failed' && lead.runId && !lead.branch && (await this.pickUp(lead.runId))) {
+      this.put({ ...this.patch(this.runs.get(projectId)!, lead.key, { status: 'running', reason: undefined, timeouts: 0 }), status: 'running', note: undefined })
+      await this.pump(projectId)
+      return
+    }
+    this.put(retryTask(this.runs.get(projectId)!, this.readTasks(run), key))
     await this.pump(projectId)
+  }
+
+  /** Continues a build that stopped partway, in the same run, branch and session. False when it cannot be. */
+  private async pickUp(runId: string): Promise<boolean> {
+    await this.deps.engine.whenDone?.(runId)
+    const events = this.deps.readEvents(runId)
+    if (!isResumable(foldRun(events)?.status ?? 'failed')) return false
+    return (await this.deps.engine.resume(events)).ok
+  }
+
+  /** The build ran out of time: carry it on by itself a couple of times, then leave it for Try again (which also carries on). */
+  private carryOn(run: PlanRunState, task: TaskRun, e: Extract<RunEvent, { type: 'run.finished' }>): void {
+    const times = (task.timeouts ?? 0) + 1
+    const later = `${e.reason ?? 'It ran out of time.'} Try again carries on from there.`
+    if (times > MAX_CARRY_ON) return this.put(this.patch(run, task.key, { status: 'failed', timeouts: times, reason: later }))
+    this.put(this.patch(run, task.key, { timeouts: times, reason: 'Ran out of time. Carrying on where it stopped.' }))
+    void this.pickUp(e.runId).then((ok) => {
+      const now = this.runs.get(run.projectId)
+      if (ok || !now || now.status === 'stopped') return
+      if (now.tasks.find((t) => t.key === task.key)?.runId !== e.runId) return
+      this.update(run.projectId, task.key, { status: 'failed', reason: later })
+      void this.pump(run.projectId)
+    })
   }
 
   /** Every run event passes through here. */
@@ -311,6 +352,8 @@ export class PlanRunner {
       run = this.learn(run, task, events)
       if (branch) this.put(this.patch(run, task.key, { status: 'landing', branch, reason: undefined }))
       else this.put(this.patch(run, task.key, { status: 'failed', reason: 'It finished without leaving a branch.' }))
+    } else if (e.status === 'interrupted' && e.reason?.includes(RAN_OUT_OF_TIME)) {
+      this.carryOn(run, task, e)
     } else if (e.status === 'interrupted') {
       this.put({ ...run, status: 'interrupted' })
     } else if (e.status === 'budget') {
@@ -543,7 +586,7 @@ export class PlanRunner {
       projectPath: project.path,
       flowSlug: LAND_FLOW,
       // Through a pull request this only proves the merged result; GitHub does the merge.
-      blueprint: buildLandBlueprint({ branch: task.branch, base: run.base, testCommand: run.test, resolveConflicts: run.landVia === 'local', proveOnly: run.landVia === 'pr' }),
+      blueprint: buildLandBlueprint({ branch: task.branch, base: run.base, testCommand: run.test, resolveConflicts: run.landVia === 'local', proveOnly: run.landVia === 'pr', message: landMessage(run, task) }),
       inputs: { branch: task.branch }
     })
     if (r.ok) this.update(project.id, task.key, { landRunId: r.runId })

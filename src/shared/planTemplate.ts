@@ -45,11 +45,11 @@ export const PLAN_TEMPLATE: readonly PlanDoc[] = [
     sections: [
       { id: 'goal', title: 'Goal', hint: 'What this is and the problem it solves, in a few sentences.', required: true },
       { id: 'users', title: 'Users', hint: 'Who uses it and what they are trying to do.', required: true },
-      { id: 'must-haves', title: 'Must-haves', hint: 'What has to work for this to be worth shipping.', required: true },
+      { id: 'must-haves', title: 'Must-haves', hint: 'What has to work for this to be worth shipping, as a numbered list: plan items name them M1, M2 … in this order.', required: true },
       { id: 'non-goals', title: 'Non-goals', hint: 'What this deliberately will not do. The boundary of the first version.', required: true },
       { id: 'done-when', title: 'Done when', hint: 'Observable, checkable criteria for the whole project being finished.', required: true },
       { id: 'roadmap', title: 'Roadmap', hint: 'Phases in order, each independently useful.', required: true },
-      { id: 'assumptions', title: 'Assumptions', hint: 'Anything decided without being told, so it can be corrected.', required: false }
+      { id: 'assumptions', title: 'Assumptions', hint: 'Anything decided without being told, so it can be corrected. Each one with a real alternative is a line like "- A1 Currency: € | $ | £": the option in use first, then the alternatives, and "(me and a partner needs A3 = synced)" when an option forces another.', required: false }
     ]
   },
   {
@@ -59,7 +59,7 @@ export const PLAN_TEMPLATE: readonly PlanDoc[] = [
     purpose: 'What makes this one worth using: the concept, the look and the feel that everything built must match.',
     sections: [
       { id: 'concept', title: 'Concept', hint: 'The idea in one line, and what makes it different from every other one like it.', required: true },
-      { id: 'moments', title: 'Signature moments', hint: 'The three to five moments people will remember, described as they happen.', required: true },
+      { id: 'moments', title: 'Signature moments', hint: 'The three to five moments people will remember, described as they happen, as a list: plan items name them D1, D2 … in this order.', required: true },
       { id: 'look', title: 'Look', hint: 'Mood, palette (hex), type, lighting and materials, and references by name.', required: true },
       { id: 'feel', title: 'Feel', hint: 'How it answers every action: motion, feedback, sound, pacing.', required: true },
       { id: 'first-minute', title: 'First minute', hint: 'What a newcomer sees and does first, and how they learn without a manual.', required: true },
@@ -102,6 +102,8 @@ export const PLAN_ITEM_FORMAT = [
   '      Why: one line, or a link to the section of OVERVIEW/DIRECTION/DESIGN it comes from.',
   '      Done when: one concrete condition a test can check (a command that passes, a behaviour it observes).',
   '      In the app: what a person does and sees when it works.',
+  '      Covers: M1, M2',
+  '      Rests on: A1',
   '      Kind: slice · Size: M',
   '      Needs: none'
 ].join('\n')
@@ -133,7 +135,11 @@ export const PLAN_RULES = [
   '7. Items that change the same shared files (the entry point, the app shell, the main scene) depend on each other',
   '   instead of running at once. Items that touch unrelated things do not depend on each other.',
   '8. "Not part of this build loop" is only for what truly needs a person (accounts, payments, publishing). Trying',
-  '   the result out and judging how it looks happen in the loop.'
+  '   the result out and judging how it looks happen in the loop.',
+  '9. Every item says why it exists and what it depends on. "Covers:" names the must-haves (M1, M2 … in the order of',
+  '   OVERVIEW.md) and signature moments (D1, D2 … in the order of DIRECTION.md) it delivers. "Rests on:" names the',
+  '   assumptions (A1, A2 …) it would change with if a person flipped one, or says "none". Together they let a',
+  '   person point at any part of the app and see why it is there, and see what a changed decision would touch.'
 ].join('\n')
 
 /** The empty document, headings and hints only: what "Paste a plan" and a

@@ -115,7 +115,9 @@ const mergeConfig = z.object({
   baseBranch: z.string().max(200).default('main'),
   resolveConflicts: z.boolean().default(true),
   /** Brief for the agent that lands the branches and resolves conflicts. */
-  resolverPrompt: z.string().max(20_000).default('')
+  resolverPrompt: z.string().max(20_000).default(''),
+  /** The merge commit's message. Plan tasks put their number in it, so any line of code can be traced to its task. */
+  message: z.string().max(2000).optional()
 })
 
 const landConfig = z.object({

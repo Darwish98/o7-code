@@ -109,6 +109,8 @@ export interface LandOptions {
   maxUsd?: number
   /** Stop once the merged result has passed, leaving the base branch alone: a pull request will land it. */
   proveOnly?: boolean
+  /** The merge commit's message, instead of git's own. */
+  message?: string
 }
 
 /** How many times a failing merged result is repaired before landing gives up. */
@@ -188,7 +190,7 @@ export function buildLandBlueprint(o: LandOptions): Blueprint {
     label: `Merge into ${clip(o.base, 24)}`,
     position: at(col++),
     budget: o.resolveConflicts ? { maxUsd: o.maxUsd ?? 1 } : undefined,
-    config: { baseBranch: o.base, resolveConflicts: o.resolveConflicts, resolverPrompt: RESOLVER_PROMPT }
+    config: { baseBranch: o.base, resolveConflicts: o.resolveConflicts, resolverPrompt: RESOLVER_PROMPT, ...(o.message ? { message: o.message } : {}) }
   })
   if (tests) add(gate('verify', 'Test the merged result', repair ? LAND_REPAIR_ATTEMPTS : undefined))
   if (repair) {
@@ -733,6 +735,9 @@ export function buildTaskBlueprint(o: TaskBuildOptions = {}): Blueprint {
 
 /** Looking at the finished product, and saying what would make it something people love. */
 export const PLAN_QA_FLOW = '__planqa__'
+
+/** Flows Agent Ship runs itself (landing, planning, plan tasks, trying out): there is no flow file to open or edit. */
+export const isBuiltInFlow = (slug: string): boolean => slug.startsWith('__')
 
 const QA_PROMPT = [
   'You are the toughest fair critic this product will meet: a QA lead and a creative director in one. Every task in',

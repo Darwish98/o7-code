@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { LANES, type Lane, type WorkItem } from '../../../shared/floor'
 import { slugify } from '../../../shared/blueprint'
-import { LAND_FLOW, PATTERNS, PLAN_FLOW } from '../../../shared/patterns'
+import { isBuiltInFlow, LAND_FLOW, PATTERNS, PLAN_FLOW, PLAN_QA_FLOW, PLAN_TASK_FLOW } from '../../../shared/patterns'
 import { prDraft } from '../../../shared/receipt'
 import { formatUsd, isActive } from '../../../shared/runs'
 import { Icon } from '../components/Icon'
@@ -167,6 +167,8 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
       editFlow: (item) => {
         const run = item.run
         if (!run) return
+        // A built-in run has no flow file: a plan task is seen on its plan instead.
+        if (isBuiltInFlow(run.flowSlug)) return run.flowSlug === PLAN_TASK_FLOW || run.flowSlug === PLAN_QA_FLOW ? setPlanMap(run.projectId) : undefined
         const failed = Object.entries(run.nodes).find(([, n]) => n.state === 'failed')?.[0]
         nav.openFlow(run.projectId, run.flowSlug, failed)
       },
@@ -609,7 +611,9 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
             actions={actions}
             onRunOf={(branch) => {
               const run = runs.find((r) => r.branch === branch)
-              if (run) nav.openFlow(run.projectId, run.flowSlug)
+              if (!run) return
+              if (!isBuiltInFlow(run.flowSlug)) nav.openFlow(run.projectId, run.flowSlug)
+              else if (run.flowSlug === PLAN_TASK_FLOW || run.flowSlug === PLAN_QA_FLOW) setPlanMap(run.projectId)
             }}
             onClose={() => setSelectedId(null)}
           />

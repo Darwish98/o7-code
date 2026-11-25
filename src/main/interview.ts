@@ -55,7 +55,7 @@ function interviewerPrompt(idea: string, projectName: string): string {
     '- Expand as well as pin down. When the idea is thin, propose what would make it remarkable and ask whether they want it. Ask what people should feel, which references they love, and who it is for. Make vague words concrete: "realistic" means which references, what lighting, which materials; "fast" means a number.',
     '- When a choice is something you can see (a look, a screen layout, a flow), add a `preview` to EACH option: a layout as boxes on a 12x8 grid, a palette as hex colours, a flow as 2-5 short steps.',
     '- Challenge them: point out answers that conflict and scope that will not fit one build, and say what you would cut. Give non-goals as much attention as goals.',
-    '- When you have to assume something, say so in `assumptions` (a full sentence each) so it can be corrected, and ask them to confirm the important ones.',
+    '- When you have to assume something, say so in `assumptions` so it can be corrected, and ask them to confirm the important ones. When it has a real alternative a person might want instead, write it as a knob: "A1 Currency: € | $ | £", numbered A1, A2 … in the order you first assumed them (keep a number once given), the option in use first, then the alternatives, and "(me and a partner needs A3 = synced)" at the end when choosing an option forces another knob. Write anything without a real alternative as a full sentence.',
     '- After EVERY turn, return in `sections` each plan section that changed, with its full updated markdown and a status: "partial" while it is incomplete, "ready" only when it is specific enough to build from. Keep earlier answers: a section you rewrite must still contain what was already settled.',
     '- The Direction document is as important as the plan: every builder reads it before touching anything. Its look names a palette in hex, type, lighting and materials, and real references; its feel says how the product answers every action.',
     '- Do not limit the look to what code can draw: the builders can use free, properly licensed assets (CC0 textures, HDRIs, models, sounds, open fonts).',
@@ -90,7 +90,7 @@ const PLAN_PASS_PROMPT = [
   '',
   PLAN_RULES,
   '',
-  'Check the plan before you return it: item 1 delivers every must-have in OVERVIEW (or the items straight after it finish them), no must-have waits behind a polish item, every signature moment in DIRECTION is delivered by some item, the plan has no more items than the idea needs, and no item is a technical layer on its own.',
+  'Check the plan before you return it: item 1 delivers every must-have in OVERVIEW (or the items straight after it finish them), no must-have waits behind a polish item, every signature moment in DIRECTION is delivered by some item, every item has a Covers line and a Rests on line, every knob in `assumptions` that changes what gets built is named by the items resting on it, the plan has no more items than the idea needs, and no item is a technical layer on its own.',
   'Return every section you wrote, each with status "ready". Use `message` for a short summary: how many items, what the first usable version is, and what you assumed.'
 ].join('\n')
 
