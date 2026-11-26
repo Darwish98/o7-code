@@ -97,7 +97,16 @@ Why it is built this way: [`planning/ADR-001-plan-map.md`](planning/ADR-001-plan
   The app runs on 127.0.0.1 behind a local proxy that adds the X-ray script to its pages, drops the headers that stop
   a site showing inside a frame, keeps links to the app's own port inside the proxy, and lets cookies work inside the
   frame. Any part can be picked; "Change this" sends the builder the part's selector, its HTML and a screenshot, saved
-  in `planning/shots/` with the plan. Which task made a part is only known in Vite apps for now. If the app is already
+  in `planning/shots/` with the plan. Which task made a part is known in any stack: in a Vite app every element is
+  tagged with its line; elsewhere X-ray reads what the framework notes in development (the file and line from
+  Svelte and React before 19, the file from Vue, the component that rendered it from React 19 and Angular), and
+  for a server-rendered page (Django, Rails, Laravel, PHP, plain HTML) searches the project's templates for what the
+  part says; a page built from code (Streamlit, Gradio, a list of names in a view) is found by its exact words in
+  quotes, when they are on one line of the project only. A search that finds two equally good places gives no answer rather than a guess, and the card says when
+  a place was found by searching. Git's history of that line then names the task. When X-ray turns on, every part
+  of the page that says something (up to 300 at a time) is looked up at once, so the whole page is marked, not
+  only what the pointer rests on; the project's source files are read once for this, and again only when they
+  change. If the app is already
   running on the fixed port its recipe names, it is shown as it is and left running. Every app server Try it starts
   is noted until it stops; if Agent Ship crashes or is killed, the next launch stops the ones still noted (checked by
   start time, so a process that later got the same id is left alone). On Windows the PATH is read fresh before an

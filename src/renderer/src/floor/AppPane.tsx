@@ -26,6 +26,11 @@ interface Spot {
   page?: string
   /** Where it is inside the app's frame, for its picture. */
   rect?: { x: number; y: number; width: number; height: number }
+  /** For a part X-ray did not tag: what the page knows about it, to find it in the code, and its number there. */
+  probe?: Record<string, unknown>
+  ref?: number
+  /** How its place in the code was learned, when it was found: told by the framework, its component, or a search. */
+  how?: 'framework' | 'component' | 'search'
 }
 
 /** Code the app runs again and again (wind, rain, a day cycle), and its share of the time. */
@@ -36,7 +41,7 @@ interface System {
 }
 
 const str = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v ? v.slice(0, max) : undefined)
-const spotOf = (d: { src?: string; tag?: string; text?: string; kind?: string; details?: unknown; selector?: unknown; html?: unknown; page?: unknown; rect?: unknown }): Spot => {
+const spotOf = (d: { src?: string; tag?: string; text?: string; kind?: string; details?: unknown; selector?: unknown; html?: unknown; page?: unknown; rect?: unknown; probe?: unknown; ref?: unknown; how?: unknown }): Spot => {
   const r = d.rect as Spot['rect'] | undefined
   return {
     src: d.src ?? '',
@@ -47,11 +52,22 @@ const spotOf = (d: { src?: string; tag?: string; text?: string; kind?: string; d
     selector: str(d.selector, 300),
     html: str(d.html, 700),
     page: str(d.page, 200),
-    rect: r && [r.x, r.y, r.width, r.height].every((n) => Number.isFinite(n)) ? r : undefined
+    rect: r && [r.x, r.y, r.width, r.height].every((n) => Number.isFinite(n)) ? r : undefined,
+    probe: d.probe && typeof d.probe === 'object' ? (d.probe as Record<string, unknown>) : undefined,
+    ref: typeof d.ref === 'number' ? d.ref : undefined,
+    how: d.how === 'framework' || d.how === 'component' || d.how === 'search' ? d.how : undefined
   }
 }
+type Found = { src: string; how: NonNullable<Spot['how']> }
 
 type Marks = Record<string, 'hit' | 'near' | 'orphan' | 'pick'>
+
+/** How a part's place in the code was learned, said plainly. */
+const HOW: Record<NonNullable<Spot['how']>, string> = {
+  framework: 'Where the framework says it is written',
+  component: 'In the component that renders it',
+  search: 'Found by searching the code for what it says: likely, not certain'
+}
 
 /**
  * The project's own app, running, next to its plan. With X-ray on, pointing at any part of it says why it
@@ -112,6 +128,11 @@ export function AppPane({
   /** Per tagged element, the plan tasks that wrote it: null when none did. */
   const [owners, setOwners] = useState<Record<string, string[] | null>>({})
   const asked = useRef(new Set<string>())
+  /** Where untagged parts are written, by what the page knows about them; null when the code does not say. */
+  const found = useRef(new Map<string, Found | null>())
+  /** The part being looked for in the code just now, by its number in the page. */
+  const [finding, setFinding] = useState(0)
+  const hoverTimer = useRef(0)
   const [request, setRequest] = useState('')
   const [sending, setSending] = useState('')
   const [sent, setSent] = useState('')
@@ -158,21 +179,27 @@ export function AppPane({
   useEffect(() => {
     const onMessage = (e: MessageEvent): void => {
       if (e.source !== frame.current?.contentWindow) return
-      const d = (e.data ?? {}) as { source?: string; type?: string; src?: string; tag?: string; text?: string; kind?: string; details?: unknown; srcs?: string[]; systems?: System[]; selector?: unknown }
+      const d = (e.data ?? {}) as { source?: string; type?: string; src?: string; tag?: string; text?: string; kind?: string; details?: unknown; srcs?: string[]; systems?: System[]; selector?: unknown; probe?: unknown; ref?: unknown; items?: unknown[] }
       if (d.source !== 'agentship-xray') return
       if (d.type === 'ready') post({ type: 'agentship:xray', on: xray })
       if ((d.type === 'hover' || d.type === 'select') && (d.src || d.kind === 'atmosphere' || d.selector)) {
         const spot = spotOf(d)
         void learn([spot.src, ...(spot.details ?? []).flatMap((x) => (x.src ? [x.src] : []))])
-        if (d.type === 'hover') setHover(spot)
-        else {
+        window.clearTimeout(hoverTimer.current)
+        if (d.type === 'hover') {
+          setHover(spot)
+          // Looked for only once the pointer rests on it, not for every part it passes over.
+          if (!spot.src && spot.probe) hoverTimer.current = window.setTimeout(() => void locate(spot), 250)
+        } else {
           setPicked(spot)
           setFocus('')
           setSent('')
           void photograph(spot)
+          if (!spot.src && spot.probe) void locate(spot)
         }
       }
       if (d.type === 'inventory' && Array.isArray(d.srcs)) void learn(d.srcs)
+      if (d.type === 'survey' && Array.isArray(d.items)) void survey(d.items)
       if (d.type === 'systems' && Array.isArray(d.systems)) {
         // Keep each system where it was, so the list does not jump under the pointer between samples. A system
         // a sample missed stays: light code near the cut-off is caught by some samples and not others.
@@ -224,6 +251,67 @@ export function AppPane({
     setRecipeNote(r.ok ? `Opened ${r.path}. Save it, then Try again.` : r.error)
   }
 
+  /**
+   * Finds where a part X-ray did not tag is written, then which task wrote that line. The answer is noted on
+   * the element in the page, so its marks show and pointing at it again needs no search.
+   */
+  async function locate(spot: Spot): Promise<void> {
+    if (!spot.probe) return
+    const key = JSON.stringify(spot.probe)
+    let f = found.current.get(key)
+    if (f === undefined) {
+      setFinding(spot.ref ?? 0)
+      f = await window.agentShip.xrayFind(projectId, spot.probe)
+      found.current.set(key, f)
+      setFinding((n) => (n === spot.ref ? 0 : n))
+    }
+    if (!f) return
+    const at = f
+    const fill = (s: Spot | null): Spot | null => (s && s.ref === spot.ref ? { ...s, src: at.src, how: at.how } : s)
+    setHover(fill)
+    setPicked(fill)
+    post({ type: 'agentship:found', ref: spot.ref, src: at.src, how: at.how })
+    void learn([at.src])
+  }
+
+  /**
+   * Every part of a page X-ray could not tag, sent at once when X-ray turns on: where each is written is found
+   * in a few calls, noted on the page, and then which task wrote it, so the whole page can be marked.
+   */
+  async function survey(raw: unknown[]): Promise<void> {
+    const items = raw.flatMap((x) => {
+      const it = x as { ref?: unknown; probe?: unknown }
+      return typeof it?.ref === 'number' && it.probe && typeof it.probe === 'object' ? [{ ref: it.ref, probe: it.probe as Record<string, unknown> }] : []
+    })
+    const give = (list: ({ ref: number } & Found)[]): void => {
+      if (!list.length) return
+      post({ type: 'agentship:foundMany', items: list })
+      void learn(list.map((x) => x.src))
+    }
+    const known: ({ ref: number } & Found)[] = []
+    const ask: typeof items = []
+    for (const it of items) {
+      const f = found.current.get(JSON.stringify(it.probe))
+      if (f === undefined) ask.push(it)
+      else if (f) known.push({ ref: it.ref, ...f })
+    }
+    give(known)
+    for (let i = 0; i < ask.length; i += 150) {
+      const chunk = ask.slice(i, i + 150)
+      const res = await window.agentShip.xrayFindMany(
+        projectId,
+        chunk.map((x) => x.probe)
+      )
+      const got: ({ ref: number } & Found)[] = []
+      chunk.forEach((x, k) => {
+        const f = res[k] ?? null
+        found.current.set(JSON.stringify(x.probe), f)
+        if (f) got.push({ ref: x.ref, ...f })
+      })
+      give(got)
+    }
+  }
+
   /** Asks git which task wrote each new element, one call per file. */
   async function learn(srcs: string[]): Promise<void> {
     const byFile = new Map<string, number[]>()
@@ -249,7 +337,9 @@ export function AppPane({
     if (seen.current === landed) return
     seen.current = landed
     asked.current.clear()
+    found.current.clear()
     setOwners({})
+    post({ type: 'agentship:resurvey' })
     post({ type: 'agentship:inventory' })
   }, [landed]) // eslint-disable-line react-hooks/exhaustive-deps
   // On the app: what a tried decision would change, or else what nobody asked for.
@@ -282,7 +372,9 @@ export function AppPane({
 
   const shown = picked ?? hover
   // While something is picked, the card stays on it; a slim line says what the pointer is on now.
-  const same = (a: Spot, b: Spot): boolean => a.src === b.src && (a.src !== '' || a.selector === b.selector)
+  // The same part, whether or not its place in the code has been found for both looks at it yet.
+  const same = (a: Spot, b: Spot): boolean =>
+    (a.ref !== undefined && a.ref === b.ref) || (a.src !== '' && a.src === b.src) || (Boolean(a.selector) && a.selector === b.selector && a.page === b.page)
   const elsewhere = picked && hover && !same(hover, picked) ? hover : null
   const [allDetails, setAllDetails] = useState(false)
   useEffect(() => setAllDetails(false), [shown?.src, shown?.selector])
@@ -297,11 +389,12 @@ export function AppPane({
     const built = ids?.length ? `, built by task ${ids.join(', ')}` : ''
     const said = picked.text ? ` ("${picked.text}")` : ''
     const what = picked.kind === 'system' ? `the code that runs every frame in ${picked.text}` : picked.kind === 'atmosphere' ? 'the sky and atmosphere' : `the ${picked.tag || 'element'}`
-    const where = picked.src ? ` written at ${picked.src}` : ''
+    const where = picked.src ? ` ${picked.how === 'search' ? 'probably ' : ''}written at ${picked.src}` : ''
     const page = picked.page && picked.page !== '/' ? ` on the page ${picked.page}` : ''
     // A part X-ray did not tag is described so the builder can find it: how to select it, and its HTML.
-    const found = !picked.src && picked.selector ? `\nIt is the element at "${picked.selector}"${picked.html ? `; its HTML in the running app: ${picked.html}` : ''}` : ''
-    const r = await window.agentShip.addTaskToPlan(projectId, `In the running app${page}, change ${what}${where}${said}${built}: ${request.trim()}${found}`, shot || undefined)
+    // Also when its place was worked out, which may be a near miss.
+    const seen = (!picked.src || picked.how) && picked.selector ? `\nIt is the element at "${picked.selector}"${picked.html ? `; its HTML in the running app: ${picked.html}` : ''}` : ''
+    const r = await window.agentShip.addTaskToPlan(projectId, `In the running app${page}, change ${what}${where}${said}${built}: ${request.trim()}${seen}`, shot || undefined)
     setSending('')
     if (!r.ok) return setSent(r.error)
     setSent(`${r.action === 'added' ? 'Added' : 'Folded into'} task ${r.id}: ${r.title}`)
@@ -317,7 +410,7 @@ export function AppPane({
           {url ? new URL(url).host : error ? 'Not running' : 'Starting your app…'}
         </span>
         {url && via && (
-          <span className="ap-via" title={via === 'Vite' ? 'X-ray knows which line, and which task, made each part' : 'X-ray can pick any part of this app; which task made it is not known yet'}>
+          <span className="ap-via" title={via === 'Vite' ? 'X-ray knows which line, and which task, made each part' : 'X-ray finds each part in the code from what the app says about it, then the task that wrote it'}>
             {via}
           </span>
         )}
@@ -445,15 +538,26 @@ export function AppPane({
                   )}
                 </ul>
               )}
-              {!shown.src && shown.selector && (
+              {shown.selector && (!shown.src || shown.how) && (
                 <div className="ap-found">
                   {picked && shot && <img className="ap-shot" src={shot} alt="The part you picked" />}
-                  <p className="ap-hint">
-                    <code title={shown.selector}>{shown.selector}</code>
-                    {shown.page && shown.page !== '/' && <span> on {shown.page}</span>}
-                    <br />
-                    {via && via !== 'Vite' ? "Which task made this isn't known yet in apps not built with Vite." : 'Not tagged: it comes from a library or the page itself.'} Change this still works: the agent gets this part and a picture of it.
-                  </p>
+                  {shown.src ? (
+                    <p className="ap-hint">
+                      <code title={HOW[shown.how!]}>{shown.src}</code>
+                      {shown.how === 'search' && <span> · found by what it says</span>}
+                    </p>
+                  ) : finding !== 0 && finding === shown.ref ? (
+                    <p className="ap-hint">
+                      <code title={shown.selector}>{shown.selector}</code> Looking for it in the code…
+                    </p>
+                  ) : (
+                    <p className="ap-hint">
+                      <code title={shown.selector}>{shown.selector}</code>
+                      {shown.page && shown.page !== '/' && <span> on {shown.page}</span>}
+                      <br />
+                      {shown.probe ? "Not found in the project's code: it may come from a library or from data." : 'Not tagged: it comes from a library or the page itself.'} Change this still works: the agent gets this part and a picture of it.
+                    </p>
+                  )}
                 </div>
               )}
               {!shown.src ? null : ids === undefined ? (

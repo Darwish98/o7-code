@@ -39,6 +39,7 @@ import { howToRun, onPreviewExit, startPreview, stopAllPreviews, stopLeftoverPre
 import { workOutRecipe } from './runAgent'
 import { RECIPE_FILE } from '../shared/runRecipe'
 import { tasksForLines } from './xray'
+import { cleanProbe, findSource, findSources } from './xrayFind'
 import { UsageGate, waitingAdapter } from './engine/usageGate'
 import type { PlanUsage } from '../shared/usageLimit'
 import { PlanRunner } from './planRunner'
@@ -781,6 +782,23 @@ function registerIpcHandlers(): void {
     const run = planRunner?.get(project.id)
     for (const t of run?.tasks ?? []) if (t.branch) branches[t.branch] = [t.id, ...run!.tasks.filter((x) => x.groupOf === t.key).map((x) => x.id)]
     return tasksForLines(project.path, String(a.file ?? ''), lines, branches)
+  })
+  // Where a part X-ray could not tag is written, from what the page knows about it.
+  ipcMain.handle('xray:find', async (_evt, a: { projectId: string; probe: unknown }) => {
+    const project = projectById(String(a.projectId))
+    const probe = cleanProbe(a.probe)
+    if (!project || !probe) return null
+    return findSource(project.path, probe)
+  })
+  // The same for many parts at once: every part of a page, when X-ray turns on in an app it could not tag.
+  ipcMain.handle('xray:findMany', async (_evt, a: { projectId: string; probes: unknown[] }) => {
+    const project = projectById(String(a.projectId))
+    const probes = (Array.isArray(a.probes) ? a.probes : []).slice(0, 500).map(cleanProbe)
+    if (!project) return probes.map(() => null)
+    const ok = probes.filter((p): p is NonNullable<typeof p> => p !== null)
+    const found = await findSources(project.path, ok)
+    let k = 0
+    return probes.map((p) => (p ? found[k++] : null))
   })
   ipcMain.handle('planRun:startOver', (_evt, projectId: string) => {
     const project = projectById(String(projectId))

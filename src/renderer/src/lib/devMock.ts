@@ -758,6 +758,8 @@ export function installDevMock(): void {
     onPreviewExit: () => () => undefined,
     // In the sample, task 4 wrote the first lines of every file, task 6 the rest.
     xrayLines: async (_projectId, _file, lines) => Object.fromEntries(lines.map((l) => [l, l < 12 ? ['4'] : ['6']])),
+    xrayFind: async (_projectId, probe) => (probe.text ? { src: 'templates/shop.html:12', how: 'search' as const } : null),
+    xrayFindMany: async (_projectId, probes) => probes.map((p, i) => (p.text ? { src: `templates/shop.html:${10 + i}`, how: 'search' as const } : null)),
     onPlanAddActivity: (cb) => {
       mockPlanAddListeners.add(cb)
       return () => mockPlanAddListeners.delete(cb)

@@ -273,6 +273,10 @@ const api = {
   },
   /** Which plan tasks wrote these lines of a file: null for a line no task wrote. */
   xrayLines: (projectId: string, file: string, lines: number[]): Promise<Record<number, string[] | null>> => ipcRenderer.invoke('xray:lines', { projectId, file, lines }),
+  /** Where a part X-ray could not tag is written ("templates/shop.html:12"), worked out from what the page knows about it. */
+  xrayFind: (projectId: string, probe: Record<string, unknown>): Promise<{ src: string; how: 'framework' | 'component' | 'search' } | null> => ipcRenderer.invoke('xray:find', { projectId, probe }),
+  xrayFindMany: (projectId: string, probes: Record<string, unknown>[]): Promise<({ src: string; how: 'framework' | 'component' | 'search' } | null)[]> =>
+    ipcRenderer.invoke('xray:findMany', { projectId, probes }),
   onPlanAddActivity: (cb: (a: { projectId: string; line: string }) => void): (() => void) => {
     const listener = (_e: unknown, a: { projectId: string; line: string }): void => cb(a)
     ipcRenderer.on('plan-add-activity', listener)

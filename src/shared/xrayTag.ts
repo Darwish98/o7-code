@@ -195,22 +195,162 @@ export function xrayOverlay(): void {
     return html.length > 600 ? `${html.slice(0, 600)}…` : html
   }
   const pickable = (t: EventTarget | null): Element | null => (t instanceof Element && t !== document.documentElement && t !== document.body && t !== box && t !== pickBox ? t : null)
+  // A part X-ray did not tag is found in the code by what its framework notes about it in development (React,
+  // Vue, Svelte, Angular), and else by what it says: Agent Ship searches the project and answers with a place,
+  // which is noted on the element so its marks and later looks need no search.
+  const ours = (file: unknown): file is string => typeof file === 'string' && Boolean(file) && !/node_modules|[\\/]\.pnpm[\\/]|^webpack\/runtime/.test(file)
+  const own = (el: Element): string =>
+    [...el.childNodes]
+      .filter((n) => n.nodeType === 3)
+      .map((n) => n.textContent ?? '')
+      .join(' ')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .slice(0, 80)
+  // Class names a tool made up (css-1x2y3z, svelte-abc12, sc-hash, _a1b2c3, Card_title__x7Yq2) say nothing
+  // about where it is written. A word that only looks like hex ("feedback") is kept: a made-up one has a digit.
+  const madeUp = /^(css-|sc-|jsx-|svelte-|ng-|emotion-|_)|(?=[0-9a-f]*\d)[0-9a-f]{5,}|__[\w-]{5}$/i
+  const nameOf = (t: unknown): string => {
+    const o = t as { displayName?: unknown; name?: unknown; render?: { displayName?: unknown; name?: unknown }; type?: unknown } | null
+    if (!o || (typeof o !== 'function' && typeof o !== 'object')) return ''
+    const n = o.displayName ?? o.name ?? o.render?.displayName ?? o.render?.name
+    return typeof n === 'string' ? n : o.type ? nameOf(o.type) : ''
+  }
+  const probeOf = (el: Element): Record<string, unknown> => {
+    const probe: Record<string, unknown> = { tag: el.tagName.toLowerCase() }
+    const components: string[] = []
+    const note = (n: string): void => {
+      n = n.replace(/^_+/, '').replace(/\$\d+$/, '')
+      if (/^[A-Z][\w$]*$/.test(n) && !components.includes(n) && components.length < 10) components.push(n)
+    }
+    const at = (file: string, line?: unknown): void => {
+      if (probe.file) return
+      probe.file = file
+      if (typeof line === 'number' && line > 0) probe.line = line
+    }
+    const bag = (e: Element): Record<string, any> => e as unknown as Record<string, any>
+    // Svelte notes where each element is written.
+    for (let e: Element | null = el; e && !probe.file; e = e.parentElement) {
+      const loc = bag(e).__svelte_meta?.loc
+      // Svelte 4 counts lines from zero (its location also has a character offset); Svelte 5 from one.
+      if (ours(loc?.file)) at(loc.file, typeof loc.line === 'number' ? loc.line + ('char' in loc ? 1 : 0) : undefined)
+    }
+    // Vue notes the component's file.
+    for (let e: Element | null = el; e && !probe.file; e = e.parentElement) {
+      for (let c = bag(e).__vueParentComponent; c && !probe.file; c = c.parent) {
+        if (ours(c.type?.__file)) at(c.type.__file)
+        note(c.type?.name ?? c.type?.__name ?? '')
+      }
+      const v2 = bag(e).__vue__
+      for (let c = v2; c && !probe.file; c = c.$parent) if (ours(c.$options?.__file)) at(c.$options.__file)
+    }
+    // React notes, in development, who rendered each element and (before React 19) the line it is written on.
+    const key = Object.keys(el).find((k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'))
+    if (key) {
+      const fiber = bag(el)[key]
+      for (let f = fiber; f && !probe.file; f = f.return) if (ours(f._debugSource?.fileName)) at(f._debugSource.fileName, f._debugSource.lineNumber)
+      for (let o = fiber?._debugOwner, i = 0; o && i < 30; o = o._debugOwner ?? o.owner, i++) note(typeof o.name === 'string' ? o.name : nameOf(o.type ?? o.elementType))
+      for (let f = fiber?.return, i = 0; f && i < 60; f = f.return, i++) if (typeof f.type === 'function' || (f.type && typeof f.type === 'object')) note(nameOf(f.type))
+    }
+    // Angular names the component whose template holds it.
+    const ng = (window as unknown as { ng?: { getOwningComponent?: (e: Element) => unknown; getComponent?: (e: Element) => unknown } }).ng
+    try {
+      const c = ng?.getComponent?.(el) ?? ng?.getOwningComponent?.(el)
+      if (c) note(nameOf((c as { constructor?: unknown }).constructor))
+    } catch {
+      // Not an Angular element.
+    }
+    if (components.length) probe.components = components
+    if (el.id) probe.id = el.id
+    const classes = [...el.classList].filter((c) => !madeUp.test(c) && c.length < 40).slice(0, 6)
+    if (classes.length) probe.classes = classes
+    const text = own(el) || ((el as HTMLElement).innerText ?? '').trim().replace(/\s+/g, ' ').slice(0, 80)
+    if (text) probe.text = text
+    const attrs: Record<string, string> = {}
+    for (const a of ['name', 'placeholder', 'aria-label', 'alt', 'title', 'href', 'action', 'for', 'type', 'value', 'src']) {
+      const v = el.getAttribute(a)
+      if (v && v.length < 120 && !(a === 'type' && /^(text|button|submit)$/.test(v))) attrs[a] = v
+    }
+    if (Object.keys(attrs).length) probe.attrs = attrs
+    return probe
+  }
+  /** Parts described to Agent Ship, by number, so its answer can be noted on the right one. */
+  const refs = new Map<number, WeakRef<Element>>()
+  let nextRef = 0
   const describe = (el: Element, full: boolean): Record<string, unknown> => {
-    const src = el.getAttribute('data-xray') ?? ''
+    const src = el.getAttribute('data-xray') ?? el.getAttribute('data-xray-found') ?? ''
     const text = ((el as HTMLElement).innerText || el.getAttribute('aria-label') || el.getAttribute('alt') || el.getAttribute('title') || '').trim().replace(/\s+/g, ' ').slice(0, 80)
     const r = el.getBoundingClientRect()
     return {
       src,
+      ...(el.hasAttribute('data-xray') ? {} : el.getAttribute('data-xray-how') ? { how: el.getAttribute('data-xray-how') } : {}),
       tag: el.tagName.toLowerCase(),
       text,
       page: location.pathname + location.search,
       rect: { x: r.left, y: r.top, width: r.width, height: r.height },
-      ...(src && !full ? {} : { selector: selectorOf(el), ...(full ? { html: htmlOf(el) } : {}) })
+      ...(el.hasAttribute('data-xray') && !full ? {} : { selector: selectorOf(el), ...(full ? { html: htmlOf(el) } : {}) }),
+      ...(src ? {} : { probe: probeOf(el), ref: remember(el) })
     }
   }
+  const remember = (el: Element): number => {
+    refs.set(++nextRef, new WeakRef(el))
+    if (refs.size > 2000) refs.delete(refs.keys().next().value as number)
+    return nextRef
+  }
   const inventory = (): void => {
-    const srcs = [...new Set([...document.querySelectorAll('[data-xray]')].map((e) => e.getAttribute('data-xray') ?? ''))].filter(Boolean)
+    const srcs = [...new Set([...document.querySelectorAll('[data-xray],[data-xray-found]')].map((e) => e.getAttribute('data-xray') ?? e.getAttribute('data-xray-found') ?? ''))].filter(Boolean)
     send({ type: 'inventory', srcs })
+  }
+  // In an app X-ray could not tag (nothing on the page carries data-xray), every part that says something is
+  // sent at once, so Agent Ship can find where each is written and mark the whole page, not only what the
+  // pointer has rested on. Each part is sent once; at most 300 at a time, the visible ones.
+  let surveyed = new WeakSet<Element>()
+  // Parts first seen with nothing from their framework: a server-rendered page is looked at before React or Vue
+  // takes it over, and those parts are sent again once the framework can say more.
+  let bare = new WeakSet<Element>()
+  const framed = (p: Record<string, unknown>): boolean => Boolean(p.file || p.components)
+  const skipTags = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'HEAD', 'TITLE', 'BR', 'HR'])
+  const speaks = new Set(['IMG', 'INPUT', 'BUTTON', 'SELECT', 'TEXTAREA', 'A', 'LABEL', 'VIDEO', 'IFRAME'])
+  const survey = (): void => {
+    if (!document.body || document.querySelector('[data-xray]')) return
+    const items: { ref: number; probe: Record<string, unknown> }[] = []
+    for (const el of document.body.querySelectorAll('*')) {
+      if (items.length >= 300) break
+      if (el.hasAttribute('data-xray-found')) continue
+      if (surveyed.has(el)) {
+        if (!bare.has(el)) continue
+        const again = probeOf(el)
+        if (!framed(again)) continue
+        bare.delete(el)
+        items.push({ ref: remember(el), probe: again })
+        continue
+      }
+      if (el === box || el === pickBox || skipTags.has(el.tagName)) continue
+      if (el instanceof SVGElement && el.tagName.toLowerCase() !== 'svg') continue
+      const sayable = own(el) || el.id || speaks.has(el.tagName) || el.hasAttribute('placeholder') || el.hasAttribute('aria-label') || el.hasAttribute('title')
+      if (!sayable) continue
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 && r.height === 0) continue
+      surveyed.add(el)
+      const probe = probeOf(el)
+      if (!framed(probe)) bare.add(el)
+      items.push({ ref: remember(el), probe })
+    }
+    if (items.length) send({ type: 'survey', items })
+  }
+  // Once the page has loaded and its framework has had a moment to take it over, and once more a little later.
+  const settle = (): void => {
+    const go = (): void => {
+      window.setTimeout(() => on && survey(), 600)
+      window.setTimeout(() => on && survey(), 2500)
+    }
+    if (document.readyState === 'complete') go()
+    else window.addEventListener('load', go, { once: true })
+  }
+  const note = (el: Element | undefined, src: unknown, how: unknown): void => {
+    if (!el || typeof src !== 'string' || !src) return
+    el.setAttribute('data-xray-found', src)
+    el.setAttribute('data-xray-how', String(how ?? ''))
   }
   // A page that changes often (a clock, a score) would re-count its elements all the time: only while X-ray is
   // on, and at most every 300 ms.
@@ -218,7 +358,10 @@ export function xrayOverlay(): void {
   new MutationObserver(() => {
     if (!on) return
     window.clearTimeout(timer)
-    timer = window.setTimeout(inventory, 300)
+    timer = window.setTimeout(() => {
+      survey()
+      inventory()
+    }, 300)
   }).observe(document.documentElement, { childList: true, subtree: true })
   // Marks are drawn only while X-ray is on: with it off, the app looks exactly as it does without Agent Ship.
   let rules = ''
@@ -228,9 +371,30 @@ export function xrayOverlay(): void {
     if (d.type === 'agentship:xray') {
       on = Boolean(d.on)
       marks.textContent = on ? rules : ''
-      if (on) inventory()
-      else box.style.display = 'none'
+      if (on) {
+        settle()
+        inventory()
+      } else box.style.display = 'none'
       follow()
+    }
+    if (d.type === 'agentship:found') {
+      const f = d as unknown as { ref?: number; src?: string; how?: string }
+      note(refs.get(Number(f.ref))?.deref(), f.src, f.how)
+    }
+    if (d.type === 'agentship:foundMany') {
+      const items = (d as unknown as { items?: { ref?: number; src?: string; how?: string }[] }).items
+      for (const f of Array.isArray(items) ? items : []) note(refs.get(Number(f.ref))?.deref(), f.src, f.how)
+      inventory()
+    }
+    // The code changed (a task landed): where each part is written is worked out again.
+    if (d.type === 'agentship:resurvey') {
+      for (const el of document.querySelectorAll('[data-xray-found]')) {
+        el.removeAttribute('data-xray-found')
+        el.removeAttribute('data-xray-how')
+      }
+      surveyed = new WeakSet<Element>()
+      bare = new WeakSet<Element>()
+      if (on) survey()
     }
     if (d.type === 'agentship:unpick') {
       pickedEl = null
@@ -245,7 +409,8 @@ export function xrayOverlay(): void {
       }
       rules = Object.entries(d.marks ?? {})
         .filter(([, kind]) => style[kind])
-        .map(([src, kind]) => `[data-xray="${CSS.escape(src)}"]{${style[kind]}}`)
+        // A part found in the code (not tagged) already has the blue box that follows it when picked.
+        .map(([src, kind]) => `[data-xray="${CSS.escape(src)}"]${kind === 'pick' ? '' : `,[data-xray-found="${CSS.escape(src)}"]`}{${style[kind]}}`)
         .join('\n')
       marks.textContent = on ? rules : ''
     }

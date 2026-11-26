@@ -28,15 +28,22 @@ git('init', '-q', '-b', 'main')
 git('config', 'user.name', 'smoke')
 git('config', 'user.email', 'smoke@example.com')
 git('config', 'core.autocrlf', 'false')
-// A site with no server and no Vite: the case Try it could not open before.
-fs.writeFileSync(
-  path.join(project, 'index.html'),
-  '<!doctype html><html><head><meta charset="utf-8"><title>Corner Shop</title></head><body style="margin:0;background:#f6f4ef">' +
-    '<button id="buy" class="btn checkout" style="position:fixed;left:30px;top:30px;width:220px;height:70px;background:#e4572e;color:#fff;border:0;font:600 20px system-ui">Buy now</button></body></html>'
-)
-fs.writeFileSync(path.join(project, 'planning', 'PLAN.md'), '# Plan\n\n- [ ] 1. **Shop page.** A page with a buy button.\n      Needs: none\n')
+// A site with no server and no Vite: the case Try it could not open before. Its button was built by task 1 and
+// landed the way Agent Ship lands work, so X-ray can follow the button's line to that task.
+const shop = (body) => `<!doctype html>\n<html><head><meta charset="utf-8"><title>Corner Shop</title></head>\n<body style="margin:0;background:#f6f4ef">\n${body}</body></html>\n`
+fs.writeFileSync(path.join(project, 'index.html'), shop(''))
+// Nobody asked for it ("Covers: none"), so X-ray marks it on the page as soon as it knows which task built it.
+fs.writeFileSync(path.join(project, 'planning', 'PLAN.md'), '# Plan\n\n- [ ] 1. **Shop page.** A page with a buy button.\n      Needs: none\n      Covers: none\n')
 git('add', '-A')
 git('commit', '-q', '-m', 'init')
+git('checkout', '-q', '-b', 'agentship/t1-build')
+fs.writeFileSync(
+  path.join(project, 'index.html'),
+  shop('<button id="buy" class="btn checkout" style="position:fixed;left:30px;top:30px;width:220px;height:70px;background:#e4572e;color:#fff;border:0;font:600 20px system-ui">Buy now</button>\n')
+)
+git('commit', '-q', '-am', 'agentship: Builder (Plan task)')
+git('checkout', '-q', 'main')
+git('merge', '-q', '--no-ff', 'agentship/t1-build', '-m', 'Land task 1: Shop page\n\nAgent-Ship-Task: 1')
 fs.writeFileSync(path.join(userData, 'shipyard.json'), JSON.stringify([{ id: 'shop1', name: 'corner-shop', path: project }]))
 
 // The fake CLI: records what the planner was asked, and changes nothing.
@@ -112,6 +119,28 @@ try {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) if (await evalJs(expression)) return true
     return false
   }
+  // Reads the page inside the app's frame. It runs in a process of its own, so it is attached to as its own target.
+  const sendIn = (sessionId, method, params = {}) =>
+    new Promise((resolve, reject) => {
+      const id = ++seq
+      pending.set(id, (msg) => (msg.error ? reject(new Error(JSON.stringify(msg.error))) : resolve(msg.result)))
+      ws.send(JSON.stringify({ id, method, params, sessionId }))
+    })
+  let frameSession = ''
+  const frameEval = async (expression) => {
+    if (!frameSession) {
+      const { targetInfos } = await send('Target.getTargets')
+      const frame = targetInfos.find((t) => t.type === 'iframe')
+      if (!frame) return undefined
+      frameSession = (await send('Target.attachToTarget', { targetId: frame.targetId, flatten: true })).sessionId
+    }
+    const r = await sendIn(frameSession, 'Runtime.evaluate', { expression, returnByValue: true })
+    return r.result.value
+  }
+  const untilFrame = async (expression, ms = 20_000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) if (await frameEval(expression).catch(() => false)) return true
+    return false
+  }
   const clickText = (selector, text) =>
     evalJs(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.textContent.includes(${JSON.stringify(text)})); if (!el) return false; el.click(); return true })()`)
 
@@ -129,6 +158,10 @@ try {
   const page = await (await fetch(src, { headers: { accept: 'text/html' } })).text()
   check(page.includes('/__agentship/xray.js'), 'the proxy added X-ray to the page')
 
+  // With X-ray on and nothing pointed at, every part is found at once, and what nobody asked for is marked.
+  check(await untilFrame(`document.getElementById('buy')?.getAttribute('data-xray-found') === 'index.html:4'`), 'X-ray found the whole page before anything was pointed at')
+  check(await untilFrame(`[...document.querySelectorAll('style')].some(s => s.textContent.includes('[data-xray-found="' + CSS.escape('index.html:4') + '"]') && s.textContent.includes('dashed'))`), 'and marked the part nobody asked for')
+
   // A real click inside the frame, on the app's button, with X-ray on.
   await sleep(1500)
   const box = await evalJs(`(() => { const r = document.querySelector('iframe.ap-frame').getBoundingClientRect(); return { x: r.left, y: r.top } })()`)
@@ -139,7 +172,14 @@ try {
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
   check(await until(`!!document.querySelector('.ap-card-picked')`), 'clicking the button inside the app picked it')
-  check((await evalJs(`document.querySelector('.ap-found code')?.textContent ?? ''`)).includes('#buy'), 'the card says how to find it')
+  // Not built with Vite, so nothing tagged it: its line is found by what it says, then the task that wrote it.
+  check(await until(`(document.querySelector('.ap-found code')?.textContent ?? '') === 'index.html:4'`), 'the card says where it is written')
+  check(await until(`[...document.querySelectorAll('.ap-chip')].some(c => c.textContent.includes('1. Shop page'))`), 'and which task built it')
+  // `CARD_OUT=file.png` keeps a picture of the whole window at this point, to look at.
+  if (process.env.CARD_OUT) {
+    await sleep(800)
+    fs.writeFileSync(process.env.CARD_OUT, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+  }
   check(await until(`(document.querySelector('.ap-shot')?.src ?? '').startsWith('data:image/png;base64,')`, 10_000), 'the card shows a picture of it')
   const shotBytes = await evalJs(`atob((document.querySelector('.ap-shot')?.src ?? '').split(',')[1] ?? '').length`)
   check(shotBytes > 500, `the picture is a real image (${shotBytes} bytes)`)
@@ -155,6 +195,7 @@ try {
   const named = /planning\/shots\/[\w-]+\.png/.exec(prompt)?.[0]
   check(Boolean(named), `the planner was told where the picture is (${named ?? 'not named'})`)
   check(prompt.includes('#buy') && prompt.includes('Make it green'), 'and how to find the button, and what to change')
+  check(prompt.includes('probably written at index.html:4') && prompt.includes('built by task 1'), 'and where it is written, and by which task')
   const committed = git('ls-files', 'planning/shots')
   check(Boolean(named) && committed.includes(path.basename(named ?? 'x')), 'the picture is committed with the plan')
 } catch (err) {
