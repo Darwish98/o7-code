@@ -93,8 +93,40 @@ const DESCENDANTS_SCRIPT = [
 ].join('; ')
 
 /**
+ * On macOS and Linux a process whose parent exits is handed to another parent, so its origin is lost, and one
+ * started detached (a browser, often) leaves its process group too. What is never lost is the environment
+ * every process inherits: each tree Agent Ship starts carries this mark, named by when it was started.
+ */
+export const TREE_ENV = 'AGENT_SHIP_TREE'
+const treeTag = (since: number): string => `as-${Math.floor(since)}`
+/** The environment to start a process tree with, so stopDescendants can find all of it later. */
+export const treeEnv = (since: number): Record<string, string> => ({ [TREE_ENV]: treeTag(since) })
+
+/** Processes (other than this one) whose environment carries this tree's mark: /proc on Linux, ps on macOS. */
+async function marked(tag: string): Promise<number[]> {
+  const want = `${TREE_ENV}=${tag}`
+  const out: number[] = []
+  if (process.platform === 'linux') {
+    for (const name of await fs.promises.readdir('/proc').catch(() => [] as string[])) {
+      if (!/^\d+$/.test(name) || Number(name) === process.pid) continue
+      const env = await fs.promises.readFile(`/proc/${name}/environ`, 'latin1').catch(() => '')
+      if (env.split('\0').includes(want)) out.push(Number(name))
+    }
+    return out
+  }
+  // BSD ps: `e` prints each process's environment after its command.
+  const listed = await run('ps', ['axeww', '-o', 'pid=,command='], process.env)
+  for (const line of listed.split('\n')) {
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line)
+    if (m && Number(m[1]) !== process.pid && new RegExp(`(^|\\s)${want}(\\s|$)`).test(m[2])) out.push(Number(m[1]))
+  }
+  return out
+}
+
+/**
  * Stops what `pid` started after `since`, all the way down. With `withRoot`, `pid` itself too, but only when
  * it is still the process started at `since`: an id the system has given to something else is left alone.
+ * Elsewhere than Windows the tree is whatever carries the mark treeEnv(since) gave it, the root included.
  */
 export async function stopDescendants(pid: number | undefined, since: number, withRoot = false): Promise<number> {
   if (!pid) return 0
@@ -103,13 +135,24 @@ export async function stopDescendants(pid: number | undefined, since: number, wi
       const out = await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', DESCENDANTS_SCRIPT], { ...process.env, AGENT_SHIP_ROOT: String(pid), AGENT_SHIP_SINCE: String(Math.floor(since)), AGENT_SHIP_WITH_ROOT: withRoot ? '1' : '0' })
       return out.split(/\r?\n/).filter((l) => /^\d+$/.test(l.trim())).length
     }
-    // Elsewhere the agent was started in a process group of its own: what is left of the group goes.
+    let stopped = 0
+    for (const id of await marked(treeTag(since))) {
+      if (id === pid && !withRoot) continue
+      try {
+        process.kill(id, 'SIGTERM')
+        stopped++
+      } catch {
+        // Already gone.
+      }
+    }
+    // And its process group, for anything started without the mark (a program that clears its environment).
     try {
       process.kill(-pid, 'SIGTERM')
-      return 1
+      stopped = Math.max(stopped, 1)
     } catch {
-      return 0
+      // No group left.
     }
+    return stopped
   } catch {
     return 0
   }

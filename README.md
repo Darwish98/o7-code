@@ -102,7 +102,10 @@ Why it is built this way: [`planning/ADR-001-plan-map.md`](planning/ADR-001-plan
   Svelte and React before 19, the file from Vue, the component that rendered it from React 19 and Angular), and
   for a server-rendered page (Django, Rails, Laravel, PHP, plain HTML) searches the project's templates for what the
   part says; a page built from code (Streamlit, Gradio, a list of names in a view) is found by its exact words in
-  quotes, when they are on one line of the project only. A search that finds two equally good places gives no answer rather than a guess, and the card says when
+  quotes, when they are on one line of the project only. Translated words are followed from the project's
+  translation files (i18next and next-intl JSON, Rails YAML, Laravel's lang files, gettext catalogues, Flutter .arb),
+  filled-in numbers included, to the line of code that asks for their key (`t('checkout.title')`, Rails' `t('.title')`,
+  `__('messages.welcome')`, `{% translate %}`); when several lines ask for it equally, the entry itself is given. A search that finds two equally good places gives no answer rather than a guess, and the card says when
   a place was found by searching. Git's history of that line then names the task. When X-ray turns on, every part
   of the page that says something (up to 300 at a time) is looked up at once, so the whole page is marked, not
   only what the pointer rests on; the project's source files are read once for this, and again only when they

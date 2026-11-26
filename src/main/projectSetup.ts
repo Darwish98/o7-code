@@ -84,9 +84,22 @@ export async function inspectProject(dir: string, exec: Exec = realExec): Promis
  * The folder to add as the project: the top of the repository `dir` is inside, since runs work on the
  * whole repository and plans live at its top. `dir` itself when it is the top, or not in one.
  */
+/** True when two paths are the same folder, however each is written. */
+const sameFolder = (a: string, b: string): boolean => {
+  try {
+    return fs.realpathSync.native(a).toLowerCase() === fs.realpathSync.native(b).toLowerCase()
+  } catch {
+    return false
+  }
+}
+
 export async function projectRoot(dir: string, exec: Exec = realExec): Promise<string> {
   const top = await exec('git', ['rev-parse', '--show-toplevel'], dir)
-  return top.code === 0 && top.stdout.trim() ? path.resolve(top.stdout.trim()) : path.resolve(dir)
+  if (top.code !== 0 || !top.stdout.trim()) return path.resolve(dir)
+  const root = path.resolve(top.stdout.trim())
+  // The folder itself is the root: keep it as it was given. Git writes it its own way (a long name for a short
+  // Windows one, a real path for a link), and the project should be known by the path the person chose.
+  return sameFolder(root, dir) ? path.resolve(dir) : root
 }
 
 export async function commitPaths(dir: string, paths: string[], message: string, exec: Exec = realExec): Promise<{ ok: boolean; error?: string }> {

@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { isScratchDir, stopDescendants, stopStrays } from './strays'
+import { isScratchDir, stopDescendants, stopStrays, treeEnv } from './strays'
 
 const started: ChildProcess[] = []
 const dirs: string[] = []
@@ -59,7 +59,9 @@ describe('what a finished agent left running', () => {
     fs.writeFileSync(parentJs, `const { spawn } = require('child_process'); const c = spawn(process.execPath, [${JSON.stringify(leftover)}], { stdio: 'ignore', detached: true }); c.unref(); require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(c.pid))\n`)
     const unrelated = server(path.join(root, 'elsewhere'))
     const since = Date.now()
-    const parent = spawn(process.execPath, [parentJs], { stdio: 'ignore' })
+    // Started the way the adapter starts an agent: marked, in a group of its own where groups exist. The child
+    // it leaves is detached, as a browser often is, so only the mark (or, on Windows, its parent id) finds it.
+    const parent = spawn(process.execPath, [parentJs], { stdio: 'ignore', env: { ...process.env, ...treeEnv(since) }, detached: process.platform !== 'win32' })
     await new Promise((r) => parent.on('exit', r))
     await until(() => fs.existsSync(pidFile))
     const childPid = Number(fs.readFileSync(pidFile, 'utf8'))

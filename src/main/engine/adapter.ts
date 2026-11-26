@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { usageFromEvent, type PlanUsage } from '../../shared/usageLimit'
 import { projectEnv } from './env'
-import { stopDescendants } from './strays'
+import { stopDescendants, treeEnv } from './strays'
 
 export interface StepRequest {
   prompt: string
@@ -376,7 +376,8 @@ ${req.prompt}` : req.prompt
         cwd: req.cwd,
         windowsHide: true,
         // A helper call tells the hook bridge to stay silent, so it never shows as an agent at work.
-        env: projectEnv({ ...process.env, ...req.env, ...(req.ephemeral ? { AGENT_SHIP_QUIET: '1' } : {}) }, req.cwd),
+        // Marked, so what it starts can be found and stopped after it ends (see stopDescendants).
+        env: projectEnv({ ...process.env, ...req.env, ...treeEnv(startedAt), ...(req.ephemeral ? { AGENT_SHIP_QUIET: '1' } : {}) }, req.cwd),
         stdio: ['pipe', 'pipe', 'pipe'],
         detached: process.platform !== 'win32'
       })

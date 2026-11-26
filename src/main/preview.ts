@@ -14,7 +14,7 @@ import http from 'node:http'
 import net from 'node:net'
 import path from 'node:path'
 import { killTree } from './engine/adapter'
-import { stopDescendants, stopStrays } from './engine/strays'
+import { stopDescendants, stopStrays, treeEnv } from './engine/strays'
 import { serveStatic, startProxy, type Running } from './xrayProxy'
 import { addressIn, detectRecipe, pageServer, parseRecipe, picksPort, RECIPE_FILE, withPort, type ProjectFiles, type RunRecipe } from '../shared/runRecipe'
 import { babylonAdapter, engineHook, phaserAdapter, pixiAdapter, playcanvasAdapter, tagJsx, tagThree, threeAdapter, xrayEngines, xrayOverlay, xraySystems } from '../shared/xrayTag'
@@ -258,7 +258,7 @@ function launch(projectPath: string, config: string, port: number, entry: Previe
   const since = Date.now()
   const child = spawn('node', [path.join(projectPath, 'node_modules', 'vite', 'bin', 'vite.js'), '--config', config, '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--clearScreen', 'false'], {
     cwd: projectPath,
-    env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', BROWSER: 'none' },
+    env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', BROWSER: 'none', ...treeEnv(since) },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
     detached: process.platform !== 'win32'
@@ -393,7 +393,7 @@ async function runRecipe(projectPath: string, recipe: RunRecipe, entry: Preview)
   const child = spawn(run.command, {
     cwd,
     shell: true,
-    env,
+    env: { ...env, ...treeEnv(since) },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
     detached: process.platform !== 'win32'
@@ -441,7 +441,20 @@ async function runRecipe(projectPath: string, recipe: RunRecipe, entry: Preview)
   return { ok: false, error: `The app did not answer within ${Math.round(RECIPE_TIMEOUT_MS / 60_000)} minutes. ${failureOf(watch.said)}`.trim(), fix: 'recipe' }
 }
 
-export function startPreview(projectId: string, projectPath: string): Promise<Started> {
+/**
+ * A folder by its long name. Windows can hand out a short one (C:UsersRUNNER~1...), and Vite refuses to serve a
+ * file whose real path is not under the root it was given, so every file of such a project would be refused.
+ */
+const longPath = (p: string): string => {
+  try {
+    return fs.realpathSync.native(p)
+  } catch {
+    return p
+  }
+}
+
+export function startPreview(projectId: string, given: string): Promise<Started> {
+  const projectPath = longPath(given)
   const known = previews.get(projectId)
   if (known && !known.stopped) {
     // Reopened before the stop went through: keep it.

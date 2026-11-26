@@ -27,6 +27,17 @@ beforeAll(() => {
   write('templates/basket-list.html', '<ul>\n  <li>Tea <button class="remove">Remove</button></li>\n  <li>Bread <button class="remove">Remove</button></li>\n</ul>\n')
   write('dashboard.py', 'import streamlit as st\n\nst.title("Daily specials")\nst.write("Sold out")\nst.caption("Sold out")\n')
   write('.cache/root.js', 'export default () => (\n  <div id="gatsby-focus-wrapper"></div>\n)\n')
+  // Translated words, the way each stack keeps them.
+  write('messages/en.json', '{\n  "Checkout": {\n    "title": "Pay for your order",\n    "left": "{count} loaves left"\n  }\n}\n')
+  write('components/Checkout.tsx', "export function Checkout({ count }) {\n  const t = useTranslations('Checkout')\n  return (\n    <section>\n      <h2>{t('title')}</h2>\n      <p className=\"left\">{t('left', { count })}</p>\n    </section>\n  )\n}\n")
+  write('public/locales/en/common.json', '{"nav":{"home":"Start page","help":"Get help"}}\n')
+  write('src/Nav.jsx', "export const Nav = () => (\n  <nav>\n    <a href=\"/\">{t('nav.home')}</a>\n  </nav>\n)\nexport const Footer = () => <a className=\"help\">{t('nav.help')}</a>\nexport const Side = () => <span>{t('nav.help')}</span>\n")
+  write('config/locales/en.yml', 'en:\n  shop:\n    index:\n      title: "Today\'s bakes"\n')
+  write('app/views/shop/index.html.erb', '<main>\n  <h1><%= t(".title") %></h1>\n</main>\n')
+  write('lang/en/messages.php', "<?php\n\nreturn [\n    'welcome' => 'Welcome to the bakery',\n];\n")
+  write('resources/views/home.blade.php', "<header>\n  <h1>{{ __('messages.welcome') }}</h1>\n</header>\n")
+  write('shop/locale/fr/LC_MESSAGES/django.po', 'msgid "Fresh today"\nmsgstr "Frais du jour"\n')
+  write('shop/templates/shop/today.html', '{% load i18n %}\n<p class="fresh">{% trans "Fresh today" %}</p>\n')
   write('templates/a.html', '<p>Same words</p>\n')
   write('templates/b.html', '<p>Same words</p>\n')
   write('node_modules/lib/Button.js', 'export function Fancy() { return "<button>Join the list</button>" }\n')
@@ -86,6 +97,31 @@ describe('where a part X-ray could not tag is written', () => {
     expect(await findSource(repo, { tag: 'p', text: 'Same words' })).toBeNull()
     expect(await findSource(repo, { tag: 'div' })).toBeNull()
     expect(await findSource(repo, { tag: 'p', text: 'Words nobody wrote' })).toBeNull()
+  })
+})
+
+describe('translated words', () => {
+  it('follows them from the translation file to the line of code that asks for them', async () => {
+    // i18next: the key in quotes.
+    expect(await findSource(repo, { tag: 'a', text: 'Start page', attrs: { href: '/' } })).toEqual({ src: 'src/Nav.jsx:3', how: 'search' })
+    // Rails: t(".title") in the view the key is named after.
+    expect(await findSource(repo, { tag: 'h1', text: "Today's bakes" })).toEqual({ src: 'app/views/shop/index.html.erb:2', how: 'search' })
+    // Laravel: the file is part of the key.
+    expect(await findSource(repo, { tag: 'h1', text: 'Welcome to the bakery' })).toEqual({ src: 'resources/views/home.blade.php:2', how: 'search' })
+    // gettext: the page shows the French, the template holds the source words.
+    expect(await findSource(repo, { tag: 'p', text: 'Frais du jour', classes: ['fresh'] })).toEqual({ src: 'shop/templates/shop/today.html:2', how: 'search' })
+  })
+
+  it('finds them in the component that rendered them, filled-in numbers and namespaces too', async () => {
+    // next-intl: useTranslations('Checkout') and then t('title').
+    expect(await findSource(repo, { tag: 'h2', components: ['Checkout'], text: 'Pay for your order' })).toEqual({ src: 'components/Checkout.tsx:5', how: 'component' })
+    expect(await findSource(repo, { tag: 'p', components: ['Checkout'], text: '4 loaves left', classes: ['left'] })).toEqual({ src: 'components/Checkout.tsx:6', how: 'component' })
+  })
+
+  it('picks the use that fits the part, and says the entry itself when the uses are a tie', async () => {
+    // "Get help" is asked for twice: as a link with a class, and in a span.
+    expect(await findSource(repo, { tag: 'a', text: 'Get help', classes: ['help'] })).toEqual({ src: 'src/Nav.jsx:6', how: 'search' })
+    expect(await findSource(repo, { tag: 'div', text: 'Get help' })).toEqual({ src: 'public/locales/en/common.json:1', how: 'search' })
   })
 })
 

@@ -5,6 +5,7 @@
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { isTranslationFile, parseTranslations, TranslationIndex, type Entry } from './xrayI18n'
 
 /** What the page knows about a part. Every field is optional except its tag. */
 export interface Probe {
@@ -155,6 +156,8 @@ const GENERATED = /(^|\/)\.(cache|next|nuxt|svelte-kit|astro|angular|expo|output
 // Never an answer even when a project's .gitignore forgets them: installed packages, virtual environments, build output.
 const SKIP = ['**/node_modules/**', '**/.venv/**', '**/venv/**', '**/site-packages/**', '**/target/**', '**/bin/**', '**/obj/**', '**/.git/**', '*.min.*', '*.map', '*.test.*', '*.spec.*', '**/__tests__/**', '**/vendor/**', '**/dist/**', '**/build/**', '**/public/build/**', '**/storage/**', '**/.next/**', '**/coverage/**', '**/migrations/**', '**/locale/**', '**/locales/**']
 const pathspecs = [...SOURCES.map((e) => `*.${e}`), ...SKIP.map((s) => `:(exclude,glob)${s}`)]
+/** Where translations may be: these kinds of file anywhere but packages and build output (isTranslationFile decides). */
+const i18nSpecs = [...['json', 'yml', 'yaml', 'po', 'php', 'arb'].map((e) => `*.${e}`), ...SKIP.filter((s) => !/locale/.test(s)).map((s) => `:(exclude,glob)${s}`)]
 
 const git = (cwd: string, args: string[]): Promise<string> =>
   new Promise((resolve) => {
@@ -174,6 +177,8 @@ interface Corpus {
   byName: Map<string, number>
   /** Components already looked up. */
   defs: Map<string, { file: string; line: number }[]>
+  /** The project's translated strings, found by their words. */
+  i18n: TranslationIndex
 }
 
 const wordsOf = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}_]{2,}/gu) ?? []
@@ -185,7 +190,7 @@ async function loadCorpus(projectPath: string): Promise<Corpus> {
   // Templates first, so a very large project keeps them within the limit.
   const ext = (n: string): string => n.slice(n.lastIndexOf('.') + 1).toLowerCase()
   const names = [...new Set(listed)].sort((a, b) => Number(!TEMPLATES.includes(ext(a))) - Number(!TEMPLATES.includes(ext(b))))
-  const c: Corpus = { names: [], texts: [], words: new Map(), byName: new Map(), defs: new Map() }
+  const c: Corpus = { names: [], texts: [], words: new Map(), byName: new Map(), defs: new Map(), i18n: new TranslationIndex(await loadTranslations(projectPath)) }
   let total = 0
   for (let i = 0; i < names.length && total < MAX_TOTAL; i += 64) {
     const batch = await Promise.all(
@@ -217,9 +222,28 @@ async function loadCorpus(projectPath: string): Promise<Corpus> {
   return c
 }
 
-/** What has changed since the last look: the base, and every file changed or added since (with when). */
+/** Every translated string in the project's translation files (at most 2,000 files of 2 MB each). */
+async function loadTranslations(projectPath: string): Promise<Entry[]> {
+  const files = (await git(projectPath, ['-c', 'core.quotepath=off', 'ls-files', '-z', '-co', '--exclude-standard', '--', ...i18nSpecs])).split('\0').filter((f) => f && isTranslationFile(f)).slice(0, 2000)
+  const out: Entry[] = []
+  for (let i = 0; i < files.length; i += 64) {
+    const batch = await Promise.all(
+      files.slice(i, i + 64).map(async (rel) => {
+        try {
+          const p = path.join(projectPath, rel)
+          return (await fs.promises.stat(p)).size > 2_000_000 ? [] : parseTranslations(rel, await fs.promises.readFile(p, 'utf8'))
+        } catch {
+          return []
+        }
+      })
+    )
+    for (const b of batch) out.push(...b)
+  }
+  return out
+}
+
 /**
- * The same, asked at most every 1.5 seconds per project: moving the pointer from part to part asks often, and
+ * What has changed since the last look (see stampOf), asked at most every 1.5 seconds per project: moving the pointer from part to part asks often, and
  * git status takes a while in a large project.
  */
 const stamps = new Map<string, { at: number; stamp: Promise<string> }>()
@@ -231,8 +255,9 @@ function recentStamp(projectPath: string): Promise<string> {
   return stamp
 }
 
+/** What has changed since the last look: the base, and every file changed or added since (with when). */
 async function stampOf(projectPath: string): Promise<string> {
-  const [head, status] = await Promise.all([git(projectPath, ['rev-parse', 'HEAD']), git(projectPath, ['-c', 'core.quotepath=off', 'status', '--porcelain', '-z', '--untracked-files=all', '--', ...pathspecs])])
+  const [head, status] = await Promise.all([git(projectPath, ['rev-parse', 'HEAD']), git(projectPath, ['-c', 'core.quotepath=off', 'status', '--porcelain', '-z', '--untracked-files=all', '--', ...pathspecs, ...i18nSpecs.filter((s) => !s.startsWith(':'))])])
   const changed = status.split('\0').filter(Boolean).map((l) => l.slice(3))
   const times = await Promise.all(changed.slice(0, 500).map((rel) => fs.promises.stat(path.join(projectPath, rel)).then((s) => s.mtimeMs, () => 0)))
   return `${head.trim()}|${changed.map((r, i) => `${r}@${times[i] ?? ''}`).join(',')}`
@@ -291,6 +316,7 @@ function literalLine(c: Corpus, text: string): string | null {
   const ways = ['"', "'", '`'].map((q) => `${q}${text}${q}`)
   let found: string | null = null
   for (const i of filesWith(c, text)) {
+    if (c.i18n.files.has(c.names[i])) continue
     const lines = c.texts[i].split(/\r?\n/)
     for (let k = 0; k < lines.length; k++) {
       if (!ways.some((w) => lines[k].includes(w))) continue
@@ -299,6 +325,86 @@ function literalLine(c: Corpus, text: string): string | null {
     }
   }
   return found
+}
+
+/** A part's words as found in translation files: the entries, and the lines of code that ask for them. */
+interface Translated {
+  entries: Entry[]
+  usages: { file: string; line: number }[]
+}
+
+function translationPlaces(c: Corpus, p: Probe): Translated | null {
+  if (!p.text || p.text.length < 2 || !c.i18n.size) return null
+  const entries = c.i18n.match(p.text).slice(0, 12)
+  if (!entries.length) return null
+  const seen = new Set<string>()
+  const usages: Translated['usages'] = []
+  for (const e of entries)
+    for (const u of usagesOf(c, e)) {
+      const k = `${u.file}:${u.line}`
+      if (!seen.has(k)) {
+        seen.add(k)
+        usages.push(u)
+      }
+    }
+  return { entries, usages }
+}
+
+/**
+ * Where code asks for an entry: its key in quotes ("checkout.title", or "common:title" with its namespace);
+ * else, for a key code asks for in parts, the last part where the first is known (Rails' t('.title') in
+ * app/views/shop/index, next-intl's useTranslations('Checkout') then t('title')); else, for gettext, the source
+ * words inside a trans block.
+ */
+function usagesOf(c: Corpus, e: Entry): { file: string; line: number }[] {
+  const quoted = (k: string): string[] => ['"', "'", '`'].map((q) => `${q}${k}${q}`)
+  const scan = (needles: string[], hint: string, only?: (file: string, text: string) => boolean, line?: RegExp): { file: string; line: number }[] => {
+    const out: { file: string; line: number }[] = []
+    for (const i of filesWith(c, hint)) {
+      const file = c.names[i]
+      if (c.i18n.files.has(file) || (only && !only(file, c.texts[i]))) continue
+      c.texts[i].split(/\r?\n/).forEach((l, k) => {
+        if (needles.some((n) => l.includes(n)) && (!line || line.test(l))) out.push({ file, line: k + 1 })
+      })
+      if (out.length > 50) break
+    }
+    return out
+  }
+  const direct = scan([e.key, ...(e.ns ? [`${e.ns}:${e.key}`] : [])].flatMap(quoted), e.key)
+  if (direct.length) return direct
+  const parts = e.key.split('.')
+  for (let i = parts.length - 1; i >= 1; i--) {
+    const prefix = parts.slice(0, i).join('.')
+    const suffix = parts.slice(i).join('.')
+    const lazy = scan(quoted(`.${suffix}`), suffix, (file) => file.includes(prefix.replace(/\./g, '/')))
+    if (lazy.length) return lazy
+    const named = scan(quoted(suffix), suffix, (_file, text) => quoted(prefix).some((q) => text.includes(q)))
+    if (named.length) return named
+  }
+  if (e.file.endsWith('.po')) return scan([e.key], e.key, undefined, /trans|gettext|\b_\(|i18n/)
+  return []
+}
+
+/**
+ * The one place for translated words: the line asking for them that fits the part best (its tag, id or classes
+ * near it), else the entry in the translation file when only one key has these words; null when it is a tie.
+ */
+function pickTranslated(c: Corpus, t: Translated, p: Probe): string | null {
+  const keys = new Set(t.entries.map((e) => e.key))
+  const entry = keys.size === 1 ? `${t.entries[0].file}:${t.entries[0].line}` : null
+  if (!t.usages.length) return entry
+  if (t.usages.length === 1) return `${t.usages[0].file}:${t.usages[0].line}`
+  const opens = opening(p.tag)
+  const classed = (l: string, cl: string): boolean => new RegExp(`class(Name)?\\s*=\\s*["'{][^"'}]*\\b${escape(cl)}\\b`).test(l)
+  // What is on the line itself counts in full; the two lines before it (a tag opened above its words), half.
+  const judge = (l: string, w: number): number => w * ((opens.test(l) ? 3 : 0) + (p.id && l.includes(p.id) ? 6 : 0) + (p.classes ?? []).filter((cl) => classed(l, cl)).length)
+  const scored = t.usages.map((u) => {
+    const lines = c.texts[c.byName.get(u.file) ?? -1]?.split(/\r?\n/) ?? []
+    const s = judge(lines[u.line - 1] ?? '', 1) + judge(lines[u.line - 2] ?? '', 0.5) + judge(lines[u.line - 3] ?? '', 0.5)
+    return { src: `${u.file}:${u.line}`, s }
+  })
+  scored.sort((a, b) => b.s - a.s)
+  return scored[0].s > scored[1].s ? scored[0].src : entry
 }
 
 /** How many lines of a text hold this part with at least this score. */
@@ -324,6 +430,10 @@ function findIn(projectPath: string, c: Corpus, p: Probe): Found | null {
       return null
     }
   }
+  // Looked up once, only if a path needs it.
+  let tp: Translated | null | undefined
+  const translated = (): Translated | null => (tp === undefined ? (tp = translationPlaces(c, p)) : tp)
+
   if (p.file) {
     // Only the project's own source: never what a framework generates for itself (Gatsby's .cache, .next, .nuxt),
     // which git ignores, or which sits in a build folder in a project that ignores nothing.
@@ -335,8 +445,12 @@ function findIn(projectPath: string, c: Corpus, p: Probe): Found | null {
       // Only the file (Vue): the part's own line when it is clear, else the component's top element, which the
       // task that made the component wrote. Never line 1, which is its script.
       const hit = bestLine(body, p)
-      const line = hit && !hit.tied ? hit.line : rootLine(body)
-      return line ? { src: `${rel}:${line}`, how: hit && !hit.tied ? 'framework' : 'component' } : null
+      if (hit && !hit.tied) return { src: `${rel}:${hit.line}`, how: 'framework' }
+      // Its words are translated ({{ $t('basket.title') }}): the one line of this file that asks for them.
+      const asks = translated()?.usages.filter((u) => u.file === rel) ?? []
+      if (asks.length === 1) return { src: `${rel}:${asks[0].line}`, how: 'framework' }
+      const line = rootLine(body)
+      return line ? { src: `${rel}:${line}`, how: 'component' } : null
     }
   }
 
@@ -349,9 +463,16 @@ function findIn(projectPath: string, c: Corpus, p: Probe): Found | null {
       const code = text(d.file) ?? ''
       const tpl = templateOf(d.file, code)
       const tplText = tpl ? text(tpl) : null
+      const where = tplText !== null && tpl ? tpl : d.file
+      // Translated words ({t('checkout.title')}): the one line of this component that asks for them is the place.
+      const asks = translated()?.usages.filter((u) => u.file === where) ?? []
+      if (asks.length === 1) {
+        pick = { src: `${where}:${asks[0].line}`, score: 100 }
+        break
+      }
       const hit = bestLine(tplText ?? code, p)
       const score = hit?.score ?? 0
-      if (!pick || score > pick.score) pick = { src: `${tplText !== null ? tpl : d.file}:${hit?.line ?? (tplText !== null ? 1 : d.line)}`, score }
+      if (!pick || score > pick.score) pick = { src: `${where}:${hit?.line ?? (tplText !== null ? 1 : d.line)}`, score }
     }
     if (pick) return { src: pick.src, how: 'component' }
   }
@@ -365,6 +486,7 @@ function findIn(projectPath: string, c: Corpus, p: Probe): Found | null {
   let first: { src: string; score: number } | null = null
   let second = 0
   for (const i of [...candidates].slice(0, 200)) {
+    if (c.i18n.files.has(c.names[i])) continue
     const hit = bestLine(c.texts[i], p)
     if (!hit) continue
     if (!first || hit.score > first.score) {
@@ -376,9 +498,15 @@ function findIn(projectPath: string, c: Corpus, p: Probe): Found | null {
   }
   // Only the tag and a class or two is not enough to say; neither is a tie.
   if (first && first.score >= 5 && first.score > second) return { src: first.src, how: 'search' }
+  // Words from a translation file: where the code asks for them, else the entry itself.
+  const tr = translated()
+  if (tr) {
+    const at = pickTranslated(c, tr, p)
+    if (at) return { src: at, how: 'search' }
+  }
   // Pages built from code (Streamlit's st.title("Shop"), Gradio, a list of names in a view): the exact words in
   // quotes on one line of the whole project, and only one.
-  const quoted = p.text && p.text.length >= 3 ? literalLine(c, p.text) : null
+  const quoted = p.text && p.text.length >= 3 && !tr ? literalLine(c, p.text) : null
   if (quoted) return { src: quoted, how: 'search' }
   if (first) return null
 
