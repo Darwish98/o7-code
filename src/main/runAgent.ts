@@ -51,6 +51,7 @@ export async function workOutRecipe(o: {
 }): Promise<{ ok: true; recipe: RunRecipe; costUsd: number } | { ok: false; error: string }> {
   const pick = route({ role: 'planner', quality: 'fast' })
   const res = await o.adapter.run({
+    role: 'planner',
     prompt: prompt(process.platform === 'win32', (o.failure ?? '').slice(0, 1500), o.tried ? JSON.stringify(o.tried) : ''),
     cwd: o.projectPath,
     sessionId: crypto.randomUUID(),

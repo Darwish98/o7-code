@@ -42,6 +42,22 @@ limit you set.
 - **Usage** - what is left of your Claude plan's 5-hour and weekly windows, as Claude Code itself reports them on
   every call. When a window is used up, every run waits for its reset and carries on by itself (the app shows Pip
   asleep with a countdown, and keeps the computer awake while work is in progress).
+  Codex has bars of its own next to Claude's, from the limits Codex writes into its session logs (a month on a free
+  plan; hours and a week on paid ones). Codex steps wait out a used-up Codex window the same way, and new plan tasks
+  wait for whichever company builds them.
+- **Models** - which AI company does each job: builds, reviews, planning, small calls (Claude Code unless you choose
+  another). Each company works through its own agent CLI, signed in with your own account: **Sign in** opens that
+  CLI's own sign-in in a terminal, and Agent Ship never sees a password or token, nor takes a subscription's token
+  out of its CLI. Today: Anthropic (Claude Code) and OpenAI (Codex); Google, OpenRouter and local models are listed
+  as coming. A step that carries on where it stopped stays with the company that started it. Codex runs in its own
+  sandbox (read-only, or the step's folder with no network), never asks, and its spending is estimated from the
+  tokens it reports; with a ChatGPT plan that costs nothing extra, and the estimate still stops runaway work.
+  **Second opinion** has a different company review each build than the one that built it. Codex's model can be
+  chosen from the models Codex offers the account (its own list); each step's effort is the highest that model takes,
+  up to what the step asked for. Claude's model stays chosen per step by the router. When Claude's usage runs out,
+  tasks another company builds keep starting; their Claude steps wait for the reset by themselves. A Codex step gets the
+  same MCP servers a Claude step would (the browser for a reviewer, current docs), their tools approved for it, since
+  nobody is there to approve them.
 
 ## From a folder to landed code
 
@@ -137,6 +153,8 @@ Tests that drive the real thing (build first with `npm run build`):
 ```bash
 npm run smoke                       # the real Electron app, a fake CLI: Floor, a run, Land, Commit & land
 npm run smoke:parallel              # tournament, resume after closing, resume after a hard kill
+npm run smoke:models                # Settings, Models: a job given to Codex reaches Codex (fake claude and codex)
+npm run e2e:codex                   # a whole plan task built, reviewed and landed by the REAL Codex CLI (spends Codex usage)
 npm run smoke:packaged -- <dir>     # an unpacked installer
 npm run e2e:autopilot               # the real app and the REAL claude CLI on a scratch project (spends usage)
 npm run e2e:autopilot -- --plan python|vite --node-env production
@@ -145,6 +163,13 @@ AGENT_SHIP_LIVE=1 npx vitest run src/main/control.live.test.ts   # the real CLI 
 ```
 
 ## Building the installers
+
+Releases and updates: pushing a tag `v<version>` (it must match the version in `package.json`) builds every installer
+and publishes them as a GitHub release of `Darwish98/Agent-ship`, with the update files installed copies read. The rail's version chip
+opens **Updates**: this version and the newest release, one button to update (Windows and Linux update in place; on
+macOS, where an app that is not code-signed cannot replace itself, it opens the release page), and a switch to update
+by itself when Agent Ship starts. The app looks for a newer version once, a little after it starts. Installed apps can
+only read the releases of a public repository.
 
 ```bash
 npm run dist:win     # -> dist/*.exe   (must run on Windows)
@@ -156,8 +181,15 @@ Or push a `v*` tag to trigger `.github/workflows/build.yml`.
 
 ## Limitations
 
-- Claude Code only. The engine talks to the CLI through one adapter (`src/main/engine/adapter.ts`); a second
-  vendor would be a second adapter.
+- Claude Code and Codex. Every agent step goes through one interface (`src/main/engine/adapter.ts`), and
+  `src/main/engine/dispatch.ts` picks the company. Codex 0.172 has run for real (edits, carrying a session on, structured answers, a plan change
+  through the app); OpenAI accepts only strict JSON schemas, so the adapter makes each step's schema strict and the
+  answer loose again. The Live view shows a Codex step from Codex's own session log (what it was asked, said and
+  thought, each command and change, the files it touched) and can stop it by stopping its run; pausing, notes and
+  allowing or refusing an action need Claude Code's hooks, so they are for Claude Code steps only. Codex's Windows
+  sandbox runs commands as another user, which git distrusts, so each Codex step gets a git config of its own that
+  includes the person's and trusts the folder (the person's own git config is never changed). The usage gauge and its
+  wait are Claude's.
 - Only Windows has been exercised. Process-tree killing and the hook command on macOS and Linux are written, not run.
 - Dependencies are installed for Node projects (npm, pnpm, yarn). Python, Go and Rust projects run their
   tests with whatever is installed on the machine; nothing creates a virtualenv or fetches crates for them.

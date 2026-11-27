@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { foldRun, type RunEvent } from '../../shared/runs'
 import type { Blueprint } from '../../shared/schema'
-import { emptyBlueprint, fromPattern, PATTERNS } from '../../shared/patterns'
+import { buildQaBlueprint, emptyBlueprint, fromPattern, PATTERNS } from '../../shared/patterns'
 import { usdCeiling } from '../../shared/blueprint'
 import { buildClaudeArgs, detectLean, NO_LEAN, reportsCumulativeCost, type LeanFlags, type AgentAdapter, type StepRequest, type StepResult } from './adapter'
 import { RunEngine } from './runner'
@@ -559,5 +559,89 @@ describe('claude cli arguments', () => {
         delete process.env.AGENT_SHIP_CLAUDE_CMD
       }
     })
+  })
+})
+
+describe('a step that uses the app', () => {
+  const qaAnswer = JSON.stringify({ verdict: 'ship', scores: { works: 9, looks: 9, feels: 9 }, summary: 'Good.', tasks: [] })
+
+  it('gets the app started by Agent Ship in a scratch copy, is told where, and the app and copy go after', async () => {
+    const fake = new Fake(() => ok({ result: qaAnswer, structured: JSON.parse(qaAnswer) }))
+    const served: string[] = []
+    let stopped = 0
+    const events: RunEvent[] = []
+    const engine = new RunEngine({
+      adapter: fake,
+      worktreeRoot: path.join(root, 'wt'),
+      emit: (e) => events.push(e),
+      install: async () => ({ ok: true }),
+      serveApp: async (cwd) => {
+        served.push(cwd)
+        // The app runs from a copy of the project, not the project itself.
+        expect(fs.existsSync(path.join(cwd, 'README.md'))).toBe(true)
+        expect(path.resolve(cwd)).not.toBe(path.resolve(repo))
+        return { url: 'http://127.0.0.1:5999', stop: () => void stopped++ }
+      }
+    })
+    const r = await engine.start({ ...args(buildQaBlueprint({ quality: 'balanced', maxTasks: 3 }), { plan: 'planning/PLAN.md', previous: '', maxTasks: '3' }) })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    await engine.whenDone(r.runId)
+    expect(served).toHaveLength(1)
+    expect(fake.reqs[0].prompt).toContain('Agent Ship has already started the app for you at http://127.0.0.1:5999')
+    expect(fake.reqs[0].prompt).not.toContain('{{running}}')
+    expect(stopped).toBe(1)
+    // The scratch copy is gone.
+    expect(fs.existsSync(served[0])).toBe(false)
+  })
+
+  it('is told to start the app itself where Agent Ship cannot serve it, and plainly when the app would not start', async () => {
+    const plain = new Fake(() => ok({ result: qaAnswer, structured: JSON.parse(qaAnswer) }))
+    const { engine } = harness(plain)
+    const r = await engine.start(args(buildQaBlueprint({ quality: 'balanced', maxTasks: 3 }), { plan: 'planning/PLAN.md', previous: '', maxTasks: '3' }))
+    if (!r.ok) throw new Error(r.error)
+    await engine.whenDone(r.runId)
+    expect(plain.reqs[0].prompt).toContain("Start the app with its dev command using the Bash tool's run_in_background option")
+
+    const broken = new Fake(() => ok({ result: qaAnswer, structured: JSON.parse(qaAnswer) }))
+    const engine2 = new RunEngine({ adapter: broken, worktreeRoot: path.join(root, 'wt2'), emit: () => undefined, install: async () => ({ ok: true }), serveApp: async () => ({ error: 'exit 1: Cannot find module vite' }) })
+    const r2 = await engine2.start(args(buildQaBlueprint({ quality: 'balanced', maxTasks: 3 }), { plan: 'planning/PLAN.md', previous: '', maxTasks: '3' }))
+    if (!r2.ok) throw new Error(r2.error)
+    await engine2.whenDone(r2.runId)
+    expect(broken.reqs[0].prompt).toContain('Agent Ship tried to start the app and could not: exit 1: Cannot find module vite')
+  })
+})
+
+describe('a builder that forgets to tick its task', () => {
+  it('gets it ticked by Agent Ship on its branch, but not when it stopped to ask a question', async () => {
+    fs.mkdirSync(path.join(repo, 'planning'))
+    fs.writeFileSync(path.join(repo, 'planning', 'PLAN.md'), '# Plan\n\n- [ ] 1. **One.** First.\n      Needs: none\n- [ ] 2. **Two.** Second.\n      Needs: 1\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-m', 'plan')
+    const ticking = (reply: string): Blueprint => {
+      const bp = pipeline(fileExists)
+      const build = bp.nodes.find((n) => n.kind === 'agent' && n.config.worktree)!
+      if (build.kind === 'agent') build.config.tick = { plan: '{{plan}}', ids: '{{ids}}' }
+      bp.inputs = [...bp.inputs, { name: 'plan', label: 'Plan', required: false }, { name: 'ids', label: 'Ids', required: false }]
+      void reply
+      return bp
+    }
+    const builds = (reply: string): Fake =>
+      new Fake((req) => {
+        if (req.access === 'edit') fs.writeFileSync(path.join(req.cwd, 'built.txt'), 'built\n')
+        return ok({ result: req.access === 'edit' ? reply : 'fine' })
+      })
+    const once = async (reply: string): Promise<string> => {
+      const { engine, events } = harness(builds(reply))
+      const r = await engine.start(args(ticking(reply), { task: 'build task 2', plan: 'planning/PLAN.md', ids: '2' }))
+      if (!r.ok) throw new Error(r.error)
+      await engine.whenDone(r.runId)
+      return git(repo, 'show', `${finalView(events).branch}:planning/PLAN.md`)
+    }
+    const done = await once('Built task 2.')
+    expect(done).toContain('- [x] 2. **Two.**')
+    expect(done).toContain('- [ ] 1. **One.**')
+    const asked = await once('I need to know one thing.\nQUESTION: which colour?')
+    expect(asked).toContain('- [ ] 2. **Two.**')
   })
 })

@@ -35,7 +35,18 @@ import { inferNeeds } from './planDeps'
 import { forgetProject } from './forget'
 import { addToPlan } from './planAdd'
 import { flipKnob } from './knobFlip'
-import { howToRun, onPreviewExit, startPreview, stopAllPreviews, stopLeftoverPreviews, stopPreview } from './preview'
+import { currentPath, howToRun, onPreviewExit, startPreview, stopAllPreviews, stopLeftoverPreviews, stopPreview } from './preview'
+import { CodexAdapter, codexEffort } from './engine/codex'
+import { latestCodexUsage, readCodexMind } from './codexLogs'
+import { codexGated } from './codexUsage'
+import type { CodexUsage } from '../shared/usageLimit'
+import { autoUpdater } from 'electron-updater'
+import { latestFromFeed, UpdateManager } from './updates'
+import { RELEASES_URL } from '../shared/release'
+import { DispatchAdapter, type Owned } from './engine/dispatch'
+import type { AgentAdapter } from './engine/adapter'
+import { codexModels, loadModelSettings, openInTerminal, providerStatuses, saveModelSettings } from './models'
+import { providerFor, type ModelSettings, type ProviderId } from '../shared/providers'
 import { workOutRecipe } from './runAgent'
 import { RECIPE_FILE } from '../shared/runRecipe'
 import { tasksForLines } from './xray'
@@ -43,7 +54,7 @@ import { cleanProbe, findSource, findSources } from './xrayFind'
 import { UsageGate, waitingAdapter } from './engine/usageGate'
 import type { PlanUsage } from '../shared/usageLimit'
 import { PlanRunner } from './planRunner'
-import { parseQuality } from '../shared/router'
+import { describeRoute, parseQuality } from '../shared/router'
 import { commitPaths, initRepo, inspectProject, projectRoot } from './projectSetup'
 import { DIRECTION_FILE, OVERVIEW_FILE, PLANNING_DIR } from '../shared/planTemplate'
 import { parsePlan } from '../shared/planGraph'
@@ -67,6 +78,55 @@ function reportUsage(u: PlanUsage): void {
 
 /** Every Claude call Agent Ship makes reports the plan's usage as it goes. */
 const claudeAdapter = (): ClaudeCodeAdapter => new ClaudeCodeAdapter({ onUsage: reportUsage })
+
+/** Updating the installed app from GitHub releases. */
+let updates: UpdateManager | null = null
+
+/** Which run each engine step's session belongs to, so Live can stop a step that has no hook to steer it by. */
+const runOfSession = new Map<string, string>()
+
+/** Which company does each job: Settings, Models. Read once, then kept as saved. */
+let modelSettings: ModelSettings | null = null
+const modelsFile = (): string => path.join(userDataDir(), 'models.json')
+const models = (): ModelSettings => (modelSettings ??= loadModelSettings(modelsFile()))
+let codex: CodexAdapter | null = null
+const codexAdapter = (): CodexAdapter =>
+  (codex ??= new CodexAdapter({
+    threadsFile: path.join(userDataDir(), 'codex-threads.json'),
+    model: () => models().models.openai,
+    // The efforts the model that will run takes: the one chosen in settings, else Codex's default (its first).
+    efforts: () => {
+      const list = codexModels()
+      return (list.find((m) => m.id === models().models.openai) ?? list[0])?.efforts
+    },
+    freshPath: currentPath
+  }))
+
+/** Codex's usage limit: waited out like Claude's, behind a gate of its own. */
+let codexGate: UsageGate | null = null
+/** What is left of the Codex plan, as Codex last reported it, with the wait while it is out. */
+const codexUsageNow = (): CodexUsage | null => {
+  const u = latestCodexUsage()
+  const w = codexGate?.current()
+  if (!u) return w ? { windows: [], at: Date.now(), waitingUntil: w.until } : null
+  return w ? { ...u, waitingUntil: w.until } : u
+}
+const sendCodexUsage = (): void => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('codex-usage', codexUsageNow())
+}
+/** Codex as agent work: behind its gate, and its bars brought up to date after every step. */
+const codexWork = (): Owned => {
+  const inner = codexAdapter()
+  const reporting: Owned = { owns: (s) => inner.owns(s), run: (req) => inner.run(req).finally(sendCodexUsage) }
+  return codexGate ? codexGated(reporting, codexGate, latestCodexUsage) : reporting
+}
+
+/**
+ * Agent work: each step goes to the company chosen for its job (Claude Code unless the person chose another).
+ * Claude's steps wait out its usage limit; another company's steps do not wait for Claude's.
+ */
+const workAdapter = (): AgentAdapter =>
+  new DispatchAdapter({ claude: usageGate ? waitingAdapter(claudeAdapter(), usageGate) : claudeAdapter(), others: { openai: codexWork() }, settings: models })
 
 /** Older than this, and nothing has run to refresh it, the usage is read with one tiny call. */
 const USAGE_STALE_MS = 15 * 60_000
@@ -634,10 +694,26 @@ function registerIpcHandlers(): void {
   ipcMain.handle('plan:infer', async (_evt, a: { projectId: string; text: string }) => {
     const project = projectById(a.projectId)
     if (!project) return null
-    return inferNeeds(claudeAdapter(), project.path, parsePlan(String(a.text ?? '')))
+    return inferNeeds(workAdapter(), project.path, parsePlan(String(a.text ?? '')))
   })
   ipcMain.handle('planRun:list', () => planRunner?.list() ?? [])
+  // Settings, Models: who does each job, whether each company's agent is installed and signed in.
+  // Updates: this version, the newest release, and getting it.
+  ipcMain.handle('updates:get', () => updates?.get() ?? null)
+  ipcMain.handle('updates:check', () => updates?.check() ?? null)
+  ipcMain.handle('updates:download', () => updates?.download() ?? null)
+  ipcMain.handle('updates:install', () => updates?.install())
+  ipcMain.handle('updates:auto', (_evt, on: boolean) => updates?.setAuto(Boolean(on)) ?? null)
+  ipcMain.handle('models:get', () => models())
+  // The models a company offers this account, where its CLI keeps a list (Codex does).
+  ipcMain.handle('models:list', (_evt, id: ProviderId) => (id === 'openai' ? codexModels() : []))
+  ipcMain.handle('models:set', (_evt, raw: unknown) => (modelSettings = saveModelSettings(modelsFile(), raw)))
+  ipcMain.handle('models:status', () => providerStatuses({ freshPath: currentPath, claudeAnswered: Boolean(planUsage && Date.now() - planUsage.at < 24 * 3600_000) }))
+  // Only on the person's click: opens a terminal on that company's own sign-in, or its install.
+  ipcMain.handle('models:open', (_evt, a: { id: ProviderId; what: 'signIn' | 'install' }) => openInTerminal(a.id, a.what === 'install' ? 'install' : 'signIn', currentPath))
   ipcMain.handle('usage:wait', () => usageGate?.current() ?? null)
+  // What is left of the Codex plan, read from Codex's own logs.
+  ipcMain.handle('usage:codex', () => codexUsageNow())
   // The plan's live usage: what the last call reported, read again with a tiny call when it is old.
   ipcMain.handle('usage:plan', () => {
     void probeUsage().catch(() => undefined)
@@ -669,7 +745,7 @@ function registerIpcHandlers(): void {
       fs.writeFileSync(path.join(project.path, PLANNING_DIR, 'shots', name), Buffer.from(shot, 'base64'))
       task += `\nA screenshot of it: ${PLANNING_DIR}/shots/${name}`
     }
-    const adapter = usageGate ? waitingAdapter(claudeAdapter(), usageGate) : claudeAdapter()
+    const adapter = workAdapter()
     const r = await addToPlan({
       adapter,
       projectPath: project.path,
@@ -706,7 +782,7 @@ function registerIpcHandlers(): void {
     if (!project || !planFile) return { ok: false, error: 'This project has no plan yet.' }
     const live = planRunner?.get(project.id)
     if (live && (live.status === 'running' || live.status === 'blocked')) return { ok: false, error: 'Stop the plan first: it is building.' }
-    const adapter = usageGate ? waitingAdapter(claudeAdapter(), usageGate) : claudeAdapter()
+    const adapter = workAdapter()
     const r = await flipKnob({
       adapter,
       projectPath: project.path,
@@ -738,7 +814,7 @@ function registerIpcHandlers(): void {
     if (!project) return { ok: false, error: 'Unknown project.' }
     stopPreview(project.id, 0)
     const plan = howToRun(project.path)
-    const adapter = usageGate ? waitingAdapter(claudeAdapter(), usageGate) : claudeAdapter()
+    const adapter = workAdapter()
     return workOutRecipe({ adapter, projectPath: project.path, failure: String(a.failure ?? ''), tried: plan.kind === 'recipe' ? plan.recipe : undefined, signal: new AbortController().signal })
   })
   // The recipe as a file the person can change: written from what Agent Ship worked out, when there is none yet.
@@ -821,7 +897,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('interview:start', async (_evt, a: { projectId: string; idea: string }) => {
     const project = projectById(a.projectId)
     if (!project) return null
-    interviews ??= new InterviewManager(claudeAdapter(), {
+    interviews ??= new InterviewManager(workAdapter(), {
       onActivity: (id, line) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('interview-activity', { id, line })
       }
@@ -864,11 +940,21 @@ function registerIpcHandlers(): void {
   )
 
   // The Live tab: what a session is doing, and the person taking the wheel.
-  ipcMain.handle('mind:read', (_evt, sessionId: string) => readMind(String(sessionId)))
+  ipcMain.handle('mind:read', (_evt, sessionId: string) => {
+    const id = String(sessionId)
+    // A Codex step: its own log, read into the same view.
+    const thread = codexAdapter().threadOf(id)
+    return thread ? readCodexMind(id, thread) : readMind(id)
+  })
   ipcMain.handle('control:state', () => control.snapshot())
   ipcMain.handle('control:act', (_evt, a: { sessionId: string; action: ControlAction }) => {
     const id = String(a?.sessionId ?? '')
     if (!/^[\w-]{1,100}$/.test(id) || !isControlAction(a?.action)) return false
+    // A Codex step has no hook to steer it by: Stop stops the run it is a step of; nothing else applies.
+    if (codexAdapter().owns(id)) {
+      const runId = runOfSession.get(id)
+      return a.action.kind === 'stop' && runId ? (engine?.cancel(runId) ?? false) : false
+    }
     return control.act(id, a.action)
   })
 
@@ -915,12 +1001,36 @@ app.whenReady().then(() => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('usage-wait', wait)
     if (wait) log.info('usage', `waiting until ${new Date(wait.until).toISOString()}: ${wait.message}`)
   })
+  codexGate = new UsageGate((wait) => {
+    sendCodexUsage()
+    if (wait) log.info('usage', `Codex: waiting until ${new Date(wait.until).toISOString()}: ${wait.message}`)
+  })
   engine = new RunEngine({
-    adapter: waitingAdapter(claudeAdapter(), usageGate),
+    adapter: workAdapter(),
+    // A step that uses the app (trying the result out) gets it started by Agent Ship, the way Try it starts it:
+    // an agent that may not install or run anything (Codex's sandbox) can still use the real thing.
+    serveApp: async (cwd, signal) => {
+      const id = `serve-${crypto.randomUUID().slice(0, 8)}`
+      const r = await startPreview(id, cwd)
+      if (!r.ok) {
+        stopPreview(id, 0)
+        return { error: r.error }
+      }
+      const onAbort = (): void => stopPreview(id, 0)
+      signal.addEventListener('abort', onAbort, { once: true })
+      return {
+        url: r.url,
+        stop: () => {
+          signal.removeEventListener('abort', onAbort)
+          stopPreview(id, 0)
+        }
+      }
+    },
     brainDir: fs.existsSync(path.join(brainDir, '.claude-plugin', 'plugin.json')) ? brainDir : undefined,
     worktreeRoot: worktreeRootFor(userDataDir()),
     emit: (event) => {
       runStore?.append(event)
+      if (event.type === 'node.started' && event.sessionId) runOfSession.set(event.sessionId, event.runId)
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('run-event', event)
       notifyIfNeeded(event)
       planRunner?.onEvent(event)
@@ -931,7 +1041,15 @@ app.whenReady().then(() => {
   setInterval(keepAwakeWhileWorking, 60_000)
   planRunner = new PlanRunner({
     dir: path.join(userDataDir(), 'plans'),
-    outOfClaudeUntil: () => usageGate?.current()?.until ?? null,
+    // The builder's own gate: Claude's, or Codex's when Codex builds.
+    // A card says the model that really builds: Codex's when Codex builds, not the router's Claude names.
+    modelLabel: (pick) => {
+      if (providerFor(models(), 'build') !== 'openai') return describeRoute(pick)
+      const list = codexModels()
+      const m = list.find((x) => x.id === models().models.openai) ?? list[0]
+      return `Codex ${m?.name ?? models().models.openai ?? 'default'} · ${codexEffort({ model: pick.model, effort: pick.effort }, m?.efforts)}`
+    },
+    buildersOutUntil: () => (providerFor(models(), 'build') === 'anthropic' ? usageGate : codexGate)?.current()?.until ?? null,
     engine,
     project: projectById,
     readEvents: (runId) => runStore?.read(runId) ?? [],
@@ -940,6 +1058,34 @@ app.whenReady().then(() => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('plan-state', state)
     }
   })
+
+  // Test seam: a local update server in place of GitHub, so the whole download can be tried.
+  const feed = process.env.AGENT_SHIP_UPDATE_URL
+  let fed = false
+  updates = new UpdateManager({
+    current: app.getVersion(),
+    packaged: app.isPackaged,
+    platform: process.platform,
+    settingsFile: path.join(userDataDir(), 'updates.json'),
+    emit: (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update-state', state)
+    },
+    updater: () => {
+      if (feed && !fed) {
+        autoUpdater.setFeedURL({ provider: 'generic', url: feed })
+        fed = true
+      }
+      return autoUpdater
+    },
+    ...(feed ? { fetchLatest: () => latestFromFeed(feed) } : {}),
+    openUrl: (url) => {
+      if (url.startsWith(RELEASES_URL)) void shell.openExternal(url)
+    }
+  })
+  // A while after start: is there a newer version? With auto-update on, it is downloaded to install on the next restart.
+  setTimeout(() => {
+    void updates?.check().then(() => updates?.onStart())
+  }, 15_000)
 
   // A killed app cannot stop the app servers Try it started either: stop the ones it noted.
   void stopLeftoverPreviews(path.join(userDataDir(), 'previews-running.json')).then((n) => {

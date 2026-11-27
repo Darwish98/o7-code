@@ -256,6 +256,16 @@ const NOT_DECIDED = '_Not decided yet - the interview ended before this was sett
 
 /** Compiles the interview into the planning/ files. Deterministic, so the
  *  preview the person approves is exactly what is written. */
+/** A section's text without a heading at its top that repeats the section's name: an agent may write one, and the document adds its own. */
+export function withoutOwnHeading(content: string, title: string): string {
+  const lines = content.replace(/^\s+/, '').split('\n')
+  const m = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(lines[0] ?? '')
+  return m && m[1].trim().toLowerCase() === title.trim().toLowerCase() ? lines.slice(1).join('\n').trim() : content
+}
+
+/** What makes two assumption lines the same: their id ("A5") when they have one, else their words. */
+const assumptionKey = (line: string): string => /^(A\d+)\b/.exec(line.trim())?.[1] ?? line.trim().toLowerCase()
+
 export function compilePackage(
   sections: readonly SectionState[],
   assumptions: readonly string[],
@@ -271,10 +281,12 @@ export function compilePackage(
     if (doc.id === 'design' && mine.every((s) => !s.content)) continue
     const parts: string[] = [`# ${projectName ? `${projectName} - ` : ''}${doc.title}`, '', doc.purpose, '']
     for (const s of mine) {
-      let body = s.content
+      let body = withoutOwnHeading(s.content, s.title)
       if (doc.id === 'overview' && s.id === 'assumptions') {
-        const list = assumptions.map((a) => `- ${a}`).join('\n')
-        body = [s.content, list].filter(Boolean).join('\n\n')
+        // Only the assumptions the section does not already list (an agent may write the list into it too).
+        const said = new Set(body.split('\n').map((l) => assumptionKey(l.replace(/^\s*[-*]\s*/, ''))))
+        const list = assumptions.filter((a) => !said.has(assumptionKey(a))).map((a) => `- ${a}`).join('\n')
+        body = [body, list].filter(Boolean).join('\n\n')
       }
       if (!body) {
         if (!s.required) continue

@@ -20,7 +20,9 @@
     "smoke:packaged": "node scripts/smoke-packaged.mjs",
     "probe:tokens": "node scripts/probe-tokens.mjs",
     "e2e:plan": "node scripts/e2e-plan.mjs",
-    "smoke:tryit": "node scripts/smoke-tryit.mjs"
+    "smoke:tryit": "node scripts/smoke-tryit.mjs",
+    "smoke:models": "node scripts/smoke-models.mjs",
+    "e2e:codex": "node scripts/e2e-codex.mjs"
   },
   "author": "",
   "license": "MIT",
@@ -47,7 +49,10 @@
     ],
     "afterSign": false,
     "mac": {
-      "target": "dmg",
+      "target": [
+        "dmg",
+        "zip"
+      ],
       "icon": "build/icon.png",
       "category": "public.app-category.developer-tools"
     },
@@ -66,10 +71,19 @@
       "oneClick": true,
       "perMachine": false,
       "allowToChangeInstallationDirectory": false
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Darwish98",
+        "repo": "Agent-ship",
+        "releaseType": "draft"
+      }
+    ]
   },
   "dependencies": {
     "@xyflow/react": "^12.11.6",
+    "electron-updater": "^6.8.11",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "zod": "^4.6.5"

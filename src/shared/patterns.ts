@@ -686,7 +686,7 @@ export function buildTaskBlueprint(o: TaskBuildOptions = {}): Blueprint {
   const routeOf = (role: 'build' | 'review'): RouteConfig => ({ role, quality: o.quality, kind, size: o.size, dependents: o.dependents, ...(role === 'build' && o.floor ? { floor: o.floor } : {}) })
   const build = withMinutes(agent('build', 'Builder', TASK_BUILD_PROMPT, 1, { worktree: true, edit: true, maxTokens: 8_000_000 * n, maxUsd: caps.usd * n, tools: TASK_BUILDER_TOOLS }), caps.minutes * n)
   if (build.kind === 'agent') {
-    build.config = { ...build.config, system: TASK_BUILD_SYSTEM, leanTools: true, brain: true, mcp: o.ui ? ['docs', 'browser'] : ['docs'], route: routeOf('build') }
+    build.config = { ...build.config, system: TASK_BUILD_SYSTEM, leanTools: true, brain: true, mcp: o.ui ? ['docs', 'browser'] : ['docs'], route: routeOf('build'), tick: { plan: '{{plan}}', ids: '{{ids}}' } }
   }
   const heavy = kind !== 'feature' && kind !== 'mechanical'
   return {
@@ -700,7 +700,8 @@ export function buildTaskBlueprint(o: TaskBuildOptions = {}): Blueprint {
       { name: 'base', label: 'Base branch', required: true },
       { name: 'test', label: 'Test command', required: true },
       { name: 'task', label: 'Task', required: true },
-      { name: 'handoff', label: 'Earlier tasks', required: false }
+      { name: 'handoff', label: 'Earlier tasks', required: false },
+      { name: 'ids', label: 'Task numbers', required: false }
     ],
     nodes: [
       trigger(),
@@ -747,10 +748,9 @@ const QA_PROMPT = [
   '{{plan}} (what was built).',
   '{{previous}}',
   '',
-  "Then use it. Start the app with its dev command using the Bash tool's run_in_background option, and open it with",
-  'the browser tools. Go through it as a first-time user would: the first minute, every must-have in OVERVIEW.md,',
+  'Then use it. {{running}} Go through it as a first-time user would: the first minute, every must-have in OVERVIEW.md,',
   'and the signature moments in DIRECTION.md. Take screenshots and look at them hard. Read the console. If it does',
-  'not start at all, that is the first thing to fix. Stop the server with TaskStop before you answer.',
+  'not start at all, that is the first thing to fix. If you started a server yourself, stop it with TaskStop before you answer.',
   '',
   'Score three things from 1 to 10 as a demanding user would, not as the author:',
   '- works: everything promised works, with no errors, dead ends or confusing steps;',
@@ -809,7 +809,8 @@ const QA_TOOLS = ['Bash(npm run *)', 'Bash(npm start*)', 'Bash(npx *)', 'Bash(pn
 export function buildQaBlueprint(o: { quality?: Quality; maxTasks: number }): Blueprint {
   const look = withMinutes(agent('qa', 'Try it out', QA_PROMPT, 1, { maxTokens: 6_000_000, maxUsd: o.quality === 'best' ? 8 : 4, tools: QA_TOOLS }), 45)
   if (look.kind === 'agent') {
-    look.config = { ...look.config, outputSchema: QA_SCHEMA, brain: true, mcp: ['browser'], route: { role: 'qa', quality: o.quality } }
+    // Agent Ship starts the app for it: a look works the same whether the agent may run servers (Claude) or not (Codex).
+    look.config = { ...look.config, outputSchema: QA_SCHEMA, brain: true, mcp: ['browser'], serve: true, route: { role: 'qa', quality: o.quality } }
   }
   return {
     schemaVersion: SCHEMA_VERSION,

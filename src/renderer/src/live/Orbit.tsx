@@ -55,7 +55,7 @@ function describe(s: MindStep): string {
   if (s.kind === 'thought') return s.text || 'Thought (not recorded)'
   if (s.kind !== 'tool') return s.text
   if (s.tool === 'TodoWrite') return 'Updated its plan'
-  const what = s.tool === 'Bash' || s.tool === 'PowerShell' || s.tool === 'Grep' || s.tool === 'Glob' ? s.target ?? '' : fileOf(s.target)
+  const what = s.tool === 'Bash' || s.tool === 'PowerShell' || s.tool === 'Shell' || s.tool === 'Grep' || s.tool === 'Glob' ? s.target ?? '' : fileOf(s.target)
   const diff = s.diff ? ` +${s.diff.added} −${s.diff.removed}` : ''
   return `${TONE_NAME[toneOf(s)] === 'Failed' ? `${s.tool} failed:` : TONE_NAME[toneOf(s)]} ${what}${diff}`.trim()
 }

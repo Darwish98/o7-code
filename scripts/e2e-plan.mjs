@@ -20,6 +20,8 @@
 //   chain   three tasks that each need the one before: built in one session unless
 //           AGENT_SHIP_GROUP_TASKS=0, to compare the two
 //   fail    an existing repo: a task that cannot pass blocks its dependent, the rest land
+//   --codex  any journey with every job given to the REAL Codex CLI (Settings, Models), and Claude replaced by a
+//           stand-in that notes each call: it fails if any step still went to Claude. Spends Codex usage, not Claude's.
 //   empty   the whole trip from an empty folder: git init, the interview with a picture choice, the
 //           map, tasks on the board, an edit during the run, then merged PRs
 //   pr      an existing repo with no remote, ending in merged PRs
@@ -195,6 +197,24 @@ const FROM_EMPTY = JOURNEY === 'empty' || JOURNEY === 'idea'
 const project = path.join(tmp, JOURNEY === 'empty' ? 'word-tool' : JOURNEY === 'idea' ? 'idea-app' : 'demo-tool')
 fs.mkdirSync(userData, { recursive: true })
 fs.mkdirSync(project, { recursive: true })
+// --codex: Codex does every job, and Claude is a stand-in that notes whatever reaches it.
+const CODEX = process.argv.includes('--codex')
+const claudeAsked = path.join(tmp, 'claude-asked.txt')
+const claudeEnv = {}
+if (CODEX) {
+  fs.writeFileSync(path.join(userData, 'models.json'), JSON.stringify({ primary: 'openai', jobs: {}, models: {} }))
+  const fake = path.join(tmp, 'fake-claude.cjs')
+  fs.writeFileSync(
+    fake,
+    `const fs = require('fs'); const a = process.argv.slice(2)
+if (a[0] === 'agents') { process.stdout.write('[]'); process.exit(0) }
+let input = ''; process.stdin.on('data', (d) => (input += d)); process.stdin.on('end', () => {
+  fs.appendFileSync(${JSON.stringify(claudeAsked)}, input.slice(0, 400) + '\\n----\\n')
+  console.log(JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'Claude is switched off in this test.', total_cost_usd: 0, usage: {} }))
+})\n`
+  )
+  claudeEnv.AGENT_SHIP_CLAUDE_CMD = JSON.stringify([process.execPath, fake])
+}
 const git = (...a) => execFileSync('git', a, { cwd: project, encoding: 'utf8' }).trim()
 
 // GitHub runs this on every pull request, and it always fails: the tests that run there say no.
@@ -257,7 +277,7 @@ const check = (ok, what) => {
 
 const electron = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
 const child = spawn(electron, [root, `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userData}`], {
-  env: { ...process.env, AGENT_SHIP_PORT: String(HOOK_PORT), AGENT_SHIP_SKIP_HOOKS: '1', AGENT_SHIP_TEST_PICK_FOLDER: project },
+  env: { ...process.env, AGENT_SHIP_PORT: String(HOOK_PORT), AGENT_SHIP_SKIP_HOOKS: '1', AGENT_SHIP_TEST_PICK_FOLDER: project, ...claudeEnv },
   stdio: 'ignore'
 })
 const killApp = () => (process.platform === 'win32' ? spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) : child.kill())
@@ -708,7 +728,8 @@ try {
     const runs = await evalJs(`window.agentShip.listRuns().then(l => l.map(r => ({ flow: r.events[0]?.flowSlug, started: r.events.filter(e => e.type === 'node.started' && e.model).map(e => ({ node: e.nodeId, model: e.model, effort: e.effort, why: e.why })) })))`)
     console.log('--- what the router chose\n' + runs.flatMap((r) => r.started.map((x) => `${r.flow} ${x.node}: ${x.model} ${x.effort} (${x.why})`)).join('\n'))
     const slice = state.tasks.find((t) => t.id === '1')
-    if (QUALITY === 'balanced') check(slice.model === 'Opus · xhigh', `the first usable version was built on Opus at xhigh (${slice.model})`)
+    if (QUALITY === 'balanced')
+      check(CODEX ? /^Codex .+ · xhigh$/.test(slice.model ?? '') : slice.model === 'Opus · xhigh', `the first usable version was built on the strongest model at xhigh (${slice.model})`)
     check(runs.some((r) => r.flow === '__planqa__'), 'the result was tried out')
     check((state.qa?.round ?? 0) >= 1, `at least one look at the result (${state.qa?.round})`)
     console.log(`--- the last look: ${state.qa?.verdict}, works ${state.qa?.scores?.works}, looks ${state.qa?.scores?.looks}, feels ${state.qa?.scores?.feels}\n${state.qa?.summary}`)
@@ -733,6 +754,18 @@ try {
     console.log(`FAIL  COULD NOT MAKE THE REPOSITORY PRIVATE AGAIN: ${err.message}`)
   }
   killApp()
+  if (CODEX) {
+    // Every step went to Codex: the only call Claude may get is the app's own usage probe.
+    const leaked = (fs.existsSync(claudeAsked) ? fs.readFileSync(claudeAsked, 'utf8') : '').split('\n----\n').filter((x) => x.trim() && !/single word OK/.test(x))
+    check(leaked.length === 0, `no step went to Claude${leaked.length ? ` (${leaked.length}, first: ${JSON.stringify(leaked[0].slice(0, 160))})` : ''}`)
+    let threads = 0
+    try {
+      threads = Object.keys(JSON.parse(fs.readFileSync(path.join(userData, 'codex-threads.json'), 'utf8'))).length
+    } catch {
+      /* none */
+    }
+    console.log(`Codex sessions: ${threads}`)
+  }
   if (JSON_OUT) {
     // How often the account ran out and the app waited, from its own log.
     let waits = []

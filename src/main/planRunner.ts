@@ -78,8 +78,13 @@ export interface PlanRunnerDeps {
   /** Off in tests, which drive the checks by hand. */
   timers?: boolean
   pollMs?: number
-  /** When Claude's usage limit resets, while the account is out. Nothing new starts until then. */
-  outOfClaudeUntil?: () => number | null
+  /**
+   * When the company that builds (Claude, or the one chosen in Settings, Models) can work again, while its usage
+   * limit is used up. Nothing new starts until then; steps of another company wait for their own reset by themselves.
+   */
+  buildersOutUntil?: () => number | null
+  /** How a builder's model is shown on its card: the router's pick by default; the app says which company's model really runs. */
+  modelLabel?: (pick: Pick<ModelPick, 'model' | 'effort'>) => string
 }
 
 export interface StartPlan {
@@ -411,8 +416,8 @@ export class PlanRunner {
 
     let left = run.limitUsd - spentOf(run)
     run = { ...run, needsMoney: false }
-    // Out of Claude: what runs waits for the reset by itself, and nothing new is started into the same wall.
-    const outUntil = this.deps.outOfClaudeUntil?.() ?? null
+    // Out of usage: what runs waits for the reset by itself, and nothing new is started into the same wall.
+    const outUntil = this.deps.buildersOutUntil?.() ?? null
     if (outUntil !== null) this.later(projectId, Math.max(1000, outUntil - (this.deps.now?.() ?? Date.now())))
     else if (left > MIN_START_USD || run.limitUsd <= 0) {
       const ready = readyToStart(run, tasks)
@@ -458,11 +463,11 @@ export class PlanRunner {
           flowSlug: PLAN_TASK_FLOW,
           blueprint: buildTaskBlueprint(opts),
           limitUsd,
-          inputs: { plan: run.planFile, base: run.base, test: run.test, task: briefOf(text, group), handoff: handoffFor(run, plan) || 'None: this task builds on nothing earlier.' }
+          inputs: { plan: run.planFile, base: run.base, test: run.test, task: briefOf(text, group), handoff: handoffFor(run, plan) || 'None: this task builds on nothing earlier.', ids: group.map((t) => t.id).join(',') }
         })
         run = this.runs.get(projectId)!
         if (r.ok) {
-          run = this.patch(run, t.key, { status: 'running', runId: r.runId, reason: undefined, kind, model: describeRoute(first), tries: tries + 1 })
+          run = this.patch(run, t.key, { status: 'running', runId: r.runId, reason: undefined, kind, model: (this.deps.modelLabel ?? describeRoute)(first), tries: tries + 1 })
           // The rest follow their leader: settle fills in their status and reason.
           for (const member of group.slice(1)) run = this.patch(run, member.key, { groupOf: t.key })
         }
@@ -496,7 +501,7 @@ export class PlanRunner {
     const last = [...events].reverse().find((x): x is Extract<RunEvent, { type: 'node.started' }> => x.type === 'node.started' && x.nodeId === 'build' && Boolean(x.model))
     if (!last?.model || !last.effort || !task.kind) return run
     const used = { model: last.model, effort: last.effort } as ModelPick
-    run = this.patch(run, task.key, { model: describeRoute(used) })
+    run = this.patch(run, task.key, { model: (this.deps.modelLabel ?? describeRoute)(used) })
     if (last.attempt <= 1 && (task.tries ?? 1) <= 1) return run
     return { ...run, floors: { ...run.floors, [task.kind]: learnFloor(run.floors?.[task.kind], used) } }
   }

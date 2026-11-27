@@ -9,8 +9,11 @@ import path from 'node:path'
 import { usageFromEvent, type PlanUsage } from '../../shared/usageLimit'
 import { projectEnv } from './env'
 import { stopDescendants, treeEnv } from './strays'
+import type { Role } from '../../shared/router'
 
 export interface StepRequest {
+  /** The job this step does (the router's role): which company does it, where the person chose one. */
+  role?: Role
   prompt: string
   cwd: string
   /** Chosen by the engine up front so the Floor can recognise the session. */

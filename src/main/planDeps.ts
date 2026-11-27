@@ -60,6 +60,7 @@ export async function inferNeeds(adapter: AgentAdapter, cwd: string, tasks: read
   if (!unsaid.length) return fallback(0)
   const lines = tasks.map((t) => `${t.id}. ${t.title}${t.detail ? `: ${t.detail.slice(0, 200)}` : ''}${t.doneWhen ? ` (done when: ${t.doneWhen.slice(0, 160)})` : ''}`)
   const res = await adapter.run({
+    role: 'classify',
     prompt: `${PROMPT}\n${lines.join('\n')}`,
     cwd,
     sessionId: crypto.randomUUID(),

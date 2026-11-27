@@ -93,6 +93,7 @@ export async function flipKnob(o: {
   // Rewriting a few items for a new choice is a planner's judgement, but a small one.
   const pick = route({ role: 'planner', quality: o.quality === 'best' ? 'balanced' : 'fast' })
   const res = await o.adapter.run({
+    role: 'planner',
     prompt: flipPrompt(changes, o.planFile, affected, downstream),
     cwd: o.projectPath,
     sessionId: crypto.randomUUID(),

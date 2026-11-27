@@ -317,7 +317,7 @@ function answering(port: number): Promise<string | null> {
 // opened (often because Try it just said it was missing) would not be found until a restart, so the PATH is read
 // fresh from the system before an app is started, and anything the current one has that it lacks is kept.
 let freshPath: { at: number; value: string } | null = null
-async function currentPath(): Promise<string | undefined> {
+export async function currentPath(): Promise<string | undefined> {
   if (process.platform !== 'win32') return undefined
   if (freshPath && Date.now() - freshPath.at < 15_000) return freshPath.value
   const read = await new Promise<string>((resolve) => {

@@ -106,6 +106,8 @@ describe('PlanRunner', () => {
     expect(git(dir, 'log', '-1', '--format=%s')).toBe('Plan approved')
     expect(engine.started.map((s) => s.inputs.task.split('\n')[0])).toEqual(['Scaffold', 'Docs'])
     expect(engine.started.every((s) => s.flowSlug === PLAN_TASK_FLOW)).toBe(true)
+    // Each builder is told which plan tasks it builds, so Agent Ship can tick them if it does not.
+    expect(engine.started.map((s) => s.inputs.ids)).toEqual(['1', '5'])
     expect(statusOf('2')).toBe('waiting')
   })
 
@@ -123,7 +125,7 @@ describe('PlanRunner', () => {
 
   it('starts nothing while out of Claude, and Continue tries again what only hit the usage limit', async () => {
     let out: number | null = Date.now() + 3_600_000
-    runner = new PlanRunner({ dir: store, engine, project: (id) => (id === 'p' ? project() : undefined), readEvents: (id) => events[id] ?? [], emit: () => undefined, timers: false, outOfClaudeUntil: () => out })
+    runner = new PlanRunner({ dir: store, engine, project: (id) => (id === 'p' ? project() : undefined), readEvents: (id) => events[id] ?? [], emit: () => undefined, timers: false, buildersOutUntil: () => out })
     await startPlan()
     expect(engine.started).toHaveLength(0)
     expect(runner.get('p')!.tasks.every((t) => t.status === 'waiting')).toBe(true)

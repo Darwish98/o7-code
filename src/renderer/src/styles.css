@@ -316,6 +316,36 @@ body,
   color: var(--text-muted);
 }
 
+/* One group of bars per company, led by its mark (the colours of Settings, Models). */
+.usage-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.usage-group + .usage-group {
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+}
+.usage-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #fff;
+  font: 700 8px/1 var(--font);
+  letter-spacing: 0.02em;
+}
+.usage-mark-anthropic {
+  background: #cf6f3d;
+}
+.usage-mark-openai {
+  background: #2a9a77;
+}
+.usage-wait .usage-label {
+  color: var(--needs-ink);
+}
+
 /* --- canvas / rooms --------------------------------------------------- */
 
 .canvas {

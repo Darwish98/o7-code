@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addTask, analyzeGraph, applyNeeds, dependentsOf, editTask, normalizePlan, parsePlan, removeTask, sequentialNeeds, taskBrief, untickAll } from './planGraph'
+import { addTask, analyzeGraph, applyNeeds, dependentsOf, editTask, normalizePlan, parsePlan, removeTask, sequentialNeeds, taskBrief, tickTasks, untickAll } from './planGraph'
 
 const PLAN = `# Slug tool - Plan
 
@@ -192,5 +192,15 @@ describe('starting a plan over', () => {
     expect(parsePlan(out).map((t) => t.done)).toEqual([false, false, false])
     expect(out).toContain('Done [x] in prose.')
     expect(out).toBe(text.replace('- [x] 1.', '- [ ] 1.').replace('- [X] 2.', '- [ ] 2.'))
+  })
+})
+
+describe('ticking tasks', () => {
+  it('ticks only the tasks named, and says when nothing changed', () => {
+    const text = '# Plan\r\n\r\n- [ ] 1. **One.** a\r\n- [x] 2. **Two.** b\r\n- [ ] 3. **Three.** c\r\n- [ ] 10. **Ten.** d\r\n'
+    const t = tickTasks(text, ['1', '2', '10'])
+    expect(t.changed).toBe(true)
+    expect(t.text).toBe('# Plan\r\n\r\n- [x] 1. **One.** a\r\n- [x] 2. **Two.** b\r\n- [ ] 3. **Three.** c\r\n- [x] 10. **Ten.** d\r\n')
+    expect(tickTasks(t.text, ['2', '99']).changed).toBe(false)
   })
 })

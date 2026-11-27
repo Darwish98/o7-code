@@ -119,6 +119,8 @@ export function MindPanel({ subject, active, compact }: { subject: LiveSubject; 
   const paused = Boolean(state?.paused)
   const pending = state?.pending ?? []
   const [look, setLook] = useLook()
+  /** A Codex step: watched from its own log, stopped through its run; it has no hook to pause or take notes. */
+  const codex = view?.agent === 'codex'
 
   const rows = useMemo<Row[]>(() => {
     const steps: Row[] = (view?.steps ?? []).map((step) => ({ kind: 'step', step }))
@@ -164,7 +166,11 @@ export function MindPanel({ subject, active, compact }: { subject: LiveSubject; 
         </span>
       </header>
 
-      <Controls sessionId={subject.sessionId} paused={paused} pending={pending.length > 0} canControl={subject.live || subject.working} stopping={Boolean(state?.stopping)} />
+      {codex ? (
+        <WatchOnly sessionId={subject.sessionId} canStop={subject.working} />
+      ) : (
+        <Controls sessionId={subject.sessionId} paused={paused} pending={pending.length > 0} canControl={subject.live || subject.working} stopping={Boolean(state?.stopping)} />
+      )}
 
       {paused && pending.length > 0 && <PendingCard sessionId={subject.sessionId} tool={pending[0].tool} target={pending[0].target} since={pending[0].since} />}
 
@@ -186,8 +192,33 @@ export function MindPanel({ subject, active, compact }: { subject: LiveSubject; 
         )}
       </div>
 
-      <Composer sessionId={subject.sessionId} disabled={!(subject.live || subject.working)} />
+      {!codex && <Composer sessionId={subject.sessionId} disabled={!(subject.live || subject.working)} />}
     </section>
+  )
+}
+
+/** A Codex step's controls: Stop ends the run it is a step of. Pausing and notes need Claude Code's hooks. */
+function WatchOnly({ sessionId, canStop }: { sessionId: string; canStop: boolean }): JSX.Element {
+  const { act } = useControl()
+  const [stopping, setStopping] = useState(false)
+  return (
+    <div className="mind-controls">
+      <button
+        type="button"
+        className="btn btn-sm btn-ghost"
+        disabled={!canStop || stopping}
+        onClick={() => {
+          setStopping(true)
+          void act(sessionId, { kind: 'stop' }).then((ok) => !ok && setStopping(false))
+        }}
+        title="Stops the run this step is part of. What it changed so far is kept on its branch."
+      >
+        <Icon name="stop" size={11} /> {stopping ? 'Stopping…' : 'Stop'}
+      </button>
+      <span className="mind-controls-hint">
+        <Icon name="bot" size={11} /> Codex: watch and stop. Pausing and notes work with Claude Code.
+      </span>
+    </div>
   )
 }
 

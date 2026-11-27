@@ -15,6 +15,7 @@ import { brainTools, mcpConfigJson } from '../../shared/brain'
 import { route, type Route } from '../../shared/router'
 import { ranNoTests, repairFeedback } from '../../shared/gateParse'
 import { planProgress, type PlanProgress } from '../../shared/planProgress'
+import { tickTasks } from '../../shared/planGraph'
 import { RESOLVER_PROMPT } from '../../shared/patterns'
 import { BASE_MOVED, ENGINE_FULL, foldRun, isResumable, promptVars, RAN_OUT_OF_TIME, type NodeRun, type RunEvent, type RunView } from '../../shared/runs'
 import type { Blueprint, BlueprintNode, RouteConfig } from '../../shared/schema'
@@ -38,7 +39,12 @@ export interface EngineDeps {
   install?: Installer
   /** Agent Ship's brain, a Claude Code plugin directory loaded into steps that ask for it (`brain: true`). */
   brainDir?: string
+  /** Starts the app in `cwd` for a step that asks (`serve: true`), and how to stop it; or why it could not. */
+  serveApp?: (cwd: string, signal: AbortSignal) => Promise<{ url: string; stop: () => void } | { error: string }>
 }
+
+/** What a step that uses the app is told when Agent Ship cannot start it for it: start it yourself. */
+const START_IT_YOURSELF = "Start the app with its dev command using the Bash tool's run_in_background option, and open it with the browser tools."
 
 export interface StartArgs {
   /** A hard stop the person chose, in dollars. The run's ceiling is this or the blueprint's own worst case, whichever is lower. */
@@ -415,7 +421,7 @@ export class RunEngine {
       syncDependencies({ cwd, project: a.projectPath, cacheRoot: depsRoot, signal, install: this.deps.install }).catch((err: Error) => ({ ok: false as const, reason: err.message }))
 
     // --- one agent step -----------------------------------------------------------
-    const agentStep = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'agent' }>, attempt: number): Promise<Step> => {
+    const agentStepInner = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'agent' }>, attempt: number, running = ''): Promise<Step> => {
       const remaining = remainingUsd()
       if (remaining < MIN_STEP_USD) {
         return { stop: { status: 'budget', reason: `The run's spending ceiling ($${ceilingUsd < 1 ? ceilingUsd.toFixed(3) : ceilingUsd.toFixed(2)}) is used up.` } }
@@ -448,7 +454,7 @@ export class RunEngine {
       let sessionId = prior?.id ?? cut?.id ?? crypto.randomUUID()
       const resume = Boolean(prior || cut)
       if (cut) c.feedbackLead = 'You were stopped partway through this task (your time ran out, or Agent Ship closed). Everything you changed so far is still in the files on this branch. Look at what is already done, finish the rest, run the build and the tests, then reply with the short summary the task asks for.'
-      const extra: Record<string, string> = { branch: stepBranch ?? '' }
+      const extra: Record<string, string> = { branch: stepBranch ?? '', running: running || START_IT_YOURSELF }
       if (c.copy) Object.assign(extra, { copy: String(c.copy.index), copies: String(c.copy.total) })
       const vars = promptVars(viewFor(c), c.upstream, extra)
       const base = renderTemplate(node.config.prompt, vars)
@@ -476,6 +482,7 @@ export class RunEngine {
         reserved += cap
         try {
           return await this.deps.adapter.run({
+            role: node.config.route?.role,
             prompt: callPrompt,
             cwd: stepCwd,
             sessionId,
@@ -572,6 +579,15 @@ export class RunEngine {
       // A killed or failed step may have left no resumable session behind.
       if (res.ok) c.sessions.set(node.id, { id: res.sessionId, cwd: stepCwd })
 
+      // The plan tasks it built are ticked, if the agent did not: not when it stopped to ask a question.
+      if (res.ok && node.config.tick && node.config.worktree && !/^QUESTION:/m.test(res.result ?? '')) {
+        const file = path.resolve(stepCwd, renderTemplate(node.config.tick.plan, vars))
+        const ids = renderTemplate(node.config.tick.ids, vars).split(/[\s,]+/)
+        if (file.startsWith(path.resolve(stepCwd) + path.sep) && fs.existsSync(file)) {
+          const t = tickTasks(fs.readFileSync(file, 'utf8'), ids)
+          if (t.changed) fs.writeFileSync(file, t.text)
+        }
+      }
       // Whatever the agent left becomes commits on its branch, so the
       // work survives the worktree being removed.
       let changed: boolean | undefined
@@ -665,6 +681,34 @@ export class RunEngine {
       return { next: outEdge(node, 'next') }
     }
 
+    /**
+     * One agent step. One that asks for the app (`serve`) gets it running first, in a scratch copy of what it is
+     * looking at, with its dependencies installed, and is told where; the app and the copy go when the step ends.
+     */
+    const agentStep = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'agent' }>, attempt: number): Promise<Step> => {
+      if (!node.config.serve || !this.deps.serveApp) return agentStepInner(c, node, attempt)
+      let copy: Awaited<ReturnType<typeof git.createDetachedWorktree>> | null = null
+      let stop = (): void => undefined
+      let running = ''
+      try {
+        copy = await git.createDetachedWorktree(a.projectPath, this.deps.worktreeRoot, `${short}-${git.safeName(node.id)}-app`, c.branch ?? 'HEAD')
+        await syncDeps(copy.path, c.signal)
+        const r = await this.deps.serveApp(copy.path, c.signal)
+        if ('url' in r) {
+          stop = r.stop
+          running = `Agent Ship has already started the app for you at ${r.url}. Open that address with the browser tools; do not start the app yourself. If it does not load, that is the first thing to fix.`
+        } else running = `Agent Ship tried to start the app and could not: ${clip(r.error, 400)}. An app that does not start is the first thing to fix: say so, then look at what you can.`
+      } catch (err) {
+        running = `Agent Ship could not prepare the app (${clip((err as Error).message, 300)}). ${START_IT_YOURSELF}`
+      }
+      try {
+        return await agentStepInner(c, node, attempt, running)
+      } finally {
+        stop()
+        if (copy) await git.removeWorktree(a.projectPath, copy).catch(() => undefined)
+      }
+    }
+
     // --- one gate ---------------------------------------------------------------
     const gateStep = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'gate' }>, attempt: number): Promise<Step> => {
       emit({ type: 'node.started', at: this.now(), runId, nodeId: node.id, attempt, cwd: c.cwd, ...copyFields(c) })
@@ -718,6 +762,7 @@ export class RunEngine {
           let res: StepResult
           try {
             res = await this.deps.adapter.run({
+              role: node.config.agentRoute?.role ?? 'review',
               prompt,
               cwd: c.cwd,
               sessionId: crypto.randomUUID(),
@@ -937,6 +982,7 @@ ${hint}` : repairFeedback(detail)
       let res: StepResult
       try {
         res = await this.deps.adapter.run({
+          role: 'review',
           prompt,
           cwd: a.projectPath,
           sessionId: crypto.randomUUID(),
@@ -1179,6 +1225,7 @@ ${hint}` : repairFeedback(detail)
                 conflicts: files.map((f) => `  - ${f}`).join('\n')
               })
               const res = await this.deps.adapter.run({
+                role: 'merge',
                 prompt,
                 cwd: wt.path,
                 sessionId: crypto.randomUUID(),

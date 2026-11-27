@@ -45,6 +45,17 @@ const agentConfig = z.object({
   prompt: z.string().max(20_000),
   /** Run in its own git worktree/branch. Parallel writers must. */
   worktree: z.boolean().default(false),
+  /**
+   * Agent Ship starts the project's app (in a scratch copy, with its dependencies) before the step, and tells the
+   * agent where it runs ({{running}} in the prompt): an agent that cannot install or start anything (Codex's
+   * sandbox) can still use the real thing. Stopped when the step ends.
+   */
+  serve: z.boolean().optional(),
+  /**
+   * The plan tasks this step builds, ticked by Agent Ship once it succeeds if the agent did not tick them (some
+   * agents forget): the plan file and the task numbers, both templates ("{{plan}}", "{{ids}}").
+   */
+  tick: z.object({ plan: z.string(), ids: z.string() }).optional(),
   /** read = may only look. edit = may modify files in its working directory
    *  (Claude Code's acceptEdits mode). Containment comes from the worktree. */
   access: z.enum(['read', 'edit']).default('read'),

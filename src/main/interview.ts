@@ -242,6 +242,7 @@ export class InterviewManager {
     const pick = route({ role, quality: live.quality })
     const limits = TURN_LIMITS[role]
     const res = await this.adapter.run({
+      role,
       prompt,
       cwd: live.projectPath,
       sessionId: live.sessionId,

@@ -81,7 +81,7 @@ export interface OrbitScene {
 
 const FILE_TOOLS = new Set(['Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'NotebookRead'])
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
-const RUN_TOOLS = new Set(['Bash', 'PowerShell'])
+const RUN_TOOLS = new Set(['Bash', 'PowerShell', 'Shell'])
 const SEARCH_TOOLS = new Set(['Grep', 'Glob', 'WebSearch', 'WebFetch'])
 
 export function toneOf(s: MindStep): StepTone {

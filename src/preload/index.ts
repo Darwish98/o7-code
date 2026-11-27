@@ -2,9 +2,11 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { RunEvent } from '../shared/runs'
 import type { InterviewState, PackageFile } from '../shared/interview'
 import type { PlanRunState } from '../shared/planRun'
-import type { PlanUsage, UsageWait } from '../shared/usageLimit'
+import type { CodexUsage, PlanUsage, UsageWait } from '../shared/usageLimit'
 import type { ControlAction, MindView, SessionControlState } from '../shared/mind'
 import type { Blueprint } from '../shared/schema'
+import type { ModelSettings, ProviderId } from '../shared/providers'
+import type { UpdateState } from '../shared/release'
 
 export interface Project {
   id: string
@@ -275,6 +277,26 @@ const api = {
   xrayLines: (projectId: string, file: string, lines: number[]): Promise<Record<number, string[] | null>> => ipcRenderer.invoke('xray:lines', { projectId, file, lines }),
   /** Where a part X-ray could not tag is written ("templates/shop.html:12"), worked out from what the page knows about it. */
   xrayFind: (projectId: string, probe: Record<string, unknown>): Promise<{ src: string; how: 'framework' | 'component' | 'search' } | null> => ipcRenderer.invoke('xray:find', { projectId, probe }),
+  /** Updates: this version, the newest release, and getting it. */
+  updateState: (): Promise<UpdateState | null> => ipcRenderer.invoke('updates:get'),
+  checkForUpdate: (): Promise<UpdateState | null> => ipcRenderer.invoke('updates:check'),
+  downloadUpdate: (): Promise<UpdateState | null> => ipcRenderer.invoke('updates:download'),
+  installUpdate: (): Promise<void> => ipcRenderer.invoke('updates:install'),
+  setAutoUpdate: (on: boolean): Promise<UpdateState | null> => ipcRenderer.invoke('updates:auto', on),
+  onUpdateState: (fn: (s: UpdateState) => void): (() => void) => {
+    const h = (_e: unknown, s: UpdateState): void => fn(s)
+    ipcRenderer.on('update-state', h)
+    return () => ipcRenderer.removeListener('update-state', h)
+  },
+  /** Settings, Models: which company does each job. */
+  getModels: (): Promise<ModelSettings> => ipcRenderer.invoke('models:get'),
+  setModels: (settings: ModelSettings): Promise<ModelSettings> => ipcRenderer.invoke('models:set', settings),
+  /** The models a company offers this account, its default first ([] where its CLI keeps no list). */
+  listModels: (id: ProviderId): Promise<{ id: string; name: string; description: string; efforts: string[] }[]> => ipcRenderer.invoke('models:list', id),
+  /** Whether each company's agent is installed and signed in. */
+  modelStatus: (): Promise<{ id: ProviderId; state: 'ready' | 'signed-out' | 'missing' | 'unknown' | 'coming' }[]> => ipcRenderer.invoke('models:status'),
+  /** Opens a terminal on that company's own sign-in (or its install), for the person to finish. */
+  openModelTerminal: (id: ProviderId, what: 'signIn' | 'install'): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke('models:open', { id, what }),
   xrayFindMany: (projectId: string, probes: Record<string, unknown>[]): Promise<({ src: string; how: 'framework' | 'component' | 'search' } | null)[]> =>
     ipcRenderer.invoke('xray:findMany', { projectId, probes }),
   onPlanAddActivity: (cb: (a: { projectId: string; line: string }) => void): (() => void) => {
@@ -286,6 +308,13 @@ const api = {
   usageWait: (): Promise<UsageWait | null> => ipcRenderer.invoke('usage:wait'),
   /** The Claude plan's live usage (5-hour and weekly windows), as last reported. */
   planUsage: (): Promise<PlanUsage | null> => ipcRenderer.invoke('usage:plan'),
+  /** What is left of the Codex plan, as Codex last reported it (null before Codex has run). */
+  codexUsage: (): Promise<CodexUsage | null> => ipcRenderer.invoke('usage:codex'),
+  onCodexUsage: (cb: (u: CodexUsage | null) => void): (() => void) => {
+    const h = (_e: unknown, u: CodexUsage | null): void => cb(u)
+    ipcRenderer.on('codex-usage', h)
+    return () => ipcRenderer.removeListener('codex-usage', h)
+  },
   onPlanUsage: (cb: (u: PlanUsage) => void): (() => void) => {
     const listener = (_e: unknown, u: PlanUsage): void => cb(u)
     ipcRenderer.on('plan-usage', listener)

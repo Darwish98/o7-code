@@ -67,6 +67,7 @@ export async function addToPlan(o: {
   // Placing one task is a planner's judgement, but a small one.
   const pick = route({ role: 'planner', quality: o.quality === 'best' ? 'balanced' : 'fast' })
   const res = await o.adapter.run({
+    role: 'planner',
     prompt: prompt(o.task, o.planFile),
     cwd: o.projectPath,
     sessionId: crypto.randomUUID(),

@@ -11,6 +11,8 @@ import { WorldProvider } from './hooks/world'
 import { useTheme } from './lib/theme'
 import { NavContext, type FlowFocus, type Mode, type Nav } from './nav'
 import { RunDialog, type RunTarget } from './runs/RunDialog'
+import { ModelsPanel } from './components/ModelsPanel'
+import { UpdatesPanel, useUpdateState } from './components/UpdatesPanel'
 import { RunsProvider, useRuns } from './runs/RunsProvider'
 
 // The code still says Floor and Blueprint; people see Board and Playbooks.
@@ -40,6 +42,10 @@ function ShellInner(): JSX.Element {
   const [focus, setFocus] = useState<FlowFocus | null>(null)
   const [liveFocus, setLiveFocus] = useState<{ sessionId: string; nonce: number } | null>(null)
   const [runTarget, setRunTarget] = useState<RunTarget | null>(null)
+  const [modelsOpen, setModelsOpen] = useState(false)
+  const [updatesOpen, setUpdatesOpen] = useState(false)
+  const update = useUpdateState()
+  const updateDot = update?.status === 'ready' ? 'ready' : update?.status === 'available' || update?.status === 'downloading' ? 'new' : ''
   const [stats, setStats] = useState<BoardStats>({ needs: 0, running: 0, ready: 0 })
   const { runs } = useRuns()
   const control = useControl()
@@ -94,6 +100,20 @@ function ShellInner(): JSX.Element {
               {m.id === 'live' && held > 0 && <span className="rail-badge">{held}</span>}
             </button>
           ))}
+          <button type="button" className={`rail-btn rail-models${modelsOpen ? ' rail-btn-on' : ''}`} onClick={() => setModelsOpen(true)} title="Models: which AI companies do the work" aria-label="Models">
+            <Icon name="bot" size={18} />
+            <span className="rail-label">Models</span>
+          </button>
+          <button
+            type="button"
+            className="rail-version"
+            onClick={() => setUpdatesOpen(true)}
+            title={update?.latest && updateDot ? `Version ${update.latest} is out: open Updates` : 'Updates'}
+            aria-label={updateDot ? `Updates: version ${update?.latest} is out` : 'Updates'}
+          >
+            v{update?.current ?? '…'}
+            {updateDot && <span className={`rail-version-dot rail-version-${updateDot}`} />}
+          </button>
           <button
             type="button"
             className="rail-btn rail-theme"
@@ -122,6 +142,8 @@ function ShellInner(): JSX.Element {
         </div>
 
         {runTarget && <RunDialog target={runTarget} onClose={closeRun} />}
+        {modelsOpen && <ModelsPanel onClose={() => setModelsOpen(false)} />}
+        {updatesOpen && <UpdatesPanel onClose={() => setUpdatesOpen(false)} />}
         <Hibernate />
       </div>
     </NavContext.Provider>

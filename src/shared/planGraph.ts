@@ -243,6 +243,25 @@ export function untickAll(text: string): string {
     .join(eol)
 }
 
+/**
+ * These tasks marked done (`- [ ] 3.` becomes `- [x] 3.`), and nothing else changed; `changed` is false when
+ * every one was already ticked or is not in the plan.
+ */
+export function tickTasks(text: string, ids: readonly string[]): { text: string; changed: boolean } {
+  const want = new Set(ids.map((i) => i.trim()).filter(Boolean))
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  let changed = false
+  const lines = text.split(/\r?\n/).map((line) => {
+    const m = BOX_LINE.exec(line)
+    if (!m || m[2] !== ' ') return line
+    const id = /^(\d+)[.)]/.exec(m[3])?.[1]
+    if (!id || !want.has(id)) return line
+    changed = true
+    return line.replace('[ ]', '[x]')
+  })
+  return { text: lines.join(eol), changed }
+}
+
 export function editTask(text: string, id: string, edit: TaskEdit): string {
   const eol = text.includes('\r\n') ? '\r\n' : '\n'
   const lines = text.split(/\r?\n/)

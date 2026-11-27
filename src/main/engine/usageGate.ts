@@ -10,8 +10,8 @@ const TICK_MS = 30_000
 /** A call that keeps meeting the limit after each reset (a weekly limit, say) gives up after this many waits. */
 const MAX_WAITS = 30
 
-const CONTINUE =
-  'You were paused because the Claude usage limit was reached. It has reset now. Carry on with your task exactly where you left off: look at what is already done, and finish the rest.'
+const continueAfter = (who: string): string =>
+  `You were paused because the ${who} usage limit was reached. It has reset now. Carry on with your task exactly where you left off: look at what is already done, and finish the rest.`
 
 export class UsageGate {
   private wait: UsageWait | null = null
@@ -82,23 +82,31 @@ export function limitOf(r: StepResult, now = Date.now()): number | null {
  * meets the limit waits for the reset and goes again. A session that got some work done is
  * resumed and told to carry on; one that never got going is simply started again.
  */
-export function waitingAdapter(inner: AgentAdapter, gate: UsageGate, sleep?: (ms: number, signal: AbortSignal) => Promise<boolean>): AgentAdapter {
+export function waitingAdapter(
+  inner: AgentAdapter,
+  gate: UsageGate,
+  sleep?: (ms: number, signal: AbortSignal) => Promise<boolean>,
+  /** Whose limit this is ("Claude", "Codex"), and how to tell a call met it: by default, the way Claude Code says so. */
+  o: { who?: string; limit?: (r: StepResult, now: number) => number | null } = {}
+): AgentAdapter {
+  const who = o.who ?? 'Claude'
+  const limit = o.limit ?? limitOf
   return {
     async run(req: StepRequest): Promise<StepResult> {
       let costUsd = 0
       let tokens = 0
       let next = req
       for (let waits = 0; ; waits++) {
-        if (!(await gate.waitOut(req.signal, sleep))) return { ok: false, result: '', costUsd, tokens, sessionId: next.sessionId, error: 'Cancelled while waiting for the Claude usage limit to reset.', budgetExhausted: false, timedOut: false, cancelled: true }
+        if (!(await gate.waitOut(req.signal, sleep))) return { ok: false, result: '', costUsd, tokens, sessionId: next.sessionId, error: `Cancelled while waiting for the ${who} usage limit to reset.`, budgetExhausted: false, timedOut: false, cancelled: true }
         const r = await inner.run(next)
         costUsd += r.costUsd
         tokens += r.tokens
-        const until = limitOf(r, gate.time())
+        const until = limit(r, gate.time())
         if (until === null || waits >= MAX_WAITS) return { ...r, costUsd, tokens }
         gate.hit(until, (r.error || r.result || '').trim().slice(0, 300))
         const started = r.costUsd > 0 || r.tokens > 0
         next = started
-          ? { ...req, resume: true, sessionId: r.sessionId, prompt: CONTINUE }
+          ? { ...req, resume: true, sessionId: r.sessionId, prompt: continueAfter(who) }
           : // Nothing ran: the same request again, in a session id not yet used, unless it was already resuming one.
             { ...next, sessionId: next.resume ? next.sessionId : crypto.randomUUID() }
         // What it may still spend is what it had, less what it spent before the limit stopped it.

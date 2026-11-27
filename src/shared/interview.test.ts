@@ -52,3 +52,18 @@ describe('assumptions written as knobs', () => {
     expect(parseKnobs(overview).map((k) => `${k.id} ${k.value}`)).toEqual(['A1 $', 'A2 this browser'])
   })
 })
+
+describe('writing the plan documents from what an agent said', () => {
+  it('does not repeat a heading the agent wrote into a section, nor assumptions it already listed', () => {
+    // As a real Codex interview wrote them: each section starting with its own heading, the list inside.
+    const sections = emptySections().map((s) =>
+      s.id === 'goal' ? { ...s, content: '## Goal\n\nQuick everyday sums.' } : s.id === 'assumptions' ? { ...s, content: '## Assumptions\n- A1 Scope: four operations | more' } : s
+    )
+    const overview = compilePackage(sections, ['A1 Scope: four operations | more', 'A2 Sound: silent | key sounds'], 'Calc').files.find((f) => f.path.endsWith('OVERVIEW.md'))!.content
+    expect(overview.match(/^## Goal$/gm)).toHaveLength(1)
+    expect(overview.match(/^## Assumptions$/gm)).toHaveLength(1)
+    expect(overview.match(/A1 Scope/g)).toHaveLength(1)
+    expect(overview).toContain('- A2 Sound: silent | key sounds')
+    expect(overview).toContain('Quick everyday sums.')
+  })
+})

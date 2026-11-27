@@ -20,6 +20,20 @@ import { buildLandBlueprint, buildPlanBlueprint, fromPattern, LAND_FLOW, PATTERN
 import type { RunEvent } from '../../../shared/runs'
 import type { UsageWait } from '../../../shared/usageLimit'
 import { parseBlueprint, type Blueprint } from '../../../shared/schema'
+import { DEFAULT_MODEL_SETTINGS, type ModelSettings } from '../../../shared/providers'
+import type { UpdateState } from '../../../shared/release'
+
+/** The mock's updates: a newer release waits, as it would on GitHub. */
+let mockUpdate: UpdateState = { current: '0.2.0', status: 'idle', auto: false }
+const updateListeners = new Set<(s: UpdateState) => void>()
+const putUpdate = (patch: Partial<UpdateState>): UpdateState => {
+  mockUpdate = { ...mockUpdate, ...patch }
+  for (const fn of updateListeners) fn(mockUpdate)
+  return mockUpdate
+}
+
+/** The mock's Settings, Models. */
+let mockModels: ModelSettings = { ...DEFAULT_MODEL_SETTINGS, jobs: { review: 'openai' } }
 
 const projects: Project[] = [
   { id: 'p1', name: 'frontend-app', path: 'C:/dev/frontend-app' },
@@ -523,7 +537,11 @@ export function installDevMock(): void {
       if (sessionId === 's-nova') return parseMind(transcriptOf('Restyle the dashboard cards to match the new design system, with tests.', nova, novaStep, t0), sessionId)
       const s = sessions.find((x) => x.sessionId === sessionId)
       if (s) return parseMind(transcriptOf(s.lastPrompt, shortScript(s.lastPrompt), 6, s.updatedAt - 60_000), sessionId)
-      if (sessionId.startsWith('sim-')) return parseMind(transcriptOf('Build the change and run the tests.', shortScript('the change'), 4, Date.now() - 30_000), sessionId)
+      if (sessionId.startsWith('sim-')) {
+        const v = parseMind(transcriptOf('Build the change and run the tests.', shortScript('the change'), 4, Date.now() - 30_000), sessionId)
+        // ?codex shows the engine's steps as Codex's: watched and stopped, not steered.
+        return new URLSearchParams(location.search).has('codex') ? { ...v, agent: 'codex' as const } : v
+      }
       return parseMind([], sessionId)
     },
     controlState: async () => [...control.values()],
@@ -759,6 +777,44 @@ export function installDevMock(): void {
     // In the sample, task 4 wrote the first lines of every file, task 6 the rest.
     xrayLines: async (_projectId, _file, lines) => Object.fromEntries(lines.map((l) => [l, l < 12 ? ['4'] : ['6']])),
     xrayFind: async (_projectId, probe) => (probe.text ? { src: 'templates/shop.html:12', how: 'search' as const } : null),
+    updateState: async () => mockUpdate,
+    checkForUpdate: async () => {
+      putUpdate({ status: 'checking' })
+      await new Promise((r) => setTimeout(r, 500))
+      return putUpdate({ status: 'available', latest: '0.3.0', notes: '- Models: a crew and a line\n- Codex in Live\n- Updates from GitHub', url: 'https://github.com/Darwish98/Agent-ship/releases/tag/v0.3.0', checkedAt: Date.now() })
+    },
+    downloadUpdate: async () => {
+      for (let p = 0; p <= 1.0001; p += 0.2) {
+        putUpdate({ status: 'downloading', progress: p })
+        await new Promise((r) => setTimeout(r, 300))
+      }
+      return putUpdate({ status: 'ready', progress: 1 })
+    },
+    installUpdate: async () => void putUpdate({ current: mockUpdate.latest ?? mockUpdate.current, status: 'up-to-date' }),
+    setAutoUpdate: async (on) => putUpdate({ auto: on }),
+    onUpdateState: (fn) => {
+      updateListeners.add(fn)
+      return () => updateListeners.delete(fn)
+    },
+    codexUsage: async () => ({ windows: [{ used: 0.05, resetsAt: Date.now() + 29 * 86_400_000, status: 'allowed', label: 'Month', minutes: 43_200 }], plan: 'free', at: Date.now() }),
+    onCodexUsage: () => () => undefined,
+    getModels: async () => mockModels,
+    setModels: async (m) => (mockModels = m),
+    modelStatus: async () => [
+      { id: 'anthropic', state: 'ready' },
+      { id: 'openai', state: 'signed-out' },
+      { id: 'google', state: 'coming' },
+      { id: 'openrouter', state: 'coming' },
+      { id: 'local', state: 'coming' }
+    ],
+    openModelTerminal: async () => ({ ok: true }),
+    listModels: async (id) =>
+      id === 'openai'
+        ? [
+            { id: 'gpt-6-luna', name: 'GPT-6-Luna', description: 'Codex default.', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+            { id: 'gpt-5.6-terra', name: 'GPT-5.6-Terra', description: 'Deeper reasoning.', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }
+          ]
+        : [],
     xrayFindMany: async (_projectId, probes) => probes.map((p, i) => (p.text ? { src: `templates/shop.html:${10 + i}`, how: 'search' as const } : null)),
     onPlanAddActivity: (cb) => {
       mockPlanAddListeners.add(cb)

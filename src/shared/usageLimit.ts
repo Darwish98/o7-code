@@ -130,3 +130,58 @@ export function blockedUntil(u: PlanUsage | undefined): number | null {
   const out = [u?.fiveHour, u?.sevenDay].filter((w): w is UsageWindow => Boolean(w && w.status === 'rejected')).map((w) => w.resetsAt)
   return out.length ? Math.max(...out) + RESET_MARGIN_MS : null
 }
+
+/** One of Codex's limit windows, named by its length: "5h", "Week", "Month". */
+export interface CodexWindow extends UsageWindow {
+  label: string
+  /** The window's length, in minutes. */
+  minutes: number
+}
+
+/** What is left of the Codex plan, as Codex itself writes it into its session logs. */
+export interface CodexUsage {
+  windows: CodexWindow[]
+  /** "free", "plus", "pro": the ChatGPT plan, when Codex says. */
+  plan?: string
+  /** When Codex wrote it (epoch ms). */
+  at: number
+  /** While Agent Ship waits for a used-up window to reset (epoch ms). */
+  waitingUntil?: number
+}
+
+/** A window's short name, from its length. */
+export function windowLabel(minutes: number): string {
+  if (minutes >= 40_000 && minutes <= 46_000) return 'Month'
+  if (minutes >= 10_000 && minutes <= 10_200) return 'Week'
+  if (minutes === 1440) return 'Day'
+  if (minutes % 1440 === 0) return `${minutes / 1440}d`
+  if (minutes % 60 === 0) return `${minutes / 60}h`
+  return `${minutes}m`
+}
+
+/**
+ * Codex's own report (`rate_limits` on its token_count entries): a primary window and, on paid plans, a
+ * secondary one, each with how much is used, its length and when it resets. Null when it names no window.
+ */
+export function codexUsageFrom(rateLimits: unknown, at: number): CodexUsage | null {
+  const r = rateLimits as { primary?: unknown; secondary?: unknown; plan_type?: unknown; rate_limit_reached_type?: unknown } | null
+  if (!r || typeof r !== 'object') return null
+  const reached = typeof r.rate_limit_reached_type === 'string' && r.rate_limit_reached_type !== ''
+  const windows: CodexWindow[] = []
+  for (const w of [r.primary, r.secondary]) {
+    const x = w as { used_percent?: unknown; window_minutes?: unknown; resets_at?: unknown } | null
+    if (!x || typeof x.used_percent !== 'number' || typeof x.resets_at !== 'number') continue
+    const used = Math.min(1, Math.max(0, x.used_percent / 100))
+    const minutes = typeof x.window_minutes === 'number' ? x.window_minutes : 0
+    windows.push({ used, resetsAt: x.resets_at * 1000, status: used >= 1 || (reached && used >= 0.99) ? 'rejected' : 'allowed', label: windowLabel(minutes), minutes })
+  }
+  // Shortest window first, the way Claude's 5h comes before its week.
+  windows.sort((a, b) => a.minutes - b.minutes)
+  return windows.length ? { windows, at, ...(typeof r.plan_type === 'string' ? { plan: r.plan_type } : {}) } : null
+}
+
+/** When Codex can work again, if a window is used up (with the safety margin). */
+export function codexBlockedUntil(u: CodexUsage | null | undefined, now = Date.now()): number | null {
+  const out = (u?.windows ?? []).filter((w) => w.status === 'rejected' && w.resetsAt > now).map((w) => w.resetsAt)
+  return out.length ? Math.max(...out) + RESET_MARGIN_MS : null
+}

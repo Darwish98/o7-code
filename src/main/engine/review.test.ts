@@ -30,7 +30,14 @@ beforeEach(() => {
   git(repo, 'commit', '-q', '-m', 'init')
 })
 
-afterEach(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
+// A process a test started can hold the folder a moment longer on a busy Windows machine: never fail over a temp folder.
+afterEach(() => {
+  try {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
+  } catch {
+    // The system clears its temp folder.
+  }
+})
 
 const ok = (over: Partial<StepResult> = {}): StepResult => ({ ok: true, result: 'done', costUsd: 0.05, tokens: 100, sessionId: 's', budgetExhausted: false, timedOut: false, cancelled: false, ...over })
 

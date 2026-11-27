@@ -49,6 +49,8 @@ export interface MindView {
   contextTokens: number
   /** When the newest line was written. */
   updatedAt: number
+  /** Whose session it is, when not Claude Code's: a Codex step can be watched and stopped, not steered. */
+  agent?: 'codex'
 }
 
 /** How many steps the view keeps; older ones are summarised by `files` and `todos`. */

@@ -30,7 +30,15 @@ beforeEach(() => {
   git(repo, 'add', '-A')
   git(repo, 'commit', '-q', '-m', 'init')
 })
-afterEach(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
+// On Windows a process a test started (git, a stand-in agent) can still hold the folder for a moment when the
+// machine is busy: give it longer, and never fail a test over leaving a temp folder behind.
+afterEach(() => {
+  try {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
+  } catch {
+    // The system clears its temp folder; the test itself passed or failed on its own.
+  }
+})
 
 const ok = (over: Partial<StepResult> = {}): StepResult => ({
   ok: true, result: 'done', costUsd: 0.1, tokens: 1000, sessionId: 's', budgetExhausted: false, timedOut: false, cancelled: false, ...over
