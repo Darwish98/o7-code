@@ -132,6 +132,8 @@ export const PLAN_RULES = [
   '6. Each item is small enough for one agent in one session, and has a "Done when" line a test can check, an',
   '   "In the app" line saying what a person does and sees, a line with "Kind:" (slice, core, feature, ui, polish,',
   '   integration or mechanical) and "Size:" (S, M or L), and a "Needs:" line naming the items it truly depends on.',
+  '   Size is the work, not its importance: S is a few files a developer would finish in an hour or two (a whole',
+  '   calculator or to-do list, one form), M a screen or system with several parts, L many files or a hard system.',
   '7. Items that change the same shared files (the entry point, the app shell, the main scene) depend on each other',
   '   instead of running at once. Items that touch unrelated things do not depend on each other.',
   '8. "Not part of this build loop" is only for what truly needs a person (accounts, payments, publishing). Trying',

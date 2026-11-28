@@ -181,6 +181,46 @@ describe('the real npm installer', () => {
     const { execFileSync } = await import('node:child_process')
     expect(execFileSync('node', ['-e', "console.log(require('local-pkg'))"], { cwd: copy, encoding: 'utf8' }).trim()).toBe('42')
   }, 120_000)
+
+  it("tries once more without peer resolution when npm itself crashes, and says it is npm's bug when that fails too", async () => {
+    const { npmInstall, npmCrashed } = await import('./deps')
+    expect(npmCrashed("npm ERR! Cannot read properties of null (reading 'edgesOut')")).toBe(true)
+    expect(npmCrashed('npm ERR! 404 Not Found - GET https://registry.npmjs.org/nope')).toBe(false)
+    // A stand-in npm with the crash seen from npm 9.8 on a Vite 8 tree: fine with --legacy-peer-deps, unless told to crash anyway.
+    const bin = path.join(root, 'fake-npm')
+    fs.mkdirSync(bin)
+    fs.writeFileSync(
+      path.join(bin, 'fake-npm.js'),
+      [
+        "const fs = require('fs'), path = require('path')",
+        "fs.appendFileSync(path.join(__dirname, 'calls.txt'), process.argv.slice(2).join(' ') + '\\n')",
+        "if (!process.argv.includes('--legacy-peer-deps') || process.env.FAKE_NPM_ALWAYS) { console.error(\"npm ERR! Cannot read properties of null (reading 'edgesOut')\"); process.exit(1) }",
+        "fs.mkdirSync(path.join('node_modules', 'x'), { recursive: true }); fs.writeFileSync(path.join('node_modules', 'x', 'package.json'), '{}')"
+      ].join('\n')
+    )
+    fs.writeFileSync(path.join(bin, 'npm.cmd'), '@node "%~dp0fake-npm.js" %*\r\n')
+    fs.writeFileSync(path.join(bin, 'npm'), '#!/bin/sh\nexec node "$(dirname "$0")/fake-npm.js" "$@"\n', { mode: 0o755 })
+    const key = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') ?? 'PATH'
+    const before = process.env[key]
+    process.env[key] = `${bin}${path.delimiter}${before}`
+    try {
+      fs.writeFileSync(path.join(copy, 'package.json'), JSON.stringify({ name: 'x-app', dependencies: { x: '1.0.0' } }))
+      expect(await syncDependencies({ cwd: copy, project, cacheRoot: cache, signal, install: npmInstall })).toEqual({ ok: true, action: 'installed' })
+      const calls = fs.readFileSync(path.join(bin, 'calls.txt'), 'utf8').trim().split('\n')
+      expect(calls).toHaveLength(2)
+      expect(calls[1]).toContain('--legacy-peer-deps')
+
+      process.env.FAKE_NPM_ALWAYS = '1'
+      fs.unlinkSync(path.join(copy, 'node_modules'))
+      fs.writeFileSync(path.join(copy, 'package.json'), JSON.stringify({ name: 'x-app', dependencies: { x: '2.0.0' } }))
+      const r = await syncDependencies({ cwd: copy, project, cacheRoot: cache, signal, install: npmInstall })
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.reason).toMatch(/npm itself crashed .* not in the project's code/)
+    } finally {
+      process.env[key] = before
+      delete process.env.FAKE_NPM_ALWAYS
+    }
+  }, 60_000)
 })
 
 describe('missingPackageHint', () => {

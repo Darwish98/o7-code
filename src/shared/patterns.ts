@@ -627,9 +627,8 @@ const TASK_REVIEW_PROMPT = [
   'The tests already passed on this branch. Read planning/OVERVIEW.md, and planning/DIRECTION.md and',
   'planning/LESSONS.md if they exist. Look at `git diff {{base}}...HEAD --stat`, then the diff itself.',
   '',
-  'If the change is something a person sees and you have browser tools, look at it: start the app with its dev',
-  "command using the Bash tool's run_in_background option, open it, do what the task's \"In the app\" line says, and",
-  'take a screenshot. Stop the server with TaskStop before you answer.',
+  "If the change is something a person sees and you have browser tools, look at it. {{running}} Do what the task's",
+  '"In the app" line says, and take a screenshot. If you started a server yourself, stop it with TaskStop before you answer.',
   '',
   'Reject when: it does not do what "Done when" and "In the app" say; no test would fail without the change; a test',
   'was weakened, skipped or deleted; a rule in LESSONS.md is broken; it is dangerous (secrets in code, destructive',
@@ -718,7 +717,9 @@ export function buildTaskBlueprint(o: TaskBuildOptions = {}): Blueprint {
         id: 'review', kind: 'gate', label: 'Independent review', position: at(2.5), budget: { maxRetries: 3, maxUsd: (heavy ? 1.5 : 0.8) * n, maxMinutes: 20 },
         config: {
           check: 'agent', repairOnFail: true, command: '', instructions: '', agentPrompt: TASK_REVIEW_PROMPT, agentModel: 'sonnet',
-          agentTools: TASK_REVIEWER_TOOLS, agentRoute: routeOf('review'), ...(o.ui ? { agentMcp: ['browser' as const] } : {})
+          agentTools: TASK_REVIEWER_TOOLS, agentRoute: routeOf('review'),
+          // Agent Ship starts the app for the reviewer: Codex's read-only sandbox cannot run Vite itself.
+          ...(o.ui ? { agentMcp: ['browser' as const], agentServe: true } : {})
         }
       }
     ],

@@ -153,12 +153,17 @@ export function route(input: RouteInput): Route {
   let tier = tierOf(base[0])
   let level = levelOf(base[1])
 
-  // A big task gets more thought; a small one less, never below low, unless taste is the job.
+  // A big task gets more thought; a small one less, never below low. Where taste is the job, a small one still
+  // gets high: a whole calculator as the first version needs care, not the 30 minutes xhigh took on Codex.
   if (input.role === 'build') {
     if (input.size === 'L') {
       level++
       reasons.push('a large task')
-    } else if (input.size === 'S' && !TASTE.has(kind)) level--
+    } else if (input.size === 'S') {
+      const before = level
+      level = TASTE.has(kind) ? Math.max(level - 1, Math.min(level, levelOf('high'))) : level - 1
+      if (level < before) reasons.push('a small task')
+    }
   }
 
   // What this project already learned it needs for this kind of work.

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { DEFAULT_MODEL_SETTINGS, parseModelSettings, providerFor, type ModelSettings } from '../../shared/providers'
 import type { AgentAdapter, StepRequest, StepResult } from './adapter'
-import { buildCodexArgs, CodexAdapter, codexEffort, codexMcpArgs, looseNulls, readCodexLine, strictSchema } from './codex'
+import { buildCodexArgs, CodexAdapter, codexEffort, codexMcpArgs, codexSkillsIndex, codexTokens, usageSince, codexPrice, codexCost, CODEX_PRICE, looseNulls, readCodexLine, strictSchema } from './codex'
 import { mcpConfigJson } from '../../shared/brain'
 import { DispatchAdapter } from './dispatch'
 
@@ -114,6 +114,21 @@ describe('Codex as an agent', () => {
     expect(codexMcpArgs('{bad json')).toEqual([])
   })
 
+  it("gives Codex Agent Ship's skills as an index it reads from, copying nothing into the project", async () => {
+    const brain = path.join(dir, 'brain')
+    fs.mkdirSync(path.join(brain, 'skills', 'spec-first'), { recursive: true })
+    fs.writeFileSync(path.join(brain, 'skills', 'spec-first', 'SKILL.md'), '---\nname: spec-first\ndescription: Use when starting a task with a Done when line.\n---\n\n# Spec first\n')
+    fs.mkdirSync(path.join(brain, 'skills', 'no-frontmatter'), { recursive: true })
+    fs.writeFileSync(path.join(brain, 'skills', 'no-frontmatter', 'SKILL.md'), '# Nothing to index\n')
+    const index = codexSkillsIndex([brain])
+    expect(index).toContain("- spec-first: Use when starting a task with a Done when line. (" + path.join(brain, 'skills', 'spec-first', 'SKILL.md') + ')')
+    expect(index).not.toContain('no-frontmatter')
+    expect(codexSkillsIndex([])).toBe('')
+    await new CodexAdapter().run(step({ access: 'read', pluginDirs: [brain] }))
+    expect(lastCall().input).toContain('- spec-first:')
+    expect(fs.existsSync(path.join(dir, '.agents'))).toBe(false)
+  })
+
   it('reads the documented event stream', () => {
     expect(readCodexLine('{"type":"thread.started","thread_id":"0199a213"}')).toEqual({ thread: '0199a213' })
     expect(readCodexLine('{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"bash -lc ls","status":"in_progress"}}').said).toBe('Running bash -lc ls')
@@ -128,7 +143,8 @@ describe('Codex as an agent', () => {
     const seen: string[] = []
     const r = await codex.run(step({ onActivity: (l) => seen.push(l) }))
     expect(r).toMatchObject({ ok: true, result: 'Done: added the file.', sessionId: 'engine-session-1' })
-    expect(r.tokens).toBe(24763 + 122)
+    // Billed tokens leave out cache reads, as for Claude: Codex's input counts them too.
+    expect(r.tokens).toBe(24763 - 24448 + 122)
     expect(r.costUsd).toBeGreaterThan(0)
     expect(fs.existsSync(path.join(dir, 'made-by-codex.txt'))).toBe(true)
     expect(seen).toContain('Running bash -lc ls')
@@ -142,12 +158,47 @@ Add a file.`)
     expect(lastCall().gitConfig).toContain('directory = *')
 
     // Resuming the engine's session resumes Codex's thread, even after a restart.
-    const thread = JSON.parse(fs.readFileSync(threads, 'utf8'))['engine-session-1']
+    const thread = JSON.parse(fs.readFileSync(threads, 'utf8')).threads['engine-session-1']
     const again = new CodexAdapter({ threadsFile: threads })
-    expect((await again.run(step({ resume: true, prompt: 'The tests failed. Fix them.' }))).ok).toBe(true)
+    // A resumed thread reports its running total: the run is charged what grew, not the first turn again.
+    process.env.FAKE_CODEX_OUTPUT = '500'
+    const resumed = await again.run(step({ resume: true, prompt: 'The tests failed. Fix them.' }))
+    delete process.env.FAKE_CODEX_OUTPUT
+    expect(resumed.ok).toBe(true)
+    expect(resumed.tokens).toBe(500 - 122)
     expect(lastCall().args.slice(-3)).toEqual(['resume', thread, '-'])
     // A session Codex never started is not one it can carry on.
     expect((await again.run(step({ sessionId: 'a-claude-session', resume: true }))).error).toMatch(/cannot resume/)
+  })
+
+  it('charges a resumed thread what grew since its last total, and reads an older threads file', () => {
+    const first = { input: 3_006_449, cached: 2_891_648, output: 74_725 }
+    const both = { input: 8_146_717, cached: 7_964_800, output: 138_470 }
+    expect(usageSince(first, undefined)).toEqual(first)
+    expect(usageSince(both, first)).toEqual({ input: 8_146_717 - 3_006_449, cached: 7_964_800 - 2_891_648, output: 138_470 - 74_725 })
+    // A smaller total is the turn's own.
+    expect(usageSince(first, both)).toEqual(first)
+    expect(codexTokens(both)).toBe(8_146_717 - 7_964_800 + 138_470)
+    const old = path.join(dir, 'old-threads.json')
+    fs.writeFileSync(old, JSON.stringify({ 'engine-session-9': 'thread-9' }))
+    expect(new CodexAdapter({ threadsFile: old }).threadOf('engine-session-9')).toBe('thread-9')
+  })
+
+  it("prices each model at OpenAI's rate, an unknown one cautiously, and a step by the model that runs", async () => {
+    expect(codexPrice('gpt-6-luna')).toEqual({ input: 0.1, cached: 0.01, output: 0.5 })
+    expect(codexPrice('gpt-5.6-luna')).toEqual({ input: 0.2, cached: 0.02, output: 1.2 })
+    expect(codexPrice('gpt-6.2-sol')).toEqual({ input: 2, cached: 0.1, output: 10 })
+    expect(codexPrice('gpt-6-sol')).toEqual({ input: 2, cached: 0.2, output: 10 })
+    expect(codexPrice('gpt-6.2-astra')).toEqual({ input: 8, cached: 0.4, output: 40 })
+    expect(codexPrice('gpt-5.6-terra')).toEqual(CODEX_PRICE)
+    expect(codexPrice(undefined)).toEqual(CODEX_PRICE)
+    // The second real calculator run (0.5M fresh, 14M cached, 0.15M out on GPT-6 Luna): about 6.7 credits, $0.27.
+    expect(codexCost({ input: 14_517_322, cached: 14_017_024, output: 154_689 }, codexPrice('gpt-6-luna'))).toBeCloseTo(0.267, 2)
+    // The fake reports 24763 in (24448 cached) and 122 out.
+    const luna = await new CodexAdapter({ runs: () => 'gpt-6-luna' }).run(step({ access: 'read' }))
+    expect(luna.costUsd).toBeCloseTo((315 * 0.1 + 24448 * 0.01 + 122 * 0.5) / 1e6, 12)
+    const unknown = await new CodexAdapter().run(step({ access: 'read' }))
+    expect(unknown.costUsd).toBeCloseTo(codexCost({ input: 24763, cached: 24448, output: 122 }), 12)
   })
 
   it('is done when its turn is done, even if the process stays up after it', async () => {

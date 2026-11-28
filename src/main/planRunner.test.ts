@@ -873,7 +873,7 @@ describe('PlanRunner, trying the result out', () => {
   })
 
   it('starts a builder on the router\'s choice, and records it for the person', async () => {
-    fs.writeFileSync(path.join(dir, 'planning', 'PLAN.md'), '- [ ] 1. **Playable core.** One hoop, one ball.\n      Kind: slice\n      Needs: none\n')
+    fs.writeFileSync(path.join(dir, 'planning', 'PLAN.md'), '- [ ] 1. **Playable core.** One hoop, one ball.\n      Kind: slice · Size: M\n      Needs: none\n')
     await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'balanced' })
     const t = runner.get('p')!.tasks[0]
     expect(t).toMatchObject({ kind: 'slice', model: 'Opus · xhigh', tries: 1 })

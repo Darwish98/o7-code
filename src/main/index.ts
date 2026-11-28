@@ -99,6 +99,7 @@ const codexAdapter = (): CodexAdapter =>
       const list = codexModels()
       return (list.find((m) => m.id === models().models.openai) ?? list[0])?.efforts
     },
+    runs: () => models().models.openai || codexModels()[0]?.id,
     freshPath: currentPath
   }))
 

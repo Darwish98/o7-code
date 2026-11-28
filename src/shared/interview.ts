@@ -263,8 +263,14 @@ export function withoutOwnHeading(content: string, title: string): string {
   return m && m[1].trim().toLowerCase() === title.trim().toLowerCase() ? lines.slice(1).join('\n').trim() : content
 }
 
-/** What makes two assumption lines the same: their id ("A5") when they have one, else their words. */
-const assumptionKey = (line: string): string => /^(A\d+)\b/.exec(line.trim())?.[1] ?? line.trim().toLowerCase()
+/**
+ * What makes two assumption lines the same: their id ("A5") when they have one, else their words. Markdown
+ * emphasis is not part of it: the planner writes "**A3 Keyboard mapping:**" for the same A3.
+ */
+const assumptionKey = (line: string): string => {
+  const plain = line.replace(/[*_`]/g, '').trim()
+  return /^(A\d+)\b/.exec(plain)?.[1] ?? plain.toLowerCase()
+}
 
 export function compilePackage(
   sections: readonly SectionState[],

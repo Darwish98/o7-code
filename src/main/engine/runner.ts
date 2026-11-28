@@ -682,16 +682,16 @@ export class RunEngine {
     }
 
     /**
-     * One agent step. One that asks for the app (`serve`) gets it running first, in a scratch copy of what it is
-     * looking at, with its dependencies installed, and is told where; the app and the copy go when the step ends.
+     * The app running for a step that looks at it: in a scratch copy of what it is looking at, with its dependencies
+     * installed. `use` is told where (or why not); the app and the copy go when it ends.
      */
-    const agentStep = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'agent' }>, attempt: number): Promise<Step> => {
-      if (!node.config.serve || !this.deps.serveApp) return agentStepInner(c, node, attempt)
+    const withApp = async <T>(c: Ctx, nodeId: string, use: (running: string) => Promise<T>): Promise<T> => {
+      if (!this.deps.serveApp) return use('')
       let copy: Awaited<ReturnType<typeof git.createDetachedWorktree>> | null = null
       let stop = (): void => undefined
       let running = ''
       try {
-        copy = await git.createDetachedWorktree(a.projectPath, this.deps.worktreeRoot, `${short}-${git.safeName(node.id)}-app`, c.branch ?? 'HEAD')
+        copy = await git.createDetachedWorktree(a.projectPath, this.deps.worktreeRoot, `${short}-${git.safeName(nodeId)}-app`, c.branch ?? 'HEAD')
         await syncDeps(copy.path, c.signal)
         const r = await this.deps.serveApp(copy.path, c.signal)
         if ('url' in r) {
@@ -702,12 +702,16 @@ export class RunEngine {
         running = `Agent Ship could not prepare the app (${clip((err as Error).message, 300)}). ${START_IT_YOURSELF}`
       }
       try {
-        return await agentStepInner(c, node, attempt, running)
+        return await use(running)
       } finally {
         stop()
         if (copy) await git.removeWorktree(a.projectPath, copy).catch(() => undefined)
       }
     }
+
+    /** One agent step. One that asks for the app (`serve`) gets it running first and is told where. */
+    const agentStep = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'agent' }>, attempt: number): Promise<Step> =>
+      node.config.serve ? withApp(c, node.id, (running) => agentStepInner(c, node, attempt, running)) : agentStepInner(c, node, attempt)
 
     // --- one gate ---------------------------------------------------------------
     const gateStep = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'gate' }>, attempt: number): Promise<Step> => {
@@ -753,7 +757,8 @@ export class RunEngine {
           stop = { status: 'budget', reason: `The run's spending ceiling ($${ceilingUsd < 1 ? ceilingUsd.toFixed(3) : ceilingUsd.toFixed(2)}) is used up.` }
           detail = 'No budget left to ask.'
         } else {
-          const prompt = renderTemplate(node.config.agentPrompt, promptVars(view(), c.upstream, { branch: c.branch ?? '' }))
+          const judgeWith = (running: string): string =>
+            renderTemplate(node.config.agentPrompt, promptVars(view(), c.upstream, { branch: c.branch ?? '', running: running || START_IT_YOURSELF }))
           const capUsd = Math.min(node.budget?.maxUsd ?? bp.defaultBudget.maxUsd ?? remaining, remaining)
           const label = node.label || 'Gate'
           const pick = routed(node.config.agentRoute, attempt)
@@ -761,9 +766,9 @@ export class RunEngine {
           reserved += capUsd
           let res: StepResult
           try {
-            res = await this.deps.adapter.run({
+            const judge = (running: string): Promise<StepResult> => this.deps.adapter.run({
               role: node.config.agentRoute?.role ?? 'review',
-              prompt,
+              prompt: judgeWith(running),
               cwd: c.cwd,
               sessionId: crypto.randomUUID(),
               resume: false,
@@ -779,6 +784,7 @@ export class RunEngine {
               timeoutMs: (node.budget?.maxMinutes ?? DEFAULT_AGENT_MINUTES) * 60_000,
               signal: c.signal
             })
+            res = node.config.agentServe ? await withApp(c, node.id, judge) : await judge('')
           } finally {
             reserved -= capUsd
           }

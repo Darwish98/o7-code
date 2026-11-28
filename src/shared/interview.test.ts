@@ -66,4 +66,12 @@ describe('writing the plan documents from what an agent said', () => {
     expect(overview).toContain('- A2 Sound: silent | key sounds')
     expect(overview).toContain('Quick everyday sums.')
   })
+
+  it('knows a bold assumption is the same one', () => {
+    // The second real Codex run wrote "**A3 Keyboard mapping:**" in the section, and the plain line came again below it.
+    const sections = emptySections().map((s) => (s.id === 'assumptions' ? { ...s, content: '- **A1 Scope:** four operations | more' } : s))
+    const overview = compilePackage(sections, ['A1 Scope: four operations | more', 'A2 Sound: silent | key sounds'], 'Calc').files.find((f) => f.path.endsWith('OVERVIEW.md'))!.content
+    expect(overview.match(/A1 Scope/g)).toHaveLength(1)
+    expect(overview).toContain('- A2 Sound: silent | key sounds')
+  })
 })

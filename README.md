@@ -50,14 +50,19 @@ limit you set.
   CLI's own sign-in in a terminal, and Agent Ship never sees a password or token, nor takes a subscription's token
   out of its CLI. Today: Anthropic (Claude Code) and OpenAI (Codex); Google, OpenRouter and local models are listed
   as coming. A step that carries on where it stopped stays with the company that started it. Codex runs in its own
-  sandbox (read-only, or the step's folder with no network), never asks, and its spending is estimated from the
-  tokens it reports; with a ChatGPT plan that costs nothing extra, and the estimate still stops runaway work.
+  sandbox (read-only, or the step's folder with no network), never asks, and its spending is counted from the
+  tokens it reports at OpenAI's published rate for the model that runs (a model with no published rate is
+  priced cautiously); with a ChatGPT plan that costs nothing extra, and the estimate still stops runaway work.
   **Second opinion** has a different company review each build than the one that built it. Codex's model can be
   chosen from the models Codex offers the account (its own list); each step's effort is the highest that model takes,
   up to what the step asked for. Claude's model stays chosen per step by the router. When Claude's usage runs out,
   tasks another company builds keep starting; their Claude steps wait for the reset by themselves. A Codex step gets the
   same MCP servers a Claude step would (the browser for a reviewer, current docs), their tools approved for it, since
-  nobody is there to approve them.
+  nobody is there to approve them. It gets Agent Ship's skills too: Codex only finds skills in a project's or the
+  home folder's `.agents/skills`, so nothing is copied there; instead its prompt lists each skill's name, when to use
+  it and where its SKILL.md is, and Codex reads the one that fits. A step that asks for the app to look at (QA) has
+  Agent Ship start it in a scratch copy and is told the address, since Codex's sandbox cannot run a server, and the
+  plan tasks a builder built are ticked for it if it forgot.
 
 ## From a folder to landed code
 
@@ -82,7 +87,9 @@ Why it is built this way: [`planning/ADR-001-plan-map.md`](planning/ADR-001-plan
   person's approval, an agent's judgement, or the plan's tick-boxes. Every state change is appended to a JSONL
   log, so a run can be resumed after the app closes.
 - **Environment.** Each scratch copy gets the dependencies its own `package.json` declares (installed once per
-  distinct manifest and lockfile, with npm, pnpm or yarn as the lockfile says). Commands and agents do not
+  distinct manifest and lockfile, with npm, pnpm or yarn as the lockfile says). When npm itself crashes in its
+  peer resolver (an old global npm does on some trees), the install is tried once more with `--legacy-peer-deps`,
+  so a builder never spends its turns on npm's bugs. Commands and agents do not
   inherit Agent Ship's own `PATH` entries, `npm_*` variables or `NODE_ENV`.
 - **Money.** A run's ceiling is the lower of the flow's own worst case and the limit you type in the run dialog.
   The CLI checks a step's cap after each model call, so a step can overshoot by at most one call.

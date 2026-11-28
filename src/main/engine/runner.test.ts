@@ -610,6 +610,51 @@ describe('a step that uses the app', () => {
     await engine2.whenDone(r2.runId)
     expect(broken.reqs[0].prompt).toContain('Agent Ship tried to start the app and could not: exit 1: Cannot find module vite')
   })
+
+  it('a reviewer gate that asks for the app gets it started too, and one that does not is told to start it', async () => {
+    const reviewFlow = (serve: boolean): Blueprint => {
+      const bp = emptyBlueprint('Review test')
+      bp.defaultBudget = { maxUsd: 5 }
+      bp.nodes.push(
+        {
+          id: 'build', kind: 'agent', label: 'Builder', position: { x: 290, y: 0 }, budget: { maxUsd: 0.4 },
+          config: { role: 'Builder', model: 'default', prompt: 'Build it.', worktree: false, access: 'edit', tools: [], outputSchema: '' }
+        },
+        {
+          id: 'review', kind: 'gate', label: 'Review', position: { x: 580, y: 0 }, budget: { maxRetries: 1, maxUsd: 0.3 },
+          config: { check: 'agent', command: '', instructions: '', agentPrompt: 'Look at it. {{running}}', agentModel: 'default', agentTools: [], ...(serve ? { agentServe: true } : {}) }
+        }
+      )
+      bp.edges.push({ id: 'a', from: 'start', to: 'build', type: 'control', condition: 'always' }, { id: 'b', from: 'build', to: 'review', type: 'artifact', condition: 'always' })
+      return bp
+    }
+    const judged = (req: StepRequest): StepResult => (req.env.AGENT_SHIP_ROLE === 'Gate' ? ok({ structured: { done: true, reason: 'fine' } }) : ok({ result: 'built' }))
+    const fake = new Fake(judged)
+    let stopped = 0
+    const served: string[] = []
+    const engine = new RunEngine({
+      adapter: fake,
+      worktreeRoot: path.join(root, 'wt'),
+      emit: () => undefined,
+      install: async () => ({ ok: true }),
+      serveApp: async (cwd) => (served.push(cwd), { url: 'http://127.0.0.1:5998', stop: () => void stopped++ })
+    })
+    const r = await engine.start(args(reviewFlow(true)))
+    if (!r.ok) throw new Error(r.error)
+    await engine.whenDone(r.runId)
+    const gate = fake.reqs.find((q) => q.env.AGENT_SHIP_ROLE === 'Gate')!
+    expect(gate.prompt).toContain('Agent Ship has already started the app for you at http://127.0.0.1:5998')
+    expect(served).toHaveLength(1)
+    expect(stopped).toBe(1)
+    expect(fs.existsSync(served[0])).toBe(false)
+
+    const plain = new Fake(judged)
+    const { engine: e2 } = harness(plain)
+    const r2 = await e2.start(args(reviewFlow(false)))
+    if (!r2.ok) throw new Error(r2.error)
+    await e2.whenDone(r2.runId)
+    expect(plain.reqs.find((q) => q.env.AGENT_SHIP_ROLE === 'Gate')!.prompt).toContain("Start the app with its dev command using the Bash tool's run_in_background option")
+  })
 })
 
 describe('a builder that forgets to tick its task', () => {

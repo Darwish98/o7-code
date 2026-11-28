@@ -12,6 +12,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/** The session-to-thread map in Agent Ship's codex-threads.json (older files are the map alone). */
+const sessionsOf = (v) => (v && typeof v.threads === 'object' ? v.threads : v) ?? {}
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const CDP_PORT = 9336
 const HOOK_PORT = 8993
@@ -156,7 +159,7 @@ try {
   if (process.env.REAL_CODEX) {
     console.log('   real Codex answered:', JSON.stringify(first), '\n   plan now:', JSON.stringify(fs.readFileSync(path.join(project, 'planning', 'PLAN.md'), 'utf8')))
     // Live's view of that real step, read from the log the real Codex wrote.
-    const real = Object.keys(JSON.parse(fs.readFileSync(path.join(userData, 'codex-threads.json'), 'utf8'))).find((k) => k !== 'live-session-1')
+    const real = Object.keys(sessionsOf(JSON.parse(fs.readFileSync(path.join(userData, 'codex-threads.json'), 'utf8')))).find((k) => k !== 'live-session-1')
     const seen = real ? await evalJs(`window.agentShip.readMind(${JSON.stringify(real)})`) : null
     console.log(`   Live sees the real step: model=${seen?.model} steps=${seen?.steps?.length}`)
     for (const st of seen?.steps ?? []) console.log(`     ${st.kind} ${st.tool ?? ''} ${(st.text || '(thought, no words kept)').replace(/\s+/g, ' ').slice(0, 90)}${st.ok === false ? ' ✗' : ''}`)

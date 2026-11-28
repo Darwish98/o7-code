@@ -13,6 +13,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/** The session-to-thread map in Agent Ship's codex-threads.json (older files are the map alone). */
+const sessionsOf = (v) => (v && typeof v.threads === 'object' ? v.threads : v) ?? {}
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const minutes = Number(process.argv[process.argv.indexOf('--minutes') + 1]) || 25
 const CDP_PORT = 9337
@@ -126,7 +129,7 @@ try {
     testsPass = false
   }
   check(testsPass, 'npm test passes on main')
-  const threads = fs.existsSync(path.join(userData, 'codex-threads.json')) ? Object.keys(JSON.parse(fs.readFileSync(path.join(userData, 'codex-threads.json'), 'utf8'))).length : 0
+  const threads = fs.existsSync(path.join(userData, 'codex-threads.json')) ? Object.keys(sessionsOf(JSON.parse(fs.readFileSync(path.join(userData, 'codex-threads.json'), 'utf8')))).length : 0
   check(threads >= 2, `the steps ran in Codex (${threads} Codex sessions)`)
   const toClaude = (fs.existsSync(claudeAsked) ? fs.readFileSync(claudeAsked, 'utf8') : '').split('\n----\n').filter((x) => x.trim() && !/single word OK/.test(x))
   check(toClaude.length === 0, `no step went to Claude${toClaude.length ? ` (${toClaude.length}: ${JSON.stringify(toClaude[0].slice(0, 120))})` : ''}`)

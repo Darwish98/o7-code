@@ -7,7 +7,7 @@
 // - There is no per-tool allow-list and no dollar cap. Containment is Codex's sandbox: read-only for a
 //   reading step, workspace-write (the step's own folder, no network) for an editing one. No network also
 //   means no `git push` and no `gh`, which Agent Ship alone may do. Money is counted from the tokens Codex
-//   reports, at an estimated price; a step is stopped once it reports more than it may spend.
+//   reports, at OpenAI's rate for the model that runs; a step is stopped once it reports more than it may spend.
 // - Effort maps to Codex's reasoning effort; the router's tiers are Claude's model names, so Codex runs its
 //   own default model at the effort the step needs, unless the person named a model in settings.
 import { spawn } from 'node:child_process'
@@ -64,6 +64,40 @@ export function codexMcpArgs(mcpConfig?: string): string[] {
     out.push('-c', `mcp_servers.${name}.default_tools_approval_mode="approve"`)
   }
   return out
+}
+
+/**
+ * Agent Ship's skills (the brain: test first, verify before done, check in a browser...) for a Codex step, as an
+ * index: each skill's name, when to use it, and the full path to its SKILL.md, read when it applies. Claude Code
+ * loads them as a plugin; Codex only finds skills in the project's own folders or the person's home, and writing
+ * there would put them in the agent's commits or change the person's own Codex. Codex can read anywhere, even in
+ * its read-only sandbox, so nothing is copied.
+ */
+const skillIndexes = new Map<string, string[]>()
+export function codexSkillsIndex(pluginDirs: readonly string[]): string {
+  const lines: string[] = []
+  for (const dir of pluginDirs) {
+    let known = skillIndexes.get(dir)
+    if (!known) {
+      known = []
+      const root = path.join(dir, 'skills')
+      for (const name of fs.existsSync(root) ? fs.readdirSync(root).sort() : []) {
+        const file = path.join(root, name, 'SKILL.md')
+        if (!fs.existsSync(file)) continue
+        const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(fs.readFileSync(file, 'utf8'))?.[1] ?? ''
+        const field = (k: string): string => new RegExp(`^${k}:\\s*(.+)$`, 'm').exec(head)?.[1]?.trim().replace(/^["']|["']$/g, '') ?? ''
+        if (field('name') && field('description')) known.push(`- ${field('name')}: ${field('description')} (${file})`)
+      }
+      skillIndexes.set(dir, known)
+    }
+    lines.push(...known)
+  }
+  if (!lines.length) return ''
+  // "When one applies" was read as optional: a real Codex builder had this list and opened none of them.
+  return [
+    "Agent Ship's skills, ways of working proven for this kind of step. Before your first change, pick every one whose \"Use when\" fits this step (a building step usually fits several), read each one's whole SKILL.md with a shell command, and follow them. Name the ones you followed in your answer:",
+    ...lines
+  ].join('\n')
 }
 
 /** The arguments for one step. The prompt goes on stdin (`-`), never on the command line. */
@@ -169,13 +203,38 @@ export function readCodexLine(line: string): CodexLine {
   return {}
 }
 
+/** Dollars per million tokens: fresh input, cached input, output. */
+export type CodexPrice = { input: number; cached: number; output: number }
+
 /**
- * Estimated price per million tokens. With a ChatGPT plan a step costs nothing extra; the estimate is still
- * counted, so a run's limit and a step's cap stop runaway work the same way for every company.
+ * The price for a model nobody has published a rate for. Cautious on purpose: between Sol and Astra, so an
+ * unknown model's step is stopped early rather than late.
  */
-export const CODEX_PRICE = { input: 1.25, cached: 0.125, output: 10 }
-export const codexCost = (u: { input: number; cached: number; output: number }): number =>
-  (Math.max(0, u.input - u.cached) * CODEX_PRICE.input + u.cached * CODEX_PRICE.cached + u.output * CODEX_PRICE.output) / 1e6
+export const CODEX_PRICE: CodexPrice = { input: 1.25, cached: 0.125, output: 10 }
+
+/**
+ * OpenAI's own rates (learn.chatgpt.com/docs/pricing, November 2026), most specific first. The page gives GPT-6.2
+ * Astra and GPT-6.2 Sol in dollars and the rest in credits; GPT-6.2 Sol is both 50 credits and $2 per million input,
+ * so a credit is $0.04. A model of a family with no rate of its own is priced as its family.
+ */
+const CODEX_RATES: readonly (readonly [RegExp, CodexPrice])[] = [
+  [/astra/i, { input: 8, cached: 0.4, output: 40 }], // GPT-6.2 Astra
+  [/^gpt-6-sol\b/i, { input: 2, cached: 0.2, output: 10 }], // 50 / 5 / 250 credits
+  [/sol/i, { input: 2, cached: 0.1, output: 10 }], // GPT-6.2 Sol
+  [/^gpt-5\.6-luna\b/i, { input: 0.2, cached: 0.02, output: 1.2 }], // 5 / 0.5 / 30 credits
+  [/luna/i, { input: 0.1, cached: 0.01, output: 0.5 }] // GPT-6 Luna: 2.5 / 0.25 / 12.5 credits
+]
+
+/**
+ * What a model costs. With a ChatGPT plan a step costs nothing extra; the estimate is still counted, so a run's
+ * limit and a step's cap stop runaway work the same way for every company.
+ */
+export function codexPrice(model: string | undefined): CodexPrice {
+  return CODEX_RATES.find(([re]) => model && re.test(model))?.[1] ?? CODEX_PRICE
+}
+
+export const codexCost = (u: { input: number; cached: number; output: number }, price: CodexPrice = CODEX_PRICE): number =>
+  (Math.max(0, u.input - u.cached) * price.input + u.cached * price.cached + u.output * price.output) / 1e6
 
 /** Codex is signed out: only the person can sign in again. */
 export const CODEX_SIGNED_OUT = /not logged in|please (run )?`?codex login|unauthori[sz]ed|401|invalid api key|authentication/i
@@ -228,15 +287,50 @@ function withPath(env: NodeJS.ProcessEnv, p: string | undefined): NodeJS.Process
   return out
 }
 
-/** Which Codex thread each engine session is, kept across restarts so a stopped step can carry on. */
+type Usage = { input: number; cached: number; output: number }
+
+/**
+ * What one run of a thread used. Codex reports a resumed thread's running total, not the turn's own (a builder
+ * told to keep going was charged both its turns again: 3.0M, then 8.2M for the two together), so a run of a thread
+ * seen before is charged what grew since. A total smaller than the last one is taken as the turn's own.
+ */
+export function usageSince(total: Usage, before: Usage | undefined): Usage {
+  if (!before || total.input < before.input) return total
+  return { input: Math.max(0, total.input - before.input), cached: Math.max(0, total.cached - before.cached), output: Math.max(0, total.output - before.output) }
+}
+
+/** Billed tokens, as for Claude: what was read fresh and written. Codex's input counts its cache reads too. */
+export const codexTokens = (u: Usage): number => Math.max(0, u.input - u.cached) + u.output
+
+/**
+ * Which Codex thread each engine session is, kept across restarts so a stopped step can carry on, and the running
+ * total each thread last reported.
+ */
 class Threads {
   private map: Record<string, string> = {}
+  private totals: Record<string, Usage> = {}
   constructor(private readonly file?: string) {
     try {
-      if (file && fs.existsSync(file)) this.map = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, string>
+      if (file && fs.existsSync(file)) {
+        const v = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>
+        // Older files are the session map alone.
+        if (v && typeof v.threads === 'object') {
+          this.map = (v.threads ?? {}) as Record<string, string>
+          this.totals = (v.totals ?? {}) as Record<string, Usage>
+        } else this.map = v as Record<string, string>
+      }
     } catch {
       this.map = {}
     }
+  }
+  total(thread: string): Usage | undefined {
+    return this.totals[thread]
+  }
+  setTotal(thread: string, u: Usage): void {
+    this.totals[thread] = u
+    const keys = Object.keys(this.totals)
+    for (const k of keys.slice(0, Math.max(0, keys.length - 2000))) delete this.totals[k]
+    this.save()
   }
   get(session: string): string | undefined {
     return this.map[session]
@@ -245,9 +339,12 @@ class Threads {
     this.map[session] = thread
     const keys = Object.keys(this.map)
     for (const k of keys.slice(0, Math.max(0, keys.length - 2000))) delete this.map[k]
+    this.save()
+  }
+  private save(): void {
     if (!this.file) return
     try {
-      fs.writeFileSync(this.file, JSON.stringify(this.map))
+      fs.writeFileSync(this.file, JSON.stringify({ threads: this.map, totals: this.totals }))
     } catch {
       // Kept in memory; only a restart loses it.
     }
@@ -263,6 +360,8 @@ export class CodexAdapter implements AgentAdapter {
       model?: () => string | undefined
       /** The efforts the model that will run takes (from Codex's model list), so a step never asks for one it refuses. */
       efforts?: () => readonly string[] | undefined
+      /** The model that will run (the one named in settings, else Codex's default), for pricing its tokens. */
+      runs?: () => string | undefined
       freshPath?: () => Promise<string | undefined>
       settleMs?: number
     } = {}
@@ -301,7 +400,7 @@ export class CodexAdapter implements AgentAdapter {
     // Codex's shell on Windows has been seen starting outside the folder (a file meant for it written to C:\):
     // the folder is named, in full, before anything else.
     const where = `You are working in the folder ${req.cwd}. Every file you read, create or change is inside it: use paths inside that folder.`
-    const prompt = [where, req.stableInstructions, req.prompt].filter(Boolean).join('\n\n')
+    const prompt = [where, codexSkillsIndex(req.pluginDirs ?? []), req.stableInstructions, req.prompt].filter(Boolean).join('\n\n')
     // Today's PATH on Windows, so Codex installed while Agent Ship is open is found.
     const fresh = await this.opts.freshPath?.()
     const [bin, ...prefix] = codexCommand(fresh)
@@ -322,6 +421,9 @@ export class CodexAdapter implements AgentAdapter {
       let message = ''
       let failed = ''
       const used = { input: 0, cached: 0, output: 0 }
+      const price = codexPrice(this.opts.runs?.() ?? this.opts.model?.())
+      /** The thread's running total as last reported: what a run is charged is what grew past it. */
+      let lastTotal = thread ? this.threads.total(thread) : undefined
       let over = false
       let timedOut = false
       let cancelled = false
@@ -348,11 +450,14 @@ export class CodexAdapter implements AgentAdapter {
         }
         if (r.said) req.onActivity?.(r.said)
         if (r.usage) {
-          used.input += r.usage.input
-          used.cached += r.usage.cached
-          used.output += r.usage.output
+          const grew = usageSince(r.usage, lastTotal)
+          lastTotal = r.usage
+          if (threadId && !req.ephemeral) this.threads.setTotal(threadId, r.usage)
+          used.input += grew.input
+          used.cached += grew.cached
+          used.output += grew.output
           // The cap, counted from what Codex reports: past it, the step stops.
-          if (req.maxUsd > 0 && codexCost(used) > req.maxUsd && !over) {
+          if (req.maxUsd > 0 && codexCost(used, price) > req.maxUsd && !over) {
             over = true
             killTree(child.pid)
           }
@@ -392,8 +497,8 @@ export class CodexAdapter implements AgentAdapter {
         if (finished) return
         void stopDescendants(child.pid, startedAt)
         if (partial.trim()) onLine(partial)
-        const costUsd = codexCost(used)
-        const tokens = used.input + used.output
+        const costUsd = codexCost(used, price)
+        const tokens = codexTokens(used)
         const common = { ...base, costUsd, tokens, sessionId: req.sessionId }
         if (cancelled) return done({ ...common, cancelled: true, error: 'Cancelled.' })
         if (timedOut) return done({ ...common, timedOut: true, error: 'Timed out.' })

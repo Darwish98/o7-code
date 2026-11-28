@@ -114,6 +114,8 @@ const gateConfig = z.object({
   agentRoute: routeSchema.optional(),
   /** check = agent: MCP servers the judge may use, e.g. a browser to look at what was built. */
   agentMcp: z.array(z.enum(['docs', 'browser'])).max(4).optional(),
+  /** check = agent: Agent Ship starts the app for the judge, as `serve` does for an agent step ({{running}}). */
+  agentServe: z.boolean().optional(),
   /** check = agent: a "not done" goes back to the step before as a REPAIR (its own session resumes with
    *  the reason), instead of starting it afresh. A reviewer, rather than a loop's stopping test. */
   repairOnFail: z.boolean().optional(),

@@ -39,6 +39,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
+/** The session-to-thread map in Agent Ship's codex-threads.json (older files are the map alone). */
+const sessionsOf = (v) => (v && typeof v.threads === 'object' ? v.threads : v) ?? {}
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(name)
@@ -729,7 +732,8 @@ try {
     console.log('--- what the router chose\n' + runs.flatMap((r) => r.started.map((x) => `${r.flow} ${x.node}: ${x.model} ${x.effort} (${x.why})`)).join('\n'))
     const slice = state.tasks.find((t) => t.id === '1')
     if (QUALITY === 'balanced')
-      check(CODEX ? /^Codex .+ · xhigh$/.test(slice.model ?? '') : slice.model === 'Opus · xhigh', `the first usable version was built on the strongest model at xhigh (${slice.model})`)
+      // xhigh, or high when the planner sized it small (a whole calculator as the first version).
+      check(CODEX ? /^Codex .+ · x?high$/.test(slice.model ?? '') : /^Opus · x?high$/.test(slice.model ?? ''), `the first usable version was built on the strongest model at high or more (${slice.model})`)
     check(runs.some((r) => r.flow === '__planqa__'), 'the result was tried out')
     check((state.qa?.round ?? 0) >= 1, `at least one look at the result (${state.qa?.round})`)
     console.log(`--- the last look: ${state.qa?.verdict}, works ${state.qa?.scores?.works}, looks ${state.qa?.scores?.looks}, feels ${state.qa?.scores?.feels}\n${state.qa?.summary}`)
@@ -760,7 +764,7 @@ try {
     check(leaked.length === 0, `no step went to Claude${leaked.length ? ` (${leaked.length}, first: ${JSON.stringify(leaked[0].slice(0, 160))})` : ''}`)
     let threads = 0
     try {
-      threads = Object.keys(JSON.parse(fs.readFileSync(path.join(userData, 'codex-threads.json'), 'utf8'))).length
+      threads = Object.keys(sessionsOf(JSON.parse(fs.readFileSync(path.join(userData, 'codex-threads.json'), 'utf8')))).length
     } catch {
       /* none */
     }

@@ -97,11 +97,37 @@ export function installCommand(dir: string): string {
   return 'npm install --include=dev --no-audit --no-fund --loglevel=error'
 }
 
-/** The real installer. */
-export const npmInstall: Installer = (dir, signal) =>
-  new Promise((resolve) => {
+/**
+ * npm itself crashed, not the project: an internal error from its dependency resolver. Seen with an old global npm
+ * (9.8) on a Vite 8 and Vitest 5 tree ("Cannot read properties of null (reading 'edgesOut')"), where npm 11 installs
+ * the same manifest cleanly.
+ */
+export function npmCrashed(output: string): boolean {
+  return /Cannot read propert(?:y|ies) of (?:null|undefined)|edgesOut|npm ERR! Exit handler never called/.test(output)
+}
+
+/**
+ * The real installer. When npm crashes in its peer resolver it is tried once more without peer resolution
+ * (`--legacy-peer-deps`), which gets past those crashes; a builder should never spend its turns on npm's bugs.
+ */
+export const npmInstall: Installer = async (dir, signal) => {
+  const cmd = installCommand(dir)
+  const first = await runInstall(cmd, dir, signal)
+  if (first.ok || !cmd.startsWith('npm ') || !npmCrashed(first.output) || signal.aborted) return first
+  const again = await runInstall(`${cmd} --legacy-peer-deps`, dir, signal)
+  if (again.ok) return again
+  return {
+    ok: false,
+    output: `${again.output}
+
+npm itself crashed while installing, twice (also with --legacy-peer-deps): a bug in this computer's npm, not in the project's code. Updating npm (npm install -g npm@latest) usually fixes it.`
+  }
+}
+
+function runInstall(command: string, dir: string, signal: AbortSignal): Promise<InstallResult> {
+  return new Promise((resolve) => {
     let buf = ''
-    const child = spawn(installCommand(dir), {
+    const child = spawn(command, {
       cwd: dir,
       shell: true,
       windowsHide: true,
@@ -127,6 +153,7 @@ export const npmInstall: Installer = (dir, signal) =>
     })
     child.on('close', (code) => end(code === 0))
   })
+}
 
 const installing = new Map<string, Promise<SyncResult>>()
 

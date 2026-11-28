@@ -51,8 +51,12 @@ describe('the model router', () => {
   it('thinks harder on a large task and less on a small one', () => {
     expect(route({ role: 'build', kind: 'feature', size: 'L' }).effort).toBe('xhigh')
     expect(route({ role: 'build', kind: 'feature', size: 'S' }).effort).toBe('medium')
-    // The first playable version is never rushed, and a small touch of feel still needs taste.
-    expect(route({ role: 'build', kind: 'slice', size: 'S' }).effort).toBe('xhigh')
+    // A small first version (a whole calculator) steps down to high, never below: taste still needs thought.
+    expect(route({ role: 'build', kind: 'slice', size: 'S' }).effort).toBe('high')
+    expect(route({ role: 'build', kind: 'slice', size: 'S' }).why).toContain('a small task')
+    expect(route({ role: 'build', kind: 'slice', size: 'M' }).effort).toBe('xhigh')
+    expect(route({ role: 'build', kind: 'slice', size: 'S', quality: 'fast' }).effort).toBe('high')
+    expect(route({ role: 'build', kind: 'slice', size: 'S', quality: 'best' }).effort).toBe('xhigh')
     expect(route({ role: 'build', kind: 'polish', size: 'S' }).effort).toBe('high')
     expect(route({ role: 'build', kind: 'ui', size: 'S' }).effort).toBe('high')
   })
