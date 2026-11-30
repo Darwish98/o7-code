@@ -190,7 +190,8 @@ Add a file.`)
     expect(codexPrice('gpt-6.2-sol')).toEqual({ input: 2, cached: 0.1, output: 10 })
     expect(codexPrice('gpt-6-sol')).toEqual({ input: 2, cached: 0.2, output: 10 })
     expect(codexPrice('gpt-6.2-astra')).toEqual({ input: 8, cached: 0.4, output: 40 })
-    expect(codexPrice('gpt-5.6-terra')).toEqual(CODEX_PRICE)
+    expect(codexPrice('gpt-5.6-terra')).toEqual({ input: 2, cached: 0.2, output: 12 })
+    expect(codexPrice('gpt-9-nova')).toEqual(CODEX_PRICE)
     expect(codexPrice(undefined)).toEqual(CODEX_PRICE)
     // The second real calculator run (0.5M fresh, 14M cached, 0.15M out on GPT-6 Luna): about 6.7 credits, $0.27.
     expect(codexCost({ input: 14_517_322, cached: 14_017_024, output: 154_689 }, codexPrice('gpt-6-luna'))).toBeCloseTo(0.267, 2)
@@ -199,6 +200,23 @@ Add a file.`)
     expect(luna.costUsd).toBeCloseTo((315 * 0.1 + 24448 * 0.01 + 122 * 0.5) / 1e6, 12)
     const unknown = await new CodexAdapter().run(step({ access: 'read' }))
     expect(unknown.costUsd).toBeCloseTo(codexCost({ input: 24763, cached: 24448, output: 122 }), 12)
+  })
+
+  it("runs each step on the rung of OpenAI's ladder its tier asks for, priced as that model, unless one is named", async () => {
+    const offered = [
+      { id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol', efforts: ['low', 'medium', 'high', 'xhigh'] },
+      { id: 'gpt-6-luna', name: 'GPT-6-Luna', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }
+    ]
+    const codex = new CodexAdapter({ ladder: () => offered })
+    const plan = await codex.run(step({ access: 'read', model: 'opus', effort: 'max' }))
+    expect(lastCall().args).toEqual(expect.arrayContaining(['-m', 'gpt-6.2-sol', 'model_reasoning_effort="xhigh"']))
+    expect(plan.costUsd).toBeCloseTo(codexCost({ input: 24763, cached: 24448, output: 122 }, codexPrice('gpt-6.2-sol')), 12)
+    const rename = await codex.run(step({ access: 'read', model: 'sonnet', effort: 'medium' }))
+    expect(lastCall().args).toEqual(expect.arrayContaining(['-m', 'gpt-6-luna', 'model_reasoning_effort="medium"']))
+    expect(rename.costUsd).toBeLessThan(plan.costUsd)
+    // A model named in settings runs every step.
+    await new CodexAdapter({ ladder: () => offered, model: () => 'gpt-6-luna' }).run(step({ access: 'read', model: 'opus' }))
+    expect(lastCall().args).toEqual(expect.arrayContaining(['-m', 'gpt-6-luna']))
   })
 
   it('is done when its turn is done, even if the process stays up after it', async () => {

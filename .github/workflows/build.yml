@@ -53,7 +53,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - run: npm install
+      # Exactly the versions in package-lock.json, so every installer is built from the same packages.
+      - run: npm ci
       # There is no plain `dist` script; each platform has its own (dist:mac, dist:win, dist:linux).
       - name: Build, and publish to the draft release for a tag
         env:

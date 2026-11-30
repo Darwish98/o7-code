@@ -2,15 +2,50 @@
 
 This is the working plan Autopilot (the Floor switch) builds from. It is a
 distilled, actionable TODO list, not the project's full record — that lives
-in [`STRATEGY.md`](STRATEGY.md) (the business: market, positioning, the SaaS
-model, what to stop doing; **read this first**), [`VISION.md`](VISION.md) (the critique of
+in [`STRATEGY.md`](STRATEGY.md) (where the product is going, what was learned, what
+comes next and what not to do; **read this first**), [`VISION.md`](VISION.md) (the critique of
 the board and Autopilot for teams, skills, the Live tab and the five-tab product),
 [`PLATFORM_PLAN.md`](PLATFORM_PLAN.md)
 (architecture, every phase's design decisions, the engineering evaluation) and
 [`FLOOR_DESIGN.md`](FLOOR_DESIGN.md) (the board UI). Read those for
 *why*; this file is *what's left*, in build order.
 
-## Now: from tool to product (2026-10-24, see STRATEGY.md §7)
+## Now (2026-11-30, see STRATEGY.md §4)
+
+The goal is the best harness, not a product to sell (since 2026-11-24). Items in build order.
+
+- [x] 30. **N1. Reproducible installs and CI that tests what ships.** `package-lock.json` is committed; both
+  workflows install with `npm ci`; a Linux failure fails CI; macOS runs the tests too.
+      Needs: none
+
+- [ ] 31. **N2. Agent Ship on a Mac.** macOS tests green in CI, then the `continue-on-error` line for it removed
+  from `.github/workflows/test.yml`; then one real run on a Mac (Try it, a plan task, stopping a run).
+  *Done when:* CI is green on macOS with it blocking, and the README's Limitations no longer say macOS was
+  never run.
+      Needs: 30
+
+- [ ] 32. **N3. Ready for three to five outside people.** A first-run check that Claude Code (or Codex) is
+  installed and signed in, with the one action that fixes it; a way to send what went wrong (the app's log,
+  with nothing from the person's code). Signing the Windows installer and notarising the Mac one need the
+  author's decision (Apple's is $99 a year). *Done when:* a fresh machine with nothing installed is led to a
+  first plan without help.
+      Needs: 31
+
+- [ ] 33. **N4. Carry on with the other company when one runs out.** When Claude's (or Codex's) window is used
+  up and the other company is signed in, new plan tasks start on it instead of waiting (asked once per plan,
+  not silently); a step that resumes a session still waits for its own company.
+      Needs: none
+
+- [ ] 34. **N5. What routing saved, remembered per project.** Each task's route, tries, outcome and cost kept per
+  project across runs, so later plans start where this project needed to; the receipt says what the plan cost
+  against the top model everywhere, and against its estimate.
+      Needs: none
+
+- [ ] 35. **N6. An advisor for Sonnet builders.** First check that Claude Code's `--advisor opus` works with a
+  subscription sign-in; only then route well-specified builds to Sonnet with Opus as the advisor.
+      Needs: none
+
+## Then: from tool to product (2026-10-24; the business goals behind it were set aside on 2026-11-24)
 
 The positioning is **proof, price and landing for every agent task**: a board
 where each card is a receipt (what was asked, what it cost, what proved it,
@@ -61,7 +96,8 @@ where it landed). Items in build order; the first two are done.
   derived by a pure, tested function and shown in the board header.
       Needs: 4
 
-- [ ] 6. **T5. A second agent: Codex CLI.** An adapter behind `src/main/engine/adapter.ts`
+- [x] 6. **T5. A second agent: Codex CLI.** (Done November 2026, more than asked: Codex per job in
+  Settings, Models; see CODEX.md.) An adapter behind `src/main/engine/adapter.ts`
   so a playbook step can name its runtime. *Done when:* an opt-in live test runs a
   one-agent flow on Codex, with cost recorded, and the board shows it like any run.
       Needs: 5
@@ -75,8 +111,8 @@ where it landed). Items in build order; the first two are done.
   ad-hoc session enters Needs you while the window is unfocused.
       Needs: 7
 
-- [ ] 9. **T8. Reproducible installs** (old backlog 14): commit `package-lock.json`,
-  `npm ci` in both workflows.
+- [x] 9. **T8. Reproducible installs** (old backlog 14): commit `package-lock.json`,
+  `npm ci` in both workflows. (Done as item 30.)
       Needs: 8
 
 - [ ] 10. **T9. Land through a pull request.** The Land dialog's default becomes "open a PR"
@@ -165,7 +201,7 @@ of these are in `PLATFORM_PLAN.md` §7 and §13.
 - [x] 28. **Q5. Trying the result out.** After everything lands, an Opus judge uses the product, scores works, looks and feels, and adds polish tasks, up to the rounds the chosen quality allows.
       Needs: 27
 
-- [ ] 29. **Q6. Prove it.** `scripts/eval-quality.mjs`: the same idea through one Claude session and through the pipeline, judged blind. The pipeline should win, or the app should default to one session.
+- [x] 29. **Q6. Prove it.** `scripts/eval-quality.mjs`: the same idea through one Claude session and through the pipeline, judged blind. The pipeline should win, or the app should default to one session. (Run in November 2026: about equal quality at 1.5 to 3 times the usage; the scripts were removed. Answered by building short chains of tasks in one session; see STRATEGY.md §3.)
       Needs: 28
 
 ## Items

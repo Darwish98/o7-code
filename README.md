@@ -53,9 +53,14 @@ limit you set.
   sandbox (read-only, or the step's folder with no network), never asks, and its spending is counted from the
   tokens it reports at OpenAI's published rate for the model that runs (a model with no published rate is
   priced cautiously); with a ChatGPT plan that costs nothing extra, and the estimate still stops runaway work.
-  **Second opinion** has a different company review each build than the one that built it. Codex's model can be
-  chosen from the models Codex offers the account (its own list); each step's effort is the highest that model takes,
-  up to what the step asked for. Claude's model stays chosen per step by the router. When Claude's usage runs out,
+  **Second opinion** has a different company review each build than the one that built it. The router picks a model
+  per step for every company: its tiers are Claude's (Haiku, Sonnet, Opus), and `src/shared/ladder.ts` turns each into
+  a rung of the other company's own ladder, from the models it offers the account today. On Codex (**Automatic**),
+  routine work runs on Luna and judgement (the plan, the first version, heavy review, QA) on the frontier model (Sol,
+  else Terra), never on one Codex marks legacy while a current one is offered, and never on a dearer rung than the step
+  asked for while a cheaper one is offered: on a free plan that is Luna for everything. A Codex model can also be
+  named in Settings, and then runs every step. Each step's effort is the highest its model takes, up to what the step
+  asked for, and its tokens are priced as the model that ran. When Claude's usage runs out,
   tasks another company builds keep starting; their Claude steps wait for the reset by themselves. A Codex step gets the
   same MCP servers a Claude step would (the browser for a reviewer, current docs), their tools approved for it, since
   nobody is there to approve them. It gets Agent Ship's skills too: Codex only finds skills in a project's or the

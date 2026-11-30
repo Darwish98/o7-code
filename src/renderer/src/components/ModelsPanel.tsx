@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type DragEvent, type JSX } from 'react'
 import { PROVIDERS, providerInfo, type Job, type ModelSettings, type ProviderId } from '../../../shared/providers'
+import { describeOpenaiLadder, openaiModelFor } from '../../../shared/ladder'
 import { Icon } from './Icon'
 
 type State = 'ready' | 'signed-out' | 'missing' | 'unknown' | 'coming'
@@ -161,7 +162,7 @@ export function ModelsPanel({ onClose }: { onClose: () => void }): JSX.Element {
                 )}
                 {p.id === 'openai' && works && codexModels.length > 0 && (
                   <button type="button" className={`mdl-pill${shelf === 'openai' ? ' mdl-pill-on' : ''}`} aria-expanded={shelf === 'openai'} onClick={() => setShelf((s) => (s === 'openai' ? null : 'openai'))}>
-                    {chosenCodex?.name ?? 'Default model'} <Icon name="chevron" size={10} />
+                    {chosenCodex?.name ?? 'Automatic'} <Icon name="chevron" size={10} />
                   </button>
                 )}
               </div>
@@ -172,7 +173,7 @@ export function ModelsPanel({ onClose }: { onClose: () => void }): JSX.Element {
         {/* The shelf: the models a company offers, with how hard each can think. */}
         {shelf === 'openai' && (
           <div className="mdl-shelf" role="radiogroup" aria-label="Codex model">
-            {[{ id: '', name: `Codex's default`, description: `Whatever Codex picks: today ${codexModels[0]?.name ?? 'its first model'}.`, efforts: codexModels[0]?.efforts ?? [] }, ...codexModels].map((m) => {
+            {[{ id: '', name: 'Automatic', description: describeOpenaiLadder(codexModels), efforts: (openaiModelFor('opus', codexModels) ?? codexModels[0])?.efforts ?? [] }, ...codexModels].map((m) => {
               const on = (settings.models.openai ?? '') === m.id
               const depth = Math.max(0, ...m.efforts.map((e) => EFFORT_ORDER.indexOf(e)))
               return (

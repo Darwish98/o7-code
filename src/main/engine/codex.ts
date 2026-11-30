@@ -8,8 +8,9 @@
 //   reading step, workspace-write (the step's own folder, no network) for an editing one. No network also
 //   means no `git push` and no `gh`, which Agent Ship alone may do. Money is counted from the tokens Codex
 //   reports, at OpenAI's rate for the model that runs; a step is stopped once it reports more than it may spend.
-// - Effort maps to Codex's reasoning effort; the router's tiers are Claude's model names, so Codex runs its
-//   own default model at the effort the step needs, unless the person named a model in settings.
+// - The router's tiers are Claude's model names: each becomes a rung of OpenAI's own ladder (shared/ladder.ts),
+//   from the models Codex offers this account, at the effort the step needs. A model the person named in
+//   settings runs every step instead.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -18,6 +19,7 @@ import type { AgentAdapter, StepRequest, StepResult } from './adapter'
 import { killTree } from './adapter'
 import { stopDescendants, treeEnv } from './strays'
 import { projectEnv } from './env'
+import { codexModelFor, type LadderModel } from '../../shared/ladder'
 
 /** Codex's reasoning effort for a step: its own effort if it has one, else from the router's tier. */
 const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
@@ -221,6 +223,7 @@ const CODEX_RATES: readonly (readonly [RegExp, CodexPrice])[] = [
   [/astra/i, { input: 8, cached: 0.4, output: 40 }], // GPT-6.2 Astra
   [/^gpt-6-sol\b/i, { input: 2, cached: 0.2, output: 10 }], // 50 / 5 / 250 credits
   [/sol/i, { input: 2, cached: 0.1, output: 10 }], // GPT-6.2 Sol
+  [/terra/i, { input: 2, cached: 0.2, output: 12 }], // GPT-5.6 Terra: 50 / 5 / 300 credits
   [/^gpt-5\.6-luna\b/i, { input: 0.2, cached: 0.02, output: 1.2 }], // 5 / 0.5 / 30 credits
   [/luna/i, { input: 0.1, cached: 0.01, output: 0.5 }] // GPT-6 Luna: 2.5 / 0.25 / 12.5 credits
 ]
@@ -360,8 +363,10 @@ export class CodexAdapter implements AgentAdapter {
       model?: () => string | undefined
       /** The efforts the model that will run takes (from Codex's model list), so a step never asks for one it refuses. */
       efforts?: () => readonly string[] | undefined
-      /** The model that will run (the one named in settings, else Codex's default), for pricing its tokens. */
+      /** Codex's default model, for pricing a step the ladder had no model for. */
       runs?: () => string | undefined
+      /** The models Codex offers this account, its default first: each step's tier picks its rung from these. */
+      ladder?: () => readonly LadderModel[]
       freshPath?: () => Promise<string | undefined>
       settleMs?: number
     } = {}
@@ -404,7 +409,9 @@ export class CodexAdapter implements AgentAdapter {
     // Today's PATH on Windows, so Codex installed while Agent Ship is open is found.
     const fresh = await this.opts.freshPath?.()
     const [bin, ...prefix] = codexCommand(fresh)
-    const args = [...prefix, ...buildCodexArgs(req, { thread, schemaFile, lastFile, model: this.opts.model?.(), efforts: this.opts.efforts?.() })]
+    // The model for this step: the one named in settings, else the rung of OpenAI's ladder its tier asks for.
+    const pick = codexModelFor(req.model, this.opts.model?.(), this.opts.ladder?.() ?? [])
+    const args = [...prefix, ...buildCodexArgs(req, { thread, schemaFile, lastFile, model: pick?.id, efforts: pick?.efforts ?? this.opts.efforts?.() })]
 
     return new Promise((resolve) => {
       const startedAt = Date.now()
@@ -421,7 +428,7 @@ export class CodexAdapter implements AgentAdapter {
       let message = ''
       let failed = ''
       const used = { input: 0, cached: 0, output: 0 }
-      const price = codexPrice(this.opts.runs?.() ?? this.opts.model?.())
+      const price = codexPrice(pick?.id ?? this.opts.runs?.())
       /** The thread's running total as last reported: what a run is charged is what grew past it. */
       let lastTotal = thread ? this.threads.total(thread) : undefined
       let over = false

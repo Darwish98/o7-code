@@ -55,6 +55,7 @@ import { UsageGate, waitingAdapter } from './engine/usageGate'
 import type { PlanUsage } from '../shared/usageLimit'
 import { PlanRunner } from './planRunner'
 import { describeRoute, parseQuality } from '../shared/router'
+import { codexModelFor } from '../shared/ladder'
 import { commitPaths, initRepo, inspectProject, projectRoot } from './projectSetup'
 import { DIRECTION_FILE, OVERVIEW_FILE, PLANNING_DIR } from '../shared/planTemplate'
 import { parsePlan } from '../shared/planGraph'
@@ -100,6 +101,8 @@ const codexAdapter = (): CodexAdapter =>
       return (list.find((m) => m.id === models().models.openai) ?? list[0])?.efforts
     },
     runs: () => models().models.openai || codexModels()[0]?.id,
+    // Automatic: each step's tier picks its rung of OpenAI's ladder from what this account offers.
+    ladder: () => codexModels(),
     freshPath: currentPath
   }))
 
@@ -1047,8 +1050,8 @@ app.whenReady().then(() => {
     modelLabel: (pick) => {
       if (providerFor(models(), 'build') !== 'openai') return describeRoute(pick)
       const list = codexModels()
-      const m = list.find((x) => x.id === models().models.openai) ?? list[0]
-      return `Codex ${m?.name ?? models().models.openai ?? 'default'} · ${codexEffort({ model: pick.model, effort: pick.effort }, m?.efforts)}`
+      const m = codexModelFor(pick.model, models().models.openai, list) ?? list[0]
+      return `Codex ${m?.name ?? m?.id ?? 'default'} · ${codexEffort({ model: pick.model, effort: pick.effort }, m?.efforts)}`
     },
     buildersOutUntil: () => (providerFor(models(), 'build') === 'anthropic' ? usageGate : codexGate)?.current()?.until ?? null,
     engine,
