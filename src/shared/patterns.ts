@@ -3,8 +3,10 @@
 // re-expressed as data the engine runs.
 import { DESIGN_FILE, DIRECTION_FILE, OVERVIEW_FILE, PLAN_FILE, PLAN_RULES, PLANNING_DIR, templateForPrompt } from './planTemplate'
 import { SCHEMA_VERSION } from './blueprint'
-import type { Quality, TaskKind, TaskSize } from './router'
+import type { ModelTier, Quality, TaskKind, TaskSize } from './router'
+import { FIXED_MODELS } from '../../config/models'
 import type { Blueprint, BlueprintEdge, BlueprintNode, RouteConfig } from './schema'
+import { ROUNDS } from '../../config/limits'
 
 const at = (col: number, row = 0): { x: number; y: number } => ({ x: col * 290, y: row * 170 })
 
@@ -42,7 +44,7 @@ const agent = (
     maxUsd?: number
     tools?: string[]
     /** Roles that only read and judge do not need the most capable model. */
-    model?: 'default' | 'opus' | 'sonnet' | 'haiku' | 'fable'
+    model?: 'default' | ModelTier
   } = {}
 ): BlueprintNode => ({
   id,
@@ -114,7 +116,7 @@ export interface LandOptions {
 }
 
 /** How many times a failing merged result is repaired before landing gives up. */
-export const LAND_REPAIR_ATTEMPTS = 2
+export const LAND_REPAIR_ATTEMPTS = ROUNDS.landRepairs
 
 /** The brief for the agent that repairs a merged result whose tests fail. It
  *  works in the scratch copy, so nothing it does touches the base branch
@@ -246,7 +248,7 @@ const PIPELINE: Blueprint = {
   nodes: [
     trigger(),
     agent('plan', 'Planner', 'Write a short, concrete implementation plan for: {{task}}', 1, {
-      model: 'sonnet',
+      model: FIXED_MODELS.reader,
       maxTokens: 150_000,
       maxUsd: 0.5
     }),
@@ -269,7 +271,7 @@ const PIPELINE: Blueprint = {
       'Reviewer',
       'Review the change on this branch for correctness and risk. Summarise your verdict.\n\nThe builder said:\n{{build.result}}',
       4,
-      { model: 'sonnet', maxTokens: 200_000, maxUsd: 0.5 }
+      { model: FIXED_MODELS.reader, maxTokens: 200_000, maxUsd: 0.5 }
     )
   ],
   edges: [
@@ -447,7 +449,7 @@ const AUTOPILOT_CHECK_PROMPT = [
 export const AUTOPILOT_VERSION = 8
 
 /** The most sessions one Autopilot run starts. The real guards are the person's spending limit and the stall stop (two sessions that finish nothing). */
-const AUTOPILOT_MAX_PASSES = 40
+const AUTOPILOT_MAX_PASSES = ROUNDS.autopilotPasses
 
 /**
  * What the builder may run: a normal shell in its own branch's directory. A list of allowed
@@ -503,7 +505,7 @@ const AUTOPILOT: Blueprint = {
       // The separate evaluator: a fresh, read-only agent reads the diff against the ticked tasks and the
       // project's lessons. "No" is a repair of the builder's own session, not a fresh start.
       id: 'review', kind: 'gate', label: 'Independent review', position: at(2.5), budget: { maxRetries: 3, maxUsd: 0.6 },
-      config: { check: 'agent', repairOnFail: true, command: '', instructions: '', agentPrompt: AUTOPILOT_REVIEW_PROMPT, agentModel: 'sonnet', agentTools: REVIEWER_TOOLS }
+      config: { check: 'agent', repairOnFail: true, command: '', instructions: '', agentPrompt: AUTOPILOT_REVIEW_PROMPT, agentModel: FIXED_MODELS.reader, agentTools: REVIEWER_TOOLS }
     },
     { id: 'merge', kind: 'merge', label: 'Merge into the base branch', position: at(3), budget: { maxUsd: 1 }, config: { baseBranch: '{{base}}', resolveConflicts: true, resolverPrompt: RESOLVER_PROMPT } },
     {
@@ -527,7 +529,7 @@ const AUTOPILOT: Blueprint = {
       // Only asked once the checklist says everything is done: an independent look at
       // whether it really is. The builder ticking its own box is not proof.
       id: 'plancheck', kind: 'gate', label: 'Plan fully done?', position: at(7), budget: { maxRetries: 3, maxUsd: 0.3 },
-      config: { check: 'agent', command: '', instructions: '', agentPrompt: AUTOPILOT_CHECK_PROMPT, agentModel: 'sonnet', agentTools: [] }
+      config: { check: 'agent', command: '', instructions: '', agentPrompt: AUTOPILOT_CHECK_PROMPT, agentModel: FIXED_MODELS.reader, agentTools: [] }
     }
   ],
   edges: [
@@ -716,7 +718,7 @@ export function buildTaskBlueprint(o: TaskBuildOptions = {}): Blueprint {
       {
         id: 'review', kind: 'gate', label: 'Independent review', position: at(2.5), budget: { maxRetries: 3, maxUsd: (heavy ? 1.5 : 0.8) * n, maxMinutes: 20 },
         config: {
-          check: 'agent', repairOnFail: true, command: '', instructions: '', agentPrompt: TASK_REVIEW_PROMPT, agentModel: 'sonnet',
+          check: 'agent', repairOnFail: true, command: '', instructions: '', agentPrompt: TASK_REVIEW_PROMPT, agentModel: FIXED_MODELS.reader,
           agentTools: TASK_REVIEWER_TOOLS, agentRoute: routeOf('review'),
           // Agent Ship starts the app for the reviewer: Codex's read-only sandbox cannot run Vite itself.
           ...(o.ui ? { agentMcp: ['browser' as const], agentServe: true } : {})

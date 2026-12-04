@@ -37,7 +37,7 @@ function said(s: UpdateState): string {
  * between them fills while the new version downloads. One action at a time, and a switch to do it all by
  * itself when Agent Ship starts.
  */
-export function UpdatesPanel({ onClose }: { onClose: () => void }): JSX.Element {
+export function UpdatesPanel(): JSX.Element {
   const s = useUpdateState()
   // Opening the panel looks again, unless it looked a moment ago or is busy.
   useEffect(() => {
@@ -46,13 +46,7 @@ export function UpdatesPanel({ onClose }: { onClose: () => void }): JSX.Element 
     })
   }, [])
 
-  if (!s) {
-    return (
-      <div className="modal" role="dialog" aria-modal="true" aria-label="Updates">
-        <div className="modal-box upd">Loading…</div>
-      </div>
-    )
-  }
+  if (!s) return <div className="upd">Loading…</div>
   const fresh = s.status === 'available' || s.status === 'downloading' || s.status === 'ready'
   const fill = s.status === 'downloading' ? (s.progress ?? 0) : s.status === 'ready' ? 1 : 0
   const notes = (s.notes ?? '')
@@ -62,12 +56,8 @@ export function UpdatesPanel({ onClose }: { onClose: () => void }): JSX.Element 
     .slice(0, 6)
 
   return (
-    <div className="modal" role="dialog" aria-modal="true" aria-label="Updates" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box upd">
-        <h3>
-          <Icon name="retry" size={16} /> Updates
-        </h3>
-
+    <div className="upd" aria-label="Updates">
+      <div>
         <div className={`upd-line${fresh ? ' upd-fresh' : ''}`} role="img" aria-label={`You have ${s.current}${s.latest ? `, the newest is ${s.latest}` : ''}`}>
           <div className="upd-stop">
             <span className="upd-dot upd-dot-now" />
@@ -122,12 +112,6 @@ export function UpdatesPanel({ onClose }: { onClose: () => void }): JSX.Element 
           </span>
           <input type="checkbox" role="switch" checked={s.auto} onChange={(e) => void window.agentShip.setAutoUpdate(e.target.checked)} />
         </label>
-
-        <div className="modal-actions">
-          <button type="button" className="btn" onClick={onClose}>
-            Done
-          </button>
-        </div>
       </div>
     </div>
   )

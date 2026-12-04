@@ -149,8 +149,13 @@ Why it is built this way: [`planning/ADR-001-plan-map.md`](planning/ADR-001-plan
 
 ## Developing
 
+Models, prices, routing tables, cost estimates, the AI companies and every limit live in [`config/`](config/):
+data only, a comment on each value, checked by the typecheck and `config/config.test.ts`. Its README says what to
+change when a new model comes out. A person can change most of them in the app too (**Settings**, the gear at the
+foot of the rail, **Advanced**): saved apart, checked, and applied on the next start.
+
 ```bash
-npm install
+npm ci                 # exactly the versions in package-lock.json
 npm run dev            # Electron + Vite with HMR
 npm run typecheck
 npm test               # unit and integration tests (fake CLI, real git repositories)

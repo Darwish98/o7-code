@@ -281,8 +281,8 @@ describe('routed steps', () => {
 describe('the CLI arguments for routing', () => {
   it('names the fallback models, and keeps server tools out of the built-in tool list', () => {
     const lean = { ...NO_LEAN, tools: true, fallback: true }
-    const args = buildClaudeArgs({ prompt: 'x', cwd: '.', sessionId: 's', resume: false, model: 'fable', fallbackModels: ['opus', 'sonnet'], access: 'read', tools: ['Bash(npm run *)', 'mcp__playwright'], maxUsd: 1, jsonSchema: '', env: {}, timeoutMs: 1, signal: new AbortController().signal, mcpConfig: '{}' }, lean)
-    expect(args.join(' ')).toContain('--fallback-model opus,sonnet')
+    const args = buildClaudeArgs({ prompt: 'x', cwd: '.', sessionId: 's', resume: false, model: 'opus', fallbackModels: ['sonnet'], access: 'read', tools: ['Bash(npm run *)', 'mcp__playwright'], maxUsd: 1, jsonSchema: '', env: {}, timeoutMs: 1, signal: new AbortController().signal, mcpConfig: '{}' }, lean)
+    expect(args.join(' ')).toContain('--fallback-model sonnet')
     const tools = args.slice(args.indexOf('--tools') + 1, args.indexOf('--permission-mode'))
     // A step with Bash can stop the server it starts: a headless session waits for every background task.
     expect(tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'TaskOutput', 'TaskStop', 'ToolSearch'])

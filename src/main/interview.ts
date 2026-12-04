@@ -21,10 +21,11 @@ import {
 } from '../shared/interview'
 import { PLAN_RULES, PLAN_TEMPLATE, templateForPrompt } from '../shared/planTemplate'
 import { route, type Quality } from '../shared/router'
+import { MONEY, ROUNDS } from '../../config/limits'
 
 /** The whole interview, the planner's pass included. A plan is the cheapest place to buy quality. */
-export const INTERVIEW_CAP_USD = 8
-export const INTERVIEW_MAX_TURNS = 14
+export const INTERVIEW_CAP_USD = MONEY.interviewCapUsd
+export const INTERVIEW_MAX_TURNS = ROUNDS.interviewTurns
 /** A turn is never started with less than this left, as the run engine does. */
 const MIN_TURN_USD = 0.02
 const MAX_ANSWER_CHARS = 8_000

@@ -9,7 +9,7 @@ describe('the model router', () => {
     expect(route({ role: 'qa' })).toMatchObject({ model: 'opus', effort: 'high' })
   })
 
-  it('at Best, uses the latest Opus at its most thorough where it matters, and never Fable', () => {
+  it('at Best, uses the latest Opus at its most thorough where it matters, and nothing above it', () => {
     expect(route({ role: 'planner', quality: 'best' })).toMatchObject({ model: 'opus', effort: 'max' })
     expect(route({ role: 'build', kind: 'slice', quality: 'best' })).toMatchObject({ model: 'opus', effort: 'max' })
     expect(route({ role: 'director', quality: 'best' })).toMatchObject({ model: 'opus', effort: 'xhigh' })
@@ -18,12 +18,10 @@ describe('the model router', () => {
     const kinds = ['slice', 'core', 'integration', 'ui', 'polish', 'feature', 'mechanical'] as const
     for (const quality of ['fast', 'balanced', 'best'] as const) {
       for (const attempt of [1, 2, 3, 6]) {
-        for (const role of roles) expect(route({ role, quality, attempt }).model).not.toBe('fable')
-        for (const kind of kinds) for (const role of ['build', 'review'] as const) expect(route({ role, kind, quality, attempt, size: 'L' }).model).not.toBe('fable')
+        for (const role of roles) expect(['haiku', 'sonnet', 'opus']).toContain(route({ role, quality, attempt }).model)
+        for (const kind of kinds) for (const role of ['build', 'review'] as const) expect(['haiku', 'sonnet', 'opus']).toContain(route({ role, kind, quality, attempt, size: 'L' }).model)
       }
     }
-    // Not even when a project learned it needed more than Opus before.
-    expect(route({ role: 'build', kind: 'core', quality: 'best', floor: { model: 'fable', effort: 'high' } }).model).toBe('opus')
   })
 
   it('builds well-specified work on a cheaper model, and rote work cheaper still', () => {
@@ -102,7 +100,6 @@ describe('the model router', () => {
   })
 
   it('falls back to the model below, so a busy or missing model never stops a run', () => {
-    expect(fallbackFor('fable')).toEqual(['opus', 'sonnet'])
     expect(fallbackFor('opus')).toEqual(['sonnet'])
     expect(route({ role: 'planner', quality: 'best' }).fallback).toEqual(['sonnet'])
   })

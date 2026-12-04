@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseMind, type MindView } from '../shared/mind'
+import { CLAUDE } from '../../config/models'
 
 export interface SessionSummary {
   sessionId: string
@@ -32,15 +33,11 @@ export interface UsageWindow {
 }
 
 // Claude Code never records the model's context window in the transcript, so
-// these are assumptions, not readings. The UI treats them as a soft ceiling
-// and raises it if a session is observed exceeding it, so the gauge can't
-// silently read past 100%.
-const CONTEXT_LIMITS: Record<string, number> = {
-  'claude-opus-5': 1_000_000,
-  'claude-sonnet-5': 1_000_000,
-  'claude-haiku-4-5': 200_000
-}
-const DEFAULT_CONTEXT_LIMIT = 200_000
+// these are assumptions, not readings (config/models.ts). The UI treats them as
+// a soft ceiling and raises it if a session is observed exceeding it, so the
+// gauge can't silently read past 100%.
+const CONTEXT_LIMITS: Record<string, number> = CLAUDE.contextWindow
+const DEFAULT_CONTEXT_LIMIT = CLAUDE.defaultContextWindow
 
 export function contextLimitFor(model: string): number {
   if (!model) return DEFAULT_CONTEXT_LIMIT

@@ -34,6 +34,7 @@ const putUpdate = (patch: Partial<UpdateState>): UpdateState => {
 
 /** The mock's Settings, Models. */
 let mockModels: ModelSettings = { ...DEFAULT_MODEL_SETTINGS, jobs: { review: 'openai' } }
+let mockConfig: Record<string, number | string> = {}
 
 const projects: Project[] = [
   { id: 'p1', name: 'frontend-app', path: 'C:/dev/frontend-app' },
@@ -798,6 +799,10 @@ export function installDevMock(): void {
     },
     codexUsage: async () => ({ windows: [{ used: 0.05, resetsAt: Date.now() + 29 * 86_400_000, status: 'allowed', label: 'Month', minutes: 43_200 }], plan: 'free', at: Date.now() }),
     onCodexUsage: () => () => undefined,
+    configRunning: {},
+    savedConfig: async () => mockConfig,
+    saveConfig: async (changes) => ({ saved: (mockConfig = { ...changes }), rejected: [] }),
+    relaunch: async () => undefined,
     getModels: async () => mockModels,
     setModels: async (m) => (mockModels = m),
     modelStatus: async () => [

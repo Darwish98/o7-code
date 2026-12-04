@@ -4,6 +4,7 @@
 import { analyzeGraph, type PlanTask } from './planGraph'
 import { guessKind, guessSize, parseKind, parseSize, type Effort, type ModelTier, type Quality, type TaskKind, type TaskSize } from './router'
 import { usageLimitReset } from './usageLimit'
+import { MONEY, PARALLEL, QA } from '../../config/limits'
 
 export type TaskStatus =
   /** Its dependencies have not all landed yet. */
@@ -89,13 +90,13 @@ export interface QaState {
 }
 
 /** How many look-and-polish rounds each quality spends on, once every task has landed. */
-export const QA_ROUNDS: Record<Quality, number> = { fast: 0, balanced: 2, best: 4 }
+export const QA_ROUNDS: Readonly<Record<Quality, number>> = QA.rounds
 /** Polish tasks one round may add. */
-export const QA_MAX_TASKS = 6
+export const QA_MAX_TASKS = QA.maxTasks
 /** Less than this left, and a look at the product is not worth starting. */
-export const QA_MIN_USD = 1
+export const QA_MIN_USD = MONEY.minLookUsd
 /** Every score at least this, and the product is ready to ship. */
-export const SHIP_SCORE = 8
+export const SHIP_SCORE = QA.shipScore
 
 export interface PlanRunState {
   projectId: string
@@ -127,7 +128,7 @@ export const tokensOf = (r: PlanRunState): number => r.tasks.reduce((s, t) => s 
 export const landedOf = (r: PlanRunState): number => r.tasks.filter((t) => t.status === 'landed').length
 
 /** Less than this left, and no new task is worth starting. */
-export const MIN_START_USD = 0.05
+export const MIN_START_USD = MONEY.minStartUsd
 
 const TROUBLE: ReadonlySet<TaskStatus> = new Set(['failed', 'blocked', 'attention'])
 
@@ -198,7 +199,7 @@ export function syncPlan(run: PlanRunState, tasks: readonly PlanTask[]): PlanRun
 }
 
 /** The most tasks built in one session. One experiment found resetting every three tasks cheapest. */
-export const MAX_GROUP = 3
+export const MAX_GROUP = PARALLEL.tasksPerSession
 
 /** A task that is not following another in its group: it runs and lands on its own behalf. */
 export const isLead = (t: TaskRun): boolean => !t.groupOf

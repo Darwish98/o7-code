@@ -13,7 +13,7 @@ import { PipBadge, type PipState, type PipTone } from '../components/Pip'
 const QUALITY_HINT: Record<Quality, string> = {
   fast: 'Cheapest: Sonnet builds, Opus only where a mistake would cost most, and no time spent trying the result out.',
   balanced: 'Opus plans, builds the first usable version and judges the result; up to two rounds of polish after trying it out.',
-  best: 'The latest Opus everywhere it matters, at max effort for the plan and the first usable version, and up to four rounds of polish. Never Fable.'
+  best: 'The latest Opus everywhere it matters, at max effort for the plan and the first usable version, and up to four rounds of polish.'
 }
 
 const COL_W = 252

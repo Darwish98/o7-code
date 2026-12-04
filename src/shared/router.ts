@@ -3,14 +3,16 @@
 // person, and can be tested. Pure: the role, the task and how the run is going
 // in, a route out.
 //
-// The principle: spend the strongest model where one decision shapes
-// everything after it (the concept, the plan, the first playable version,
-// judging the result), and a cheaper one where the work is well specified and
-// checked afterwards. A step that keeps failing climbs; a run running out of
-// money steps the routine work down, never the judgement.
+// The tables (which model and effort for each role, kind of task and quality),
+// the budget thresholds and the ceilings are in config/router.ts, the models in
+// config/models.ts. This file applies them: a big task thinks harder, a step
+// that keeps failing climbs, a project's learned floor is respected, and a run
+// running out of money steps the routine work down, never the judgement.
+import { CLAUDE, EFFORTS as EFFORT_LIST } from '../../config/models'
+import { BUDGET, BUILD, CEILING, DEFAULT_KIND, FOUNDATION_DEPENDENTS as FOUNDATION, REVIEW, ROLES, SIZE } from '../../config/router'
 
-export type ModelTier = 'haiku' | 'sonnet' | 'opus' | 'fable'
-export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export type ModelTier = (typeof CLAUDE.tiers)[number]
+export type Effort = (typeof EFFORT_LIST)[number]
 /** What the person chose to spend for: Fast is cheapest, Best spends where it shows. */
 export type Quality = 'fast' | 'balanced' | 'best'
 
@@ -77,91 +79,41 @@ export interface Route {
   why: string
 }
 
-const TIERS: readonly ModelTier[] = ['haiku', 'sonnet', 'opus', 'fable']
-const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
+const TIERS: readonly ModelTier[] = CLAUDE.tiers
+const EFFORTS: readonly Effort[] = EFFORT_LIST
 const tierOf = (m: ModelTier): number => TIERS.indexOf(m)
 const levelOf = (e: Effort): number => EFFORTS.indexOf(e)
 const clampTier = (i: number): ModelTier => TIERS[Math.max(0, Math.min(TIERS.length - 1, i))]
 const clampEffort = (i: number): Effort => EFFORTS[Math.max(0, Math.min(EFFORTS.length - 1, i))]
 
-/** The strongest model each setting may climb to. Best is the latest Opus at its most thorough, never Fable. */
-const CEILING: Record<Quality, ModelTier> = { fast: 'opus', balanced: 'opus', best: 'opus' }
-/** The highest effort each setting may climb to. */
-const EFFORT_CEILING: Record<Quality, Effort> = { fast: 'xhigh', balanced: 'xhigh', best: 'max' }
-
-type Pick2 = readonly [ModelTier, Effort]
-type Table = Record<Quality, Pick2>
-
-const ROLE: Record<Exclude<Role, 'build' | 'review'>, { table: Table; why: string }> = {
-  classify: { table: { fast: ['haiku', 'low'], balanced: ['haiku', 'low'], best: ['haiku', 'medium'] }, why: 'a small judgement call' },
-  interview: { table: { fast: ['sonnet', 'medium'], balanced: ['opus', 'medium'], best: ['opus', 'high'] }, why: 'understands what you want and asks the right question' },
-  director: { table: { fast: ['opus', 'medium'], balanced: ['opus', 'high'], best: ['opus', 'xhigh'] }, why: 'invents the concept: the strongest model for ideas' },
-  planner: { table: { fast: ['opus', 'high'], balanced: ['opus', 'xhigh'], best: ['opus', 'max'] }, why: 'the plan shapes everything built after it' },
-  qa: { table: { fast: ['sonnet', 'high'], balanced: ['opus', 'high'], best: ['opus', 'xhigh'] }, why: 'uses the app and judges it like a demanding user' },
-  merge: { table: { fast: ['sonnet', 'medium'], balanced: ['sonnet', 'high'], best: ['opus', 'high'] }, why: 'joins branches and checks the result' }
-}
-
-/** Building, by kind of task. */
-const BUILD: Record<TaskKind, { table: Table; why: string }> = {
-  slice: { table: { fast: ['opus', 'high'], balanced: ['opus', 'xhigh'], best: ['opus', 'max'] }, why: 'the first playable version sets the bar for everything after it' },
-  core: { table: { fast: ['sonnet', 'xhigh'], balanced: ['opus', 'high'], best: ['opus', 'xhigh'] }, why: 'a foundation other work relies on' },
-  integration: { table: { fast: ['sonnet', 'xhigh'], balanced: ['opus', 'high'], best: ['opus', 'xhigh'] }, why: 'joins pieces built apart, where most bugs hide' },
-  ui: { table: { fast: ['sonnet', 'high'], balanced: ['opus', 'high'], best: ['opus', 'xhigh'] }, why: 'what people see needs taste as well as correctness' },
-  polish: { table: { fast: ['sonnet', 'high'], balanced: ['opus', 'high'], best: ['opus', 'xhigh'] }, why: 'feel and finish need taste' },
-  feature: { table: { fast: ['sonnet', 'medium'], balanced: ['sonnet', 'high'], best: ['opus', 'high'] }, why: 'a well-specified feature, checked by tests and review' },
-  mechanical: { table: { fast: ['haiku', 'high'], balanced: ['sonnet', 'medium'], best: ['sonnet', 'high'] }, why: 'rote work that is easy to check' }
-}
-
 /** Work judged by how it looks and feels: being small does not make it need less thought. */
-const TASTE: ReadonlySet<TaskKind> = new Set(['slice', 'ui', 'polish'])
+const TASTE: ReadonlySet<TaskKind> = new Set(SIZE.tasteKinds)
+const REVIEW_HEAVY: ReadonlySet<TaskKind> = new Set(REVIEW.heavyKinds)
+const PROTECTED: ReadonlySet<Role> = new Set(BUDGET.protectedRoles)
 
-/** Reviewing: the work that shapes everything gets a stronger second pair of eyes. */
-const REVIEW_HEAVY: ReadonlySet<TaskKind> = new Set(['slice', 'core', 'integration', 'ui', 'polish'])
-const REVIEW: { heavy: Table; light: Table } = {
-  heavy: { fast: ['sonnet', 'high'], balanced: ['opus', 'medium'], best: ['opus', 'high'] },
-  light: { fast: ['sonnet', 'medium'], balanced: ['sonnet', 'high'], best: ['opus', 'medium'] }
-}
-
-/** Below this share of the limit left, routine work steps down a level, then a model. */
-const TIGHT = 0.25
-const VERY_TIGHT = 0.1
-/** Roles whose quality is never traded for money: they decide what everything else does. */
-const PROTECTED: ReadonlySet<Role> = new Set(['director', 'planner', 'qa'])
-
-/** This many tasks waiting on one makes it a foundation, whatever it was labelled. */
-export const FOUNDATION_DEPENDENTS = 3
-
-const NAMES: Record<ModelTier, string> = { haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus', fable: 'Fable' }
+/** This many tasks waiting on one makes it a foundation, whatever it was labelled (config/router.ts). */
+export const FOUNDATION_DEPENDENTS = FOUNDATION
 
 export function route(input: RouteInput): Route {
   const quality = input.quality ?? 'balanced'
-  const kind: TaskKind = input.role === 'build' || input.role === 'review' ? effectiveKind(input.kind, input.dependents) : 'feature'
+  const kind: TaskKind = input.role === 'build' || input.role === 'review' ? effectiveKind(input.kind, input.dependents) : DEFAULT_KIND
   const reasons: string[] = []
 
-  let base: Pick2
-  let why: string
-  if (input.role === 'build') {
-    base = BUILD[kind].table[quality]
-    why = BUILD[kind].why
-  } else if (input.role === 'review') {
-    base = (REVIEW_HEAVY.has(kind) ? REVIEW.heavy : REVIEW.light)[quality]
-    why = REVIEW_HEAVY.has(kind) ? 'reviews work that shapes what comes after' : 'checks the work against its task'
-  } else {
-    base = ROLE[input.role].table[quality]
-    why = ROLE[input.role].why
-  }
-  let tier = tierOf(base[0])
-  let level = levelOf(base[1])
+  const entry = input.role === 'build' ? BUILD[kind] : input.role === 'review' ? (REVIEW_HEAVY.has(kind) ? REVIEW.heavy : REVIEW.light) : ROLES[input.role]
+  const [baseModel, baseEffort] = entry.table[quality]
+  const why = entry.why
+  let tier = tierOf(baseModel)
+  let level = levelOf(baseEffort)
 
   // A big task gets more thought; a small one less, never below low. Where taste is the job, a small one still
-  // gets high: a whole calculator as the first version needs care, not the 30 minutes xhigh took on Codex.
+  // gets the taste floor: a whole calculator as the first version needs care, not the 30 minutes xhigh took on Codex.
   if (input.role === 'build') {
     if (input.size === 'L') {
-      level++
+      level += SIZE.step
       reasons.push('a large task')
     } else if (input.size === 'S') {
       const before = level
-      level = TASTE.has(kind) ? Math.max(level - 1, Math.min(level, levelOf('high'))) : level - 1
+      level = TASTE.has(kind) ? Math.max(level - SIZE.step, Math.min(level, levelOf(SIZE.tasteFloor))) : level - SIZE.step
       if (level < before) reasons.push('a small task')
     }
   }
@@ -180,46 +132,43 @@ export function route(input: RouteInput): Route {
     reasons.push('a second try')
   } else if (attempt >= 3) {
     const before = tier
-    tier = Math.min(tier + 1, tierOf(CEILING[quality]))
+    tier = Math.min(tier + 1, tierOf(CEILING[quality].model))
     level = tier > before ? Math.max(level, levelOf('high')) : level + 2
     reasons.push(`try ${attempt}`)
   }
 
   // Short of money: routine work steps down, judgement does not.
   if (input.budgetLeft !== undefined && !PROTECTED.has(input.role) && kind !== 'slice') {
-    if (input.budgetLeft < VERY_TIGHT) {
-      tier = Math.max(tier - 1, tierOf('sonnet'))
-      level = Math.min(level, levelOf('medium'))
+    if (input.budgetLeft < BUDGET.veryTight) {
+      tier = Math.max(tier - 1, tierOf(BUDGET.lowestModel))
+      level = Math.min(level, levelOf(BUDGET.veryTightEffort))
       reasons.push('little of the limit left')
-    } else if (input.budgetLeft < TIGHT) {
+    } else if (input.budgetLeft < BUDGET.tight) {
       level--
       reasons.push('the limit is getting close')
     }
   }
 
-  const model = clampTier(Math.min(tier, tierOf(CEILING[quality])))
-  const effort = clampEffort(Math.min(level, levelOf(EFFORT_CEILING[quality])))
+  const model = clampTier(Math.min(tier, tierOf(CEILING[quality].model)))
+  const effort = clampEffort(Math.min(level, levelOf(CEILING[quality].effort)))
   return { model, effort, fallback: fallbackFor(model), why: reasons.length ? `${why} (${reasons.join(', ')})` : why }
 }
 
 /** A foundation many tasks wait on is treated as core, whatever it was labelled. */
 function effectiveKind(kind: TaskKind | undefined, dependents = 0): TaskKind {
-  const k = kind ?? 'feature'
+  const k = kind ?? DEFAULT_KIND
   if (dependents >= FOUNDATION_DEPENDENTS && (k === 'feature' || k === 'mechanical')) return 'core'
   return k
 }
 
-/** The model below, so an overloaded or unavailable model never stops a run. */
+/** The model below, so an overloaded or unavailable model never stops a run (config/models.ts). */
 export function fallbackFor(model: ModelTier): ModelTier[] {
-  if (model === 'fable') return ['opus', 'sonnet']
-  if (model === 'opus') return ['sonnet']
-  if (model === 'haiku') return ['sonnet']
-  return []
+  return [...CLAUDE.fallback[model]]
 }
 
 /** "Opus · high", as the person sees it. */
 export function describeRoute(r: Pick<Route, 'model' | 'effort'>): string {
-  return `${NAMES[r.model]} · ${r.effort}`
+  return `${CLAUDE.names[r.model]} · ${r.effort}`
 }
 
 /**

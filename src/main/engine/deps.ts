@@ -17,6 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { killTree } from './adapter'
 import { projectEnv } from './env'
+import { TIME } from '../../../config/limits'
 
 export type InstallResult = { ok: true } | { ok: false; output: string }
 /** Installs the manifest in `dir` (which holds a copy of package.json and the lockfile). A test seam. */
@@ -35,7 +36,7 @@ interface Manifest {
 }
 
 const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock']
-const INSTALL_TIMEOUT_MS = 10 * 60_000
+const INSTALL_TIMEOUT_MS = TIME.installMs
 
 function readManifest(cwd: string): Manifest | null {
   try {

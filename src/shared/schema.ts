@@ -4,6 +4,7 @@
 // a hand-edited or foreign file can never reach the editor half-valid.
 import { z } from 'zod'
 import { SCHEMA_VERSION } from './blueprint'
+import { CLAUDE, EFFORTS } from '../../config/models'
 
 export const budgetSchema = z.object({
   /** Enforced between steps: a step that ends over this stops the run. */
@@ -15,7 +16,9 @@ export const budgetSchema = z.object({
   maxRetries: z.number().int().min(0).max(100).optional()
 })
 
-const modelSchema = z.enum(['default', 'opus', 'sonnet', 'haiku', 'fable'])
+/** A tier Agent Ship no longer offers (Fable) reads as the one that replaced it, so a flow saved with it still loads. */
+const unretire = (v: unknown): unknown => (typeof v === 'string' && Object.hasOwn(CLAUDE.retired, v) ? CLAUDE.retired[v] : v)
+const modelSchema = z.preprocess(unretire, z.enum(['default', ...CLAUDE.tiers]))
 
 /** Ask the router (shared/router.ts) instead of naming a model: it picks model and effort for this
  *  role and task, climbs on each retry, and steps routine work down when the limit is close. */
@@ -25,7 +28,7 @@ const routeSchema = z.object({
   kind: z.enum(['slice', 'core', 'feature', 'ui', 'polish', 'integration', 'mechanical']).optional(),
   size: z.enum(['S', 'M', 'L']).optional(),
   dependents: z.number().int().min(0).max(1000).optional(),
-  floor: z.object({ model: z.enum(['haiku', 'sonnet', 'opus', 'fable']), effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']) }).optional()
+  floor: z.object({ model: z.preprocess(unretire, z.enum(CLAUDE.tiers)), effort: z.enum(EFFORTS) }).optional()
 })
 export type RouteConfig = z.infer<typeof routeSchema>
 

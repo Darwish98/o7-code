@@ -41,14 +41,15 @@ import {
 } from '../shared/planRun'
 import { startCostUsd } from '../shared/estimate'
 import { describeRoute, learnFloor, parseQuality, route, type Quality, type TaskKind } from '../shared/router'
+import { ROUNDS } from '../../config/limits'
 
 const CHECK_POLL_MS = 30_000
 const RETRY_START_MS = 15_000
 /** Times a build that ran out of time is carried on by itself before it waits for Try again. */
-const MAX_CARRY_ON = 2
+const MAX_CARRY_ON = ROUNDS.carryOn
 /** About three short tasks' worth of plan text: more than that, and they are built apart. */
 const GROUP_TEXT_CHARS = 2_400
-const MAX_LAND_ATTEMPTS = 3
+const MAX_LAND_ATTEMPTS = ROUNDS.landAttempts
 
 export interface RunStarter {
   start(a: { limitUsd?: number; projectId: string; projectName: string; projectPath: string; flowSlug: string; blueprint: Blueprint; inputs: Record<string, string> }): Promise<{ ok: true; runId: string } | { ok: false; error: string }>

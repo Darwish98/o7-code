@@ -31,7 +31,7 @@ const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra
  * by clicking the station; where the line changes colour, the work passes to another company. Signing in
  * happens in the company's own CLI, in a terminal: Agent Ship never sees a password or a token.
  */
-export function ModelsPanel({ onClose }: { onClose: () => void }): JSX.Element {
+export function ModelsPanel(): JSX.Element {
   const [settings, setSettings] = useState<ModelSettings | null>(null)
   const [status, setStatus] = useState<Partial<Record<ProviderId, State>>>({})
   const [shelf, setShelf] = useState<ProviderId | null>(null)
@@ -68,8 +68,8 @@ export function ModelsPanel({ onClose }: { onClose: () => void }): JSX.Element {
 
   if (!settings) {
     return (
-      <div className="modal" role="dialog" aria-modal="true" aria-label="Models">
-        <div className="modal-box mdl">Loading…</div>
+      <div className="mdl" aria-label="Models">
+        Loading…
       </div>
     )
   }
@@ -120,8 +120,8 @@ export function ModelsPanel({ onClose }: { onClose: () => void }): JSX.Element {
   const chosenCodex = codexModels.find((m) => m.id === settings.models.openai)
 
   return (
-    <div className="modal" role="dialog" aria-modal="true" aria-label="Models" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box mdl">
+    <div className="mdl" aria-label="Models">
+      <div>
         <header className="mdl-head">
           <h3>
             <Icon name="bot" size={16} /> Models
@@ -279,12 +279,6 @@ export function ModelsPanel({ onClose }: { onClose: () => void }): JSX.Element {
               ? 'Second opinion on: a different model family reviews each build.'
               : 'Drag a company onto a station, or click a station. A step that carries on stays with the company that started it.')}
         </p>
-
-        <div className="modal-actions">
-          <button type="button" className="btn" onClick={onClose}>
-            Done
-          </button>
-        </div>
       </div>
     </div>
   )

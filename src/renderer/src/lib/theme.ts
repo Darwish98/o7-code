@@ -35,6 +35,42 @@ export function useCurrentTheme(): Theme {
   return theme
 }
 
+/** What a person chose: a theme, or to follow the computer's own setting. */
+export type ThemeChoice = Theme | 'system'
+
+function savedChoice(): ThemeChoice {
+  try {
+    const saved = localStorage.getItem(KEY)
+    if (saved === 'light' || saved === 'dark') return saved
+  } catch {
+    // storage unavailable
+  }
+  return 'system'
+}
+
+/** Settings, Appearance: light, dark, or the computer's own setting (followed while Agent Ship is open). */
+export function useThemeChoice(): { choice: ThemeChoice; choose: (c: ThemeChoice) => void } {
+  const [choice, setChoice] = useState<ThemeChoice>(savedChoice)
+  useEffect(() => {
+    if (choice !== 'system' || !window.matchMedia) return
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const follow = (): void => apply(media.matches ? 'dark' : 'light')
+    media.addEventListener('change', follow)
+    return () => media.removeEventListener('change', follow)
+  }, [choice])
+  const choose = useCallback((c: ThemeChoice) => {
+    try {
+      if (c === 'system') localStorage.removeItem(KEY)
+      else localStorage.setItem(KEY, c)
+    } catch {
+      // not persisted; still applies for this session
+    }
+    apply(c === 'system' ? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : c)
+    setChoice(c)
+  }, [])
+  return { choice, choose }
+}
+
 export function useTheme(): { theme: Theme; toggle: () => void } {
   const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
   const toggle = useCallback(() => {

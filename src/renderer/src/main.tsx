@@ -1,3 +1,5 @@
+// First: Settings, Advanced changes to config/ are applied before any other module reads it.
+import './lib/applyConfig'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ErrorBoundary } from './components/ErrorBoundary'

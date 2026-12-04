@@ -3,29 +3,12 @@
 // pick a quality and a work limit knowingly; a plan that has already landed tasks corrects it.
 import { dependentsOf, type PlanTask } from './planGraph'
 import { kindOf, QA_ROUNDS, sizeOf, type PlanRunState } from './planRun'
-import { route, type Effort, type ModelTier, type Quality, type TaskKind, type TaskSize } from './router'
+import { route, type Effort, type ModelTier, type Quality } from './router'
+import { EFFORT_FACTOR as EFFORT, LOOK_USD as LOOK, MODEL_FACTOR as MODEL, POLISH_TASKS_PER_ROUND as POLISH_PER_ROUND, RANGE, REVIEW_USD as REVIEW, SIZE_FACTOR as SIZE, SPARE, TASK_USD as BASE } from '../../config/estimate'
 
-/** A task of each kind on Opus at high effort, medium size, in dollars at API prices (web run, 3 Nov 2026). */
-const BASE: Record<TaskKind, number> = { slice: 1.6, core: 1.4, integration: 1.4, ui: 1.4, polish: 1.4, feature: 1.2, mechanical: 0.5 }
-/**
- * Price of the same work on each model, next to Opus. Sonnet is cheaper per token and used more of
- * them: the one Sonnet task measured (benchmark, 12 Nov 2026) cost $1.74 where half of Opus would
- * have been $0.95, and a second ran out at $0.69. Until more are measured it counts as no cheaper,
- * because a figure that is too low starts tasks the limit cannot pay for.
- */
-const MODEL: Record<ModelTier, number> = { haiku: 0.08, sonnet: 1, opus: 1, fable: 2.5 }
-const EFFORT: Record<Effort, number> = { low: 0.6, medium: 0.8, high: 1, xhigh: 1.25, max: 1.6 }
-const SIZE: Record<TaskSize, number> = { S: 0.75, M: 1, L: 1.5 }
-/** An independent review, and one look at the finished product, on Opus at high effort. */
-const REVIEW = 0.35
-const LOOK = 0.9
-/** Polish tasks a look usually asks for. */
-const POLISH_PER_ROUND = 4
-/** Real runs land between this much under and over the typical figure. */
-const LOW = 0.6
-const HIGH = 1.6
-/** Kept spare in the limit the app proposes, so one task running over does not stop the plan. */
-const SPARE = 1.25
+// The figures (what a task of each kind costs, each model's and effort's factor, the range) are in config/estimate.ts.
+const LOW = RANGE.low
+const HIGH = RANGE.high
 
 export interface PlanEstimate {
   /** Tasks still to build. */

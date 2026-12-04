@@ -32,6 +32,8 @@ git('add', '-A')
 git('commit', '-q', '-m', 'init')
 fs.writeFileSync(path.join(userData, 'shipyard.json'), JSON.stringify([{ id: 'p1', name: 'bakery', path: project }]))
 fs.writeFileSync(path.join(userData, 'models.json'), JSON.stringify({ primary: 'anthropic', jobs: { plan: 'openai' }, models: {} }))
+// Settings, Advanced: a change saved before the start (and one that does not fit, which must be left out).
+fs.writeFileSync(path.join(userData, 'config-overrides.json'), JSON.stringify({ 'limits.MONEY.interviewCapUsd': 12, 'limits.PARALLEL.liveRuns': -1 }))
 // A Codex step the Live tab can show: its log in a Codex home of its own, and which engine session it is.
 const codexHome = path.join(tmp, 'codex-home')
 const logDay = path.join(codexHome, 'sessions', '2026', '11', '27')
@@ -149,6 +151,13 @@ try {
   // Updates: the app knows its own version, and that a development run cannot replace itself.
   const upd = await evalJs('window.agentShip.updateState()')
   check(upd?.current === JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version && Boolean(upd?.manual) && upd?.auto === false, `the Updates panel knows this version (${JSON.stringify(upd && { current: upd.current, auto: upd.auto, manual: Boolean(upd.manual) })})`)
+
+  // Settings, Advanced: the saved change was applied at start, in the window too; the one that did not fit was not.
+  const running = await evalJs('window.agentShip.configRunning')
+  check(JSON.stringify(running) === JSON.stringify({ 'limits.MONEY.interviewCapUsd': 12 }), `the saved config change was applied at start (${JSON.stringify(running)})`)
+  const resaved = await evalJs("window.agentShip.saveConfig({ 'router.ROLES.planner.balanced': 'opus|high', 'router.ROLES.planner.fast': 'gpt|high' })")
+  const onDisk = JSON.parse(fs.readFileSync(path.join(userData, 'config-overrides.json'), 'utf8'))
+  check(JSON.stringify(onDisk) === JSON.stringify({ 'router.ROLES.planner.balanced': 'opus|high' }) && resaved?.rejected?.length === 1, `a config change is saved, and one that does not fit is refused (${JSON.stringify(onDisk)})`)
 
   const settings = await evalJs('window.agentShip.getModels()')
   check(settings?.jobs?.plan === 'openai', 'the app read who does each job')

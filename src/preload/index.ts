@@ -7,6 +7,7 @@ import type { ControlAction, MindView, SessionControlState } from '../shared/min
 import type { Blueprint } from '../shared/schema'
 import type { ModelSettings, ProviderId } from '../shared/providers'
 import type { UpdateState } from '../shared/release'
+import type { Overrides } from '../shared/configEdit'
 
 export interface Project {
   id: string
@@ -288,6 +289,13 @@ const api = {
     ipcRenderer.on('update-state', h)
     return () => ipcRenderer.removeListener('update-state', h)
   },
+  /** Settings, Advanced: the changes to config/ this start applied (read once, before the window's code loads). */
+  configRunning: ipcRenderer.sendSync('config:running') as Overrides,
+  /** The changes saved now: what the next start applies. */
+  savedConfig: (): Promise<Overrides> => ipcRenderer.invoke('config:saved'),
+  saveConfig: (changes: Overrides): Promise<{ saved: Overrides; rejected: { path: string; why: string }[] }> => ipcRenderer.invoke('config:save', changes),
+  /** Restarts Agent Ship (runs in progress are suspended first, and can be resumed). */
+  relaunch: (): Promise<void> => ipcRenderer.invoke('app:relaunch'),
   /** Settings, Models: which company does each job. */
   getModels: (): Promise<ModelSettings> => ipcRenderer.invoke('models:get'),
   setModels: (settings: ModelSettings): Promise<ModelSettings> => ipcRenderer.invoke('models:set', settings),

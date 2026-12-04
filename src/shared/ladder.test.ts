@@ -28,12 +28,13 @@ describe("OpenAI's model ladder", () => {
     expect(openaiModelFor('haiku', PAID)?.id).toBe('gpt-6-luna')
     expect(openaiModelFor('sonnet', PAID)?.id).toBe('gpt-6-luna')
     expect(openaiModelFor('opus', PAID)?.id).toBe('gpt-6.2-sol')
-    expect(openaiModelFor('fable', PAID)?.id).toBe('gpt-6.2-astra')
+    // Premium (Astra) is never picked by the ladder: only when a person pins it.
+    for (const tier of ['haiku', 'sonnet', 'opus']) expect(openaiModelFor(tier, PAID)?.id).not.toBe('gpt-6.2-astra')
   })
 
   it('never picks a legacy model while a current one is offered, nor a dearer rung than asked', () => {
     // Free offers no current frontier model: the plan stays on Luna rather than legacy Terra at twenty times the price.
-    for (const tier of ['haiku', 'sonnet', 'opus', 'fable']) expect(openaiModelFor(tier, FREE)?.id).toBe('gpt-6-luna')
+    for (const tier of ['haiku', 'sonnet', 'opus']) expect(openaiModelFor(tier, FREE)?.id).toBe('gpt-6-luna')
     // Only legacy models known: they are used, the nearest below first.
     expect(openaiModelFor('opus', FREE.slice(1))?.id).toBe('gpt-5.6-terra')
     expect(openaiModelFor('sonnet', FREE.slice(1))?.id).toBe('gpt-5.6-luna')

@@ -3,9 +3,10 @@
 import { repairFeedback } from '../../shared/gateParse'
 import { foldRun, isResumable, type RunEvent } from '../../shared/runs'
 import type { Blueprint, BlueprintNode } from '../../shared/schema'
+import { TIME } from '../../../config/limits'
 
 /** How long an interrupted run keeps its scratch worktree before the sweep reclaims it. */
-export const RESUME_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+export const RESUME_WINDOW_MS = TIME.resumeWindowMs
 
 /** The node a run continues to. A gate has separate pass and fail edges. */
 export function nextNode(bp: Blueprint, n: BlueprintNode, when: 'pass' | 'fail' | 'next'): BlueprintNode | undefined {

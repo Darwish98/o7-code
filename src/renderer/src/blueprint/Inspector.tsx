@@ -1,6 +1,7 @@
 import type { JSX, ReactNode } from 'react'
 import { budgetCeiling, BUILTIN_VARS, usdCeiling } from '../../../shared/blueprint'
 import type { Blueprint, BlueprintEdge, BlueprintNode, Budget } from '../../../shared/schema'
+import { CLAUDE } from '../../../../config/models'
 
 interface Props {
   bp: Blueprint
@@ -114,7 +115,7 @@ function NodeFields({ node, onNode }: { node: BlueprintNode; onNode: Props['onNo
           </Field>
           <Field label="Model">
             <select value={c.model} onChange={(e) => set({ model: e.target.value as typeof c.model }, 'model')}>
-              {['default', 'opus', 'sonnet', 'haiku', 'fable'].map((m) => (
+              {['default', ...[...CLAUDE.tiers].reverse()].map((m) => (
                 <option key={m}>{m}</option>
               ))}
             </select>
@@ -271,7 +272,7 @@ function NodeFields({ node, onNode }: { node: BlueprintNode; onNode: Props['onNo
               </Field>
               <Field label="Model">
                 <select value={c.agentModel} onChange={(e) => set({ agentModel: e.target.value as typeof c.agentModel }, 'agentModel')}>
-                  {['default', 'opus', 'sonnet', 'haiku', 'fable'].map((m) => (
+                  {['default', ...[...CLAUDE.tiers].reverse()].map((m) => (
                     <option key={m}>{m}</option>
                   ))}
                 </select>

@@ -4,10 +4,11 @@ import { MCP_CATALOG, type McpId } from '../../../shared/brain'
 import { formatUsd } from '../../../shared/runs'
 import type { Blueprint } from '../../../shared/schema'
 import { useRuns } from './RunsProvider'
+import { MONEY } from '../../../../config/limits'
 
 /** What a run may spend unless the person says otherwise. */
-const DEFAULT_LIMIT_USD = 10
-const MIN_LIMIT_USD = 0.05
+const DEFAULT_LIMIT_USD = MONEY.defaultRunLimitUsd
+const MIN_LIMIT_USD = MONEY.minRunLimitUsd
 
 export interface RunTarget {
   projectId: string

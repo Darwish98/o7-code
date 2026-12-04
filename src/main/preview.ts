@@ -18,10 +18,11 @@ import { stopDescendants, stopStrays, treeEnv } from './engine/strays'
 import { serveStatic, startProxy, type Running } from './xrayProxy'
 import { addressIn, detectRecipe, pageServer, parseRecipe, picksPort, RECIPE_FILE, withPort, type ProjectFiles, type RunRecipe } from '../shared/runRecipe'
 import { babylonAdapter, engineHook, phaserAdapter, pixiAdapter, playcanvasAdapter, tagJsx, tagThree, threeAdapter, xrayEngines, xrayOverlay, xraySystems } from '../shared/xrayTag'
+import { TIME } from '../../config/limits'
 
-const START_TIMEOUT_MS = 60_000
+const START_TIMEOUT_MS = TIME.appStartMs
 /** Servers that compile a lot before they answer (Next, Rails, .NET) get longer. */
-const RECIPE_TIMEOUT_MS = 150_000
+const RECIPE_TIMEOUT_MS = TIME.appStartSlowMs
 
 /** The config that runs the project's own Vite config with X-ray added. Exported for its test. */
 export function xrayConfig(): string {

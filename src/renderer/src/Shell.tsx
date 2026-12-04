@@ -8,11 +8,10 @@ import { Live } from './live/Live'
 import { ControlProvider, useControl } from './live/useLive'
 import { Floor } from './floor/Floor'
 import { WorldProvider } from './hooks/world'
-import { useTheme } from './lib/theme'
 import { NavContext, type FlowFocus, type Mode, type Nav } from './nav'
 import { RunDialog, type RunTarget } from './runs/RunDialog'
-import { ModelsPanel } from './components/ModelsPanel'
-import { UpdatesPanel, useUpdateState } from './components/UpdatesPanel'
+import { SettingsPanel, type SettingsTab } from './components/SettingsPanel'
+import { useUpdateState } from './components/UpdatesPanel'
 import { RunsProvider, useRuns } from './runs/RunsProvider'
 
 // The code still says Floor and Blueprint; people see Board and Playbooks.
@@ -42,14 +41,12 @@ function ShellInner(): JSX.Element {
   const [focus, setFocus] = useState<FlowFocus | null>(null)
   const [liveFocus, setLiveFocus] = useState<{ sessionId: string; nonce: number } | null>(null)
   const [runTarget, setRunTarget] = useState<RunTarget | null>(null)
-  const [modelsOpen, setModelsOpen] = useState(false)
-  const [updatesOpen, setUpdatesOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState<SettingsTab | null>(null)
   const update = useUpdateState()
   const updateDot = update?.status === 'ready' ? 'ready' : update?.status === 'available' || update?.status === 'downloading' ? 'new' : ''
   const [stats, setStats] = useState<BoardStats>({ needs: 0, running: 0, ready: 0 })
   const { runs } = useRuns()
   const control = useControl()
-  const { theme, toggle: toggleTheme } = useTheme()
 
   const clearLiveFocus = useCallback(() => setLiveFocus(null), [])
   const nav = useMemo<Nav>(
@@ -100,28 +97,16 @@ function ShellInner(): JSX.Element {
               {m.id === 'live' && held > 0 && <span className="rail-badge">{held}</span>}
             </button>
           ))}
-          <button type="button" className={`rail-btn rail-models${modelsOpen ? ' rail-btn-on' : ''}`} onClick={() => setModelsOpen(true)} title="Models: which AI companies do the work" aria-label="Models">
-            <Icon name="bot" size={18} />
-            <span className="rail-label">Models</span>
-          </button>
           <button
             type="button"
-            className="rail-version"
-            onClick={() => setUpdatesOpen(true)}
-            title={update?.latest && updateDot ? `Version ${update.latest} is out: open Updates` : 'Updates'}
-            aria-label={updateDot ? `Updates: version ${update?.latest} is out` : 'Updates'}
+            className={`rail-btn rail-settings${settingsOpen ? ' rail-btn-on' : ''}`}
+            onClick={() => setSettingsOpen(updateDot ? 'updates' : 'models')}
+            title={updateDot ? `Settings: version ${update?.latest} is out` : 'Settings: models, appearance, updates'}
+            aria-label={updateDot ? `Settings: version ${update?.latest} is out` : 'Settings'}
           >
-            v{update?.current ?? '…'}
+            <Icon name="gear" size={19} />
+            <span className="rail-label">Settings</span>
             {updateDot && <span className={`rail-version-dot rail-version-${updateDot}`} />}
-          </button>
-          <button
-            type="button"
-            className="rail-btn rail-theme"
-            onClick={toggleTheme}
-            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          >
-            <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
           </button>
         </nav>
 
@@ -142,8 +127,7 @@ function ShellInner(): JSX.Element {
         </div>
 
         {runTarget && <RunDialog target={runTarget} onClose={closeRun} />}
-        {modelsOpen && <ModelsPanel onClose={() => setModelsOpen(false)} />}
-        {updatesOpen && <UpdatesPanel onClose={() => setUpdatesOpen(false)} />}
+        {settingsOpen && <SettingsPanel initial={settingsOpen} onClose={() => setSettingsOpen(null)} />}
         <Hibernate />
       </div>
     </NavContext.Provider>

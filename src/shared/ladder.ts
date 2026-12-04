@@ -1,14 +1,10 @@
-// Which of a company's own models a step runs on. The router speaks in Claude's tiers (Haiku, Sonnet, Opus,
-// Fable); every other company has a ladder of its own, and this turns a tier into a rung of it, from the
+// Which of a company's own models a step runs on. The router speaks in Claude's tiers (Haiku, Sonnet,
+// Opus); every other company has a ladder of its own, and this turns a tier into a rung of it, from the
 // models that company offers this person today. Pure: the tier and the offered models in, a model out.
 //
-// OpenAI's ladder, from what its models cost in Codex credits (learn.chatgpt.com/docs/pricing):
-// - small: Luna. Fast and affordable, about a twentieth of the frontier's price.
-// - frontier: Sol, and Terra before it. Where judgement is needed.
-// - premium: Astra, at four times the frontier's price.
-// Claude's Haiku and Sonnet are both its cheaper models, for work that is well specified and checked
-// afterwards: on OpenAI that is Luna, at the effort the step needs. Opus is where one decision shapes
-// everything after it: the frontier. Fable: premium (the router never asks for it today).
+// OpenAI's ladder (small: Luna; frontier: Sol, and Terra before it; premium: Astra) and the rung each tier gets
+// are in config/models.ts.
+import { OPENAI } from '../../config/models'
 import type { ModelTier } from './router'
 
 /** A model a company offers, as its CLI lists it (Codex: $CODEX_HOME/models_cache.json, its default first). */
@@ -23,21 +19,15 @@ export interface LadderModel {
 /** 0 small, 1 frontier, 2 premium. */
 type Rung = 0 | 1 | 2
 
-const TIER_RUNG: Record<ModelTier, Rung> = { haiku: 0, sonnet: 0, opus: 1, fable: 2 }
-
-const OPENAI_RUNGS: readonly [RegExp, Rung][] = [
-  [/astra/i, 2],
-  [/\b(sol|terra)\b/i, 1],
-  [/luna/i, 0]
-]
+const TIER_RUNG: Record<ModelTier, Rung> = OPENAI.tierRung
 
 /** Where an OpenAI model sits on the ladder; undefined for one it does not know. */
 export function openaiRung(id: string): Rung | undefined {
-  return OPENAI_RUNGS.find(([re]) => re.test(id.replace(/[-_.]/g, ' ')))?.[1]
+  return OPENAI.rungs.find(([re]) => re.test(id.replace(/[-_.]/g, ' ')))?.[1]
 }
 
 /** Codex marks a model a newer one replaced as legacy: never chosen while a current one is offered. */
-const legacy = (m: LadderModel): boolean => /\blegacy\b/i.test(m.description ?? '')
+const legacy = (m: LadderModel): boolean => OPENAI.legacy.test(m.description ?? '')
 
 /**
  * The OpenAI model for a router tier: one at its rung, else the nearest below (never a dearer rung than the

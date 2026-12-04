@@ -2,6 +2,7 @@
 // Claude Code plugin of skills, a reviewer subagent and a test guard, in
 // `brain/`) and MCP servers from a short, vetted catalogue. See
 // planning/VISION.md §7 for why these and not others.
+import { MCP_SERVERS } from '../../config/providers'
 
 export type McpId = 'docs' | 'browser'
 
@@ -16,24 +17,8 @@ export interface McpServer {
   args: string[]
 }
 
-export const MCP_CATALOG: Record<McpId, McpServer> = {
-  docs: {
-    id: 'docs',
-    name: 'context7',
-    label: 'Current library docs',
-    what: 'Context7: version-specific documentation, so the agent looks an API up instead of guessing it.',
-    pkg: '@upstash/context7-mcp@4.4.4',
-    args: []
-  },
-  browser: {
-    id: 'browser',
-    name: 'playwright',
-    label: 'A browser',
-    what: 'Playwright MCP: a headless, isolated browser to open what it built and click through it.',
-    pkg: '@playwright/mcp@0.0.83',
-    args: ['--headless', '--isolated', '--viewport-size', '1280,800']
-  }
-}
+/** The catalogue, with each package's pinned version: config/providers.ts. */
+export const MCP_CATALOG: Readonly<Record<McpId, McpServer>> = MCP_SERVERS
 
 /** The permission rule that lets a step use every tool of a server. */
 export const mcpAllow = (id: McpId): string => `mcp__${MCP_CATALOG[id].name}`

@@ -20,9 +20,10 @@ import { killTree } from './adapter'
 import { stopDescendants, treeEnv } from './strays'
 import { projectEnv } from './env'
 import { codexModelFor, type LadderModel } from '../../shared/ladder'
+import { CLAUDE, OPENAI, type TokenPrice } from '../../../config/models'
 
-/** Codex's reasoning effort for a step: its own effort if it has one, else from the router's tier. */
-const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+/** Codex's reasoning efforts, least first (config/models.ts). */
+const EFFORTS = OPENAI.efforts
 
 /**
  * Codex's reasoning effort for a step: its own effort, else one from the router's tier; then as close to it
@@ -31,14 +32,15 @@ const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
  */
 export function codexEffort(req: Pick<StepRequest, 'effort' | 'model'>, supported?: readonly string[]): string {
   const wanted = req.effort ?? (/haiku/i.test(req.model) ? 'low' : /sonnet/i.test(req.model) ? 'medium' : 'high')
-  const takes = supported?.length ? supported.filter((e) => EFFORTS.includes(e)) : ['low', 'medium', 'high']
+  const takes = supported?.length ? supported.filter((e) => EFFORTS.includes(e)) : [...OPENAI.safeEfforts]
   const rank = (e: string): number => EFFORTS.indexOf(e)
   const fits = takes.filter((e) => rank(e) <= rank(wanted)).sort((a, b) => rank(b) - rank(a))
   return fits[0] ?? takes.sort((a, b) => rank(a) - rank(b))[0] ?? 'medium'
 }
 
 /** The router's tiers are Claude model names: only a model that is plainly not one is asked for by name. */
-const CLAUDE_TIER = /^(haiku|sonnet|opus|fable)$|^claude-/i
+const CLAUDE_NAMES: readonly string[] = [...CLAUDE.tiers, ...Object.keys(CLAUDE.retired)]
+const CLAUDE_TIER = { test: (m: string): boolean => CLAUDE_NAMES.includes(m.toLowerCase()) || /^claude-/i.test(m) }
 
 /**
  * The step's MCP servers (the browser, current docs), given to Codex as settings: Claude Code takes them as a
@@ -206,34 +208,17 @@ export function readCodexLine(line: string): CodexLine {
 }
 
 /** Dollars per million tokens: fresh input, cached input, output. */
-export type CodexPrice = { input: number; cached: number; output: number }
+export type CodexPrice = TokenPrice
+
+/** The price for a model nobody has published a rate for (config/models.ts). */
+export const CODEX_PRICE: CodexPrice = OPENAI.unknownPrice
 
 /**
- * The price for a model nobody has published a rate for. Cautious on purpose: between Sol and Astra, so an
- * unknown model's step is stopped early rather than late.
- */
-export const CODEX_PRICE: CodexPrice = { input: 1.25, cached: 0.125, output: 10 }
-
-/**
- * OpenAI's own rates (learn.chatgpt.com/docs/pricing, November 2026), most specific first. The page gives GPT-6.2
- * Astra and GPT-6.2 Sol in dollars and the rest in credits; GPT-6.2 Sol is both 50 credits and $2 per million input,
- * so a credit is $0.04. A model of a family with no rate of its own is priced as its family.
- */
-const CODEX_RATES: readonly (readonly [RegExp, CodexPrice])[] = [
-  [/astra/i, { input: 8, cached: 0.4, output: 40 }], // GPT-6.2 Astra
-  [/^gpt-6-sol\b/i, { input: 2, cached: 0.2, output: 10 }], // 50 / 5 / 250 credits
-  [/sol/i, { input: 2, cached: 0.1, output: 10 }], // GPT-6.2 Sol
-  [/terra/i, { input: 2, cached: 0.2, output: 12 }], // GPT-5.6 Terra: 50 / 5 / 300 credits
-  [/^gpt-5\.6-luna\b/i, { input: 0.2, cached: 0.02, output: 1.2 }], // 5 / 0.5 / 30 credits
-  [/luna/i, { input: 0.1, cached: 0.01, output: 0.5 }] // GPT-6 Luna: 2.5 / 0.25 / 12.5 credits
-]
-
-/**
- * What a model costs. With a ChatGPT plan a step costs nothing extra; the estimate is still counted, so a run's
- * limit and a step's cap stop runaway work the same way for every company.
+ * What a model costs, at OpenAI's rate for it (config/models.ts). With a ChatGPT plan a step costs nothing extra;
+ * the estimate is still counted, so a run's limit and a step's cap stop runaway work the same way for every company.
  */
 export function codexPrice(model: string | undefined): CodexPrice {
-  return CODEX_RATES.find(([re]) => model && re.test(model))?.[1] ?? CODEX_PRICE
+  return OPENAI.prices.find((p) => model && p.match.test(model))?.price ?? OPENAI.unknownPrice
 }
 
 export const codexCost = (u: { input: number; cached: number; output: number }, price: CodexPrice = CODEX_PRICE): number =>

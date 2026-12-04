@@ -4,6 +4,7 @@
 import crypto from 'node:crypto'
 import type { AgentAdapter } from './engine/adapter'
 import { analyzeGraph, sequentialNeeds, type PlanTask } from '../shared/planGraph'
+import { FIXED_MODELS } from '../../config/models'
 
 const SCHEMA = JSON.stringify({
   type: 'object',
@@ -67,7 +68,7 @@ export async function inferNeeds(adapter: AgentAdapter, cwd: string, tasks: read
     resume: false,
     // A one-shot question: nothing to resume, and not an agent anyone should see at work.
     ephemeral: true,
-    model: 'haiku',
+    model: FIXED_MODELS.dependencies,
     access: 'read',
     tools: [],
     maxUsd: 0.05,

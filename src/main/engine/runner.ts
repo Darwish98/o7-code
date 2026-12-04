@@ -25,6 +25,8 @@ import { missingPackageHint, syncDependencies, type Installer } from './deps'
 import { projectEnv } from './env'
 import * as git from './gitops'
 import { freshSeed, nextNode, planResume, type Seed } from './resume'
+import { FIXED_MODELS } from '../../../config/models'
+import { MONEY, TIME, PARALLEL, ROUNDS } from '../../../config/limits'
 
 export interface EngineDeps {
   adapter: AgentAdapter
@@ -61,15 +63,15 @@ type Finish = Extract<RunEvent, { type: 'run.finished' }>['status']
 
 /** Below this the CLI cannot even complete one call, so a further step is pointless. */
 /** The smallest spending limit a person may set. */
-const MIN_LIMIT_USD = 0.05
-const MAX_LIVE_RUNS = 4
+const MIN_LIMIT_USD = MONEY.minRunLimitUsd
+const MAX_LIVE_RUNS = PARALLEL.liveRuns
 const MIN_STEP_USD = 0.02
 const MAX_NODE_EXECUTIONS = 300
-const DEFAULT_AGENT_MINUTES = 30
-const DEFAULT_GATE_MINUTES = 10
+const DEFAULT_AGENT_MINUTES = TIME.agentStepMinutes
+const DEFAULT_GATE_MINUTES = TIME.gateMinutes
 const OUTPUT_CAP = 4_000
 /** How many parallel copies run at once. More may be declared; they queue. */
-const MAX_PARALLEL = 4
+const MAX_PARALLEL = PARALLEL.copies
 const JUDGE_SCHEMA = JSON.stringify({
   type: 'object',
   properties: { winner: { type: 'integer' }, reason: { type: 'string' } },
@@ -82,16 +84,16 @@ const JUDGE_SCHEMA = JSON.stringify({
  * explain it away, and the remaining attempts would only spend money repeating
  * the same failure.
  */
-const IDLE_REPAIRS_LIMIT = 2
+const IDLE_REPAIRS_LIMIT = ROUNDS.idleRepairs
 /** Items one builder session works through before the step ends (see `continuePlan`). */
-const DEFAULT_ROUNDS = 8
+const DEFAULT_ROUNDS = ROUNDS.itemsPerSession
 /** A session this large starts to rot (it forgets early instructions, costs more per call); a fresh one is cheaper and sharper. */
-const DEFAULT_ROTATE_TOKENS = 400_000
+const DEFAULT_ROTATE_TOKENS = ROUNDS.rotateSessionTokens
 /** Sessions in a row that complete no plan item before the run stops. */
-const PLAN_STALL_LIMIT = 2
+const PLAN_STALL_LIMIT = ROUNDS.stalledSessions
 
-/** The steps that only read and judge (the tournament judge, the conflict resolver) do not need the most capable model. */
-const JUDGING_MODEL = 'sonnet'
+/** The steps that only read and judge (the tournament judge, the conflict resolver) do not need the most capable model (config/models.ts). */
+const JUDGING_MODEL = FIXED_MODELS.judge
 const AGENT_GATE_SCHEMA = JSON.stringify({
   type: 'object',
   properties: { done: { type: 'boolean' }, reason: { type: 'string' } },

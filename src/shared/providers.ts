@@ -2,6 +2,7 @@
 // agent CLI, signed in with the person's own account: Agent Ship never holds a sign-in of its own, and never
 // takes a subscription's token out of its CLI (the companies' terms forbid it, and accounts are closed for it).
 import type { Role } from './router'
+import { PROVIDERS as PROVIDER_LIST } from '../../config/providers'
 
 export type ProviderId = 'anthropic' | 'openai' | 'google' | 'openrouter' | 'local'
 
@@ -21,13 +22,8 @@ export interface ProviderInfo {
   ready: boolean
 }
 
-export const PROVIDERS: readonly ProviderInfo[] = [
-  { id: 'anthropic', name: 'Anthropic', product: 'Claude Code', cli: 'claude', install: 'npm install -g @anthropic-ai/claude-code', signIn: 'claude', ready: true },
-  { id: 'openai', name: 'OpenAI', product: 'Codex', cli: 'codex', install: 'npm install -g @openai/codex', signIn: 'codex login', ready: true },
-  { id: 'google', name: 'Google', product: 'Gemini CLI', cli: 'gemini', install: 'npm install -g @google/gemini-cli', signIn: 'gemini', ready: false },
-  { id: 'openrouter', name: 'Any model (OpenRouter)', product: 'OpenCode', cli: 'opencode', install: 'npm install -g opencode-ai', signIn: 'opencode auth login', ready: false },
-  { id: 'local', name: 'On this computer (Ollama)', product: 'OpenCode', cli: 'opencode', install: 'npm install -g opencode-ai', signIn: 'ollama serve', ready: false }
-]
+/** Every company, with how to install and sign in to its CLI: config/providers.ts. */
+export const PROVIDERS: readonly ProviderInfo[] = PROVIDER_LIST
 
 export const providerInfo = (id: ProviderId): ProviderInfo => PROVIDERS.find((p) => p.id === id) ?? PROVIDERS[0]
 

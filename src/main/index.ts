@@ -1,3 +1,5 @@
+// First: a person's changes to config/ are applied before any other module reads it (see configStore.ts).
+import { saveOverrides, savedOverrides } from './configStore'
 import { app, BrowserWindow, dialog, ipcMain, Notification, powerSaveBlocker, shell } from 'electron'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -55,6 +57,7 @@ import { UsageGate, waitingAdapter } from './engine/usageGate'
 import type { PlanUsage } from '../shared/usageLimit'
 import { PlanRunner } from './planRunner'
 import { describeRoute, parseQuality } from '../shared/router'
+import { FIXED_MODELS } from '../../config/models'
 import { codexModelFor } from '../shared/ladder'
 import { commitPaths, initRepo, inspectProject, projectRoot } from './projectSetup'
 import { DIRECTION_FILE, OVERVIEW_FILE, PLANNING_DIR } from '../shared/planTemplate'
@@ -144,7 +147,7 @@ async function probeUsage(): Promise<void> {
   probing = true
   try {
     // No saved session and nothing on the board: measured, it costs about $0.0007 and leaves no transcript.
-    await claudeAdapter().run({ prompt: 'Reply with the single word OK.', ephemeral: true, cwd: os.tmpdir(), sessionId: crypto.randomUUID(), resume: false, model: 'haiku', access: 'read', tools: [], maxUsd: 0.05, jsonSchema: '', env: {}, timeoutMs: 60_000, signal: new AbortController().signal })
+    await claudeAdapter().run({ prompt: 'Reply with the single word OK.', ephemeral: true, cwd: os.tmpdir(), sessionId: crypto.randomUUID(), resume: false, model: FIXED_MODELS.signInCheck, access: 'read', tools: [], maxUsd: 0.05, jsonSchema: '', env: {}, timeoutMs: 60_000, signal: new AbortController().signal })
   } finally {
     probing = false
   }
@@ -176,7 +179,7 @@ let runStore: RunStore | null = null
 /** A person's notes, pauses and stops for live sessions (the Live tab), answered through the hook. */
 const control = new SessionControl()
 
-app.setName('Agent Ship')
+// The app's name is set in configStore.ts, before the data folder is first asked for.
 const SAFE_EXTERNAL = /^(https?|mailto):/i
 const BUILD = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'
 installCrashLogging()
@@ -711,6 +714,14 @@ function registerIpcHandlers(): void {
   ipcMain.handle('models:get', () => models())
   // The models a company offers this account, where its CLI keeps a list (Codex does).
   ipcMain.handle('models:list', (_evt, id: ProviderId) => (id === 'openai' ? codexModels() : []))
+  // Settings, Advanced: changes to config/, saved now and applied on the next start.
+  ipcMain.handle('config:saved', () => savedOverrides())
+  ipcMain.handle('config:save', (_evt, raw: unknown) => saveOverrides(raw))
+  // Restart to apply them: runs in progress are suspended first (before-quit) and can be resumed.
+  ipcMain.handle('app:relaunch', () => {
+    app.relaunch()
+    app.quit()
+  })
   ipcMain.handle('models:set', (_evt, raw: unknown) => (modelSettings = saveModelSettings(modelsFile(), raw)))
   ipcMain.handle('models:status', () => providerStatuses({ freshPath: currentPath, claudeAnswered: Boolean(planUsage && Date.now() - planUsage.at < 24 * 3600_000) }))
   // Only on the person's click: opens a terminal on that company's own sign-in, or its install.
