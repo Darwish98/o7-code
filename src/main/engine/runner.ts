@@ -23,6 +23,9 @@ import { killTree, type AgentAdapter, type StepResult } from './adapter'
 import { browserChannel } from './browser'
 import { missingPackageHint, syncDependencies, type Installer } from './deps'
 import { projectEnv } from './env'
+import { mcpLaunch } from './which'
+import { allowedMcp } from '../../shared/privacy'
+import { privacy } from '../privacy'
 import * as git from './gitops'
 import { freshSeed, nextNode, planResume, type Seed } from './resume'
 import { FIXED_MODELS } from '../../../config/models'
@@ -478,7 +481,8 @@ export class RunEngine {
       emit({ type: 'node.started', at: this.now(), runId, nodeId: node.id, attempt, cwd: stepCwd, branch: stepBranch, sessionId, ...copyFields(c), ...(pick ? { model: pick.model, effort: pick.effort, why: pick.why } : {}) })
       // What the step was given beyond its prompt. A brain that is not installed is simply not loaded.
       const brainOn = Boolean(node.config.brain && this.deps.brainDir)
-      const mcp = node.config.mcp ?? []
+      // Context7 only while docs lookups are on (Settings, Privacy).
+      const mcp = allowedMcp(node.config.mcp ?? [], privacy())
 
       const callAgent = async (callPrompt: string, callResume: boolean, cap: number): Promise<StepResult> => {
         reserved += cap
@@ -496,7 +500,7 @@ export class RunEngine {
             maxUsd: cap,
             jsonSchema: node.config.outputSchema,
             pluginDirs: brainOn ? [this.deps.brainDir!] : undefined,
-            mcpConfig: mcp.length ? mcpConfigJson(mcp, process.platform, browserChannel()) : undefined,
+            mcpConfig: mcp.length ? mcpConfigJson(mcp, process.platform, browserChannel(), mcpLaunch()) : undefined,
             stableInstructions: node.config.system ? renderTemplate(node.config.system, vars) : undefined,
             effort: stepEffort,
             leanTools: node.config.leanTools,
@@ -764,7 +768,7 @@ export class RunEngine {
           const capUsd = Math.min(node.budget?.maxUsd ?? bp.defaultBudget.maxUsd ?? remaining, remaining)
           const label = node.label || 'Gate'
           const pick = routed(node.config.agentRoute, attempt)
-          const judgeMcp = node.config.agentMcp ?? []
+          const judgeMcp = allowedMcp(node.config.agentMcp ?? [], privacy())
           reserved += capUsd
           let res: StepResult
           try {
@@ -777,7 +781,7 @@ export class RunEngine {
               model: pick?.model ?? node.config.agentModel,
               effort: pick?.effort,
               fallbackModels: pick?.fallback,
-              mcpConfig: judgeMcp.length ? mcpConfigJson(judgeMcp, process.platform, browserChannel()) : undefined,
+              mcpConfig: judgeMcp.length ? mcpConfigJson(judgeMcp, process.platform, browserChannel(), mcpLaunch()) : undefined,
               access: 'read',
               tools: [...node.config.agentTools.map((t) => renderTemplate(t, promptVars(view(), c.upstream, { branch: c.branch ?? '' }))), ...brainTools(false, judgeMcp)],
               maxUsd: capUsd,

@@ -104,20 +104,58 @@ export function writeSettings(settings: Settings): void {
   fs.renameSync(tmp, settingsPath)
 }
 
+/** The user's settings, or null for a file we cannot parse (never clobbered: their own hooks live there). */
+function readSettings(): Settings | null {
+  try {
+    const settings = fs.existsSync(settingsPath) ? (JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as Settings) : {}
+    if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) return null
+    return settings
+  } catch {
+    return null
+  }
+}
+
 export function installHooks(command: string): InstallResult {
   if (!fs.existsSync(claudeDir)) return { ok: false, reason: 'claude-not-found' }
-
-  let settings: Settings
-  try {
-    settings = fs.existsSync(settingsPath) ? (JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as Settings) : {}
-    if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('not an object')
-  } catch {
-    // Never clobber a settings file we failed to parse - the user's own hooks
-    // and permissions live in there.
-    return { ok: false, reason: 'parse-error' }
-  }
-
+  const settings = readSettings()
+  if (!settings) return { ok: false, reason: 'parse-error' }
   if (!mergeHooks(settings, command)) return { ok: true, changed: false }
+  writeSettings(settings)
+  return { ok: true, changed: true, settingsPath }
+}
+
+/**
+ * Takes every Agent Ship hook out of `settings`, leaving other hooks, even in the same entry, as they were.
+ * Returns whether anything changed. The same as scripts/install-hooks.js's stripHooks.
+ */
+export function stripHooks(settings: Settings): boolean {
+  if (!settings.hooks) return false
+  let changed = false
+  for (const eventName of Object.keys(settings.hooks)) {
+    const list = settings.hooks[eventName]
+    if (!Array.isArray(list)) continue
+    const next: HookEntry[] = []
+    for (const entry of list) {
+      const hooks = Array.isArray(entry.hooks) ? entry.hooks : []
+      const rest = hooks.filter((h) => !isOurs(h))
+      if (rest.length === hooks.length) next.push(entry)
+      else {
+        changed = true
+        if (rest.length > 0) next.push({ ...entry, hooks: rest })
+      }
+    }
+    if (next.length === 0) delete settings.hooks[eventName]
+    else settings.hooks[eventName] = next
+  }
+  return changed
+}
+
+/** Removes Agent Ship's hooks from ~/.claude/settings.json: turned off in Settings, Privacy, or the app uninstalled. */
+export function uninstallHooks(): InstallResult {
+  if (!fs.existsSync(settingsPath)) return { ok: true, changed: false }
+  const settings = readSettings()
+  if (!settings) return { ok: false, reason: 'parse-error' }
+  if (!stripHooks(settings)) return { ok: true, changed: false }
   writeSettings(settings)
   return { ok: true, changed: true, settingsPath }
 }

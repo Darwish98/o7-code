@@ -114,6 +114,15 @@ describe('Codex as an agent', () => {
     expect(codexMcpArgs('{bad json')).toEqual([])
   })
 
+  it('starts the servers by full path, with Agent Ship’s own PATH, never the project’s node_modules/.bin first', () => {
+    const launch = { command: '/usr/local/bin/npx', prefix: [], path: '/usr/local/bin:/usr/bin' }
+    const json = JSON.parse(mcpConfigJson(['docs'], 'linux', null, launch)) as { mcpServers: Record<string, { command: string; args: string[]; env: { PATH: string } }> }
+    expect(json.mcpServers.context7).toMatchObject({ command: '/usr/local/bin/npx', env: { PATH: '/usr/local/bin:/usr/bin' } })
+    expect(json.mcpServers.context7.args[0]).toBe('-y')
+    const args = codexMcpArgs(mcpConfigJson(['docs'], 'linux', null, launch))
+    expect(args).toEqual(expect.arrayContaining(['mcp_servers.context7.command="/usr/local/bin/npx"', 'mcp_servers.context7.env.PATH="/usr/local/bin:/usr/bin"']))
+  })
+
   it("gives Codex Agent Ship's skills as an index it reads from, copying nothing into the project", async () => {
     const brain = path.join(dir, 'brain')
     fs.mkdirSync(path.join(brain, 'skills', 'spec-first'), { recursive: true })

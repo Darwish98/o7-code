@@ -19,6 +19,7 @@ import type { AgentAdapter, StepRequest, StepResult } from './adapter'
 import { killTree } from './adapter'
 import { stopDescendants, treeEnv } from './strays'
 import { projectEnv } from './env'
+import { findOnPath, notInstalled } from './which'
 import { codexModelFor, type LadderModel } from '../../shared/ladder'
 import { CLAUDE, OPENAI, type TokenPrice } from '../../../config/models'
 
@@ -50,7 +51,7 @@ const CLAUDE_TIER = { test: (m: string): boolean => CLAUDE_NAMES.includes(m.toLo
  */
 export function codexMcpArgs(mcpConfig?: string): string[] {
   if (!mcpConfig) return []
-  let servers: Record<string, { command?: unknown; args?: unknown }> = {}
+  let servers: Record<string, { command?: unknown; args?: unknown; env?: unknown }> = {}
   try {
     servers = ((JSON.parse(mcpConfig) as { mcpServers?: typeof servers }).mcpServers ?? {}) as typeof servers
   } catch {
@@ -62,6 +63,9 @@ export function codexMcpArgs(mcpConfig?: string): string[] {
     const list = Array.isArray(s.args) ? s.args.filter((a): a is string => typeof a === 'string') : []
     out.push('-c', `mcp_servers.${name}.command=${JSON.stringify(s.command)}`)
     out.push('-c', `mcp_servers.${name}.args=${JSON.stringify(list)}`)
+    // Agent Ship's own PATH for the server, never the project's node_modules/.bin first (see McpLaunch).
+    const envPath = (s.env as { PATH?: unknown } | undefined)?.PATH
+    if (typeof envPath === 'string') out.push('-c', `mcp_servers.${name}.env.PATH=${JSON.stringify(envPath)}`)
     out.push('-c', `mcp_servers.${name}.startup_timeout_sec=60`)
     // Agent Ship chose these servers for the step, and Codex runs with nobody to ask: their tools are approved.
     // (Without this, a real run refused the browser's every call: "the browser tool required approval".)
@@ -228,8 +232,9 @@ export const codexCost = (u: { input: number; cached: number; output: number }, 
 export const CODEX_SIGNED_OUT = /not logged in|please (run )?`?codex login|unauthori[sz]ed|401|invalid api key|authentication/i
 
 /**
- * The command that runs Codex: a test's stand-in, else the CLI on the PATH. npm installs it on Windows as a
- * .cmd shim, which cannot be started without a shell; its script is run with node instead.
+ * The command that runs Codex: a test's stand-in, else the CLI's full path on Agent Ship's own PATH (never a bare
+ * name, which a project's node_modules/.bin could answer: which.ts). npm installs it on Windows as a .cmd shim,
+ * which cannot be started without a shell; its script is run with node, found the same way. Empty when missing.
  */
 export function codexCommand(pathValue?: string): string[] {
   const raw = process.env.AGENT_SHIP_CODEX_CMD
@@ -241,16 +246,23 @@ export function codexCommand(pathValue?: string): string[] {
       /* the real CLI */
     }
   }
-  if (process.platform !== 'win32') return ['codex']
-  for (const dir of (pathValue ?? process.env.PATH ?? process.env.Path ?? '').split(path.delimiter).filter(Boolean)) {
+  const where = pathValue ?? process.env.PATH ?? process.env.Path ?? ''
+  if (process.platform !== 'win32') {
+    const found = findOnPath('codex', where)
+    return found ? [found] : []
+  }
+  for (const dir of where.split(path.delimiter).filter((d) => path.isAbsolute(d))) {
     if (fs.existsSync(path.join(dir, 'codex.exe'))) return [path.join(dir, 'codex.exe')]
     if (fs.existsSync(path.join(dir, 'codex.cmd'))) {
       const script = path.join(dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js')
-      if (fs.existsSync(script)) return ['node', script]
+      const node = findOnPath('node', where)
+      if (fs.existsSync(script) && node) return [node, script]
     }
   }
-  return ['codex']
+  return []
 }
+
+const CODEX_MISSING = notInstalled('codex', 'Install it with npm install -g @openai/codex, then sign in with codex login.')
 
 /**
  * A git config for one Codex step: the person's own global config, plus trust for any folder. Codex's Windows
@@ -394,6 +406,10 @@ export class CodexAdapter implements AgentAdapter {
     // Today's PATH on Windows, so Codex installed while Agent Ship is open is found.
     const fresh = await this.opts.freshPath?.()
     const [bin, ...prefix] = codexCommand(fresh)
+    if (!bin) {
+      fs.rmSync(tmp, { recursive: true, force: true })
+      return { ...base, error: CODEX_MISSING }
+    }
     // The model for this step: the one named in settings, else the rung of OpenAI's ladder its tier asks for.
     const pick = codexModelFor(req.model, this.opts.model?.(), this.opts.ladder?.() ?? [])
     const args = [...prefix, ...buildCodexArgs(req, { thread, schemaFile, lastFile, model: pick?.id, efforts: pick?.efforts ?? this.opts.efforts?.() })]

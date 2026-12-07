@@ -24,16 +24,31 @@ export const MCP_CATALOG: Readonly<Record<McpId, McpServer>> = MCP_SERVERS
 export const mcpAllow = (id: McpId): string => `mcp__${MCP_CATALOG[id].name}`
 
 /**
- * The `--mcp-config` JSON for these servers. They run through npx (downloaded on
- * first use); native Windows needs `cmd /c` in front of npx to launch it.
+ * How Agent Ship starts npx for a step's servers: a full path (and the arguments before npx's own), and Agent
+ * Ship's own PATH for the server. A step runs with the project's node_modules/.bin first on PATH, so a bare
+ * `npx` (or the `node` an npx package's shim asks for) could be a program the repository committed.
  */
-export function mcpConfigJson(ids: readonly McpId[], platform: NodeJS.Platform, browser?: string | null): string {
-  const servers: Record<string, { command: string; args: string[] }> = {}
+export interface McpLaunch {
+  command: string
+  prefix: string[]
+  path: string
+}
+
+/**
+ * The `--mcp-config` JSON for these servers. They run through npx (downloaded on first use): started as `launch`
+ * says when Agent Ship found it (src/main/engine/which.ts), else by name (native Windows needs `cmd /c` for that).
+ */
+export function mcpConfigJson(ids: readonly McpId[], platform: NodeJS.Platform, browser?: string | null, launch?: McpLaunch): string {
+  const servers: Record<string, { command: string; args: string[]; env?: Record<string, string> }> = {}
   for (const id of new Set(ids)) {
     const s = MCP_CATALOG[id]
     // The installed browser to drive, when Playwright's default (Chrome) may not be there.
     const npx = ['-y', s.pkg, ...s.args, ...(id === 'browser' && browser ? ['--browser', browser] : [])]
-    servers[s.name] = platform === 'win32' ? { command: 'cmd', args: ['/c', 'npx', ...npx] } : { command: 'npx', args: npx }
+    servers[s.name] = launch
+      ? { command: launch.command, args: [...launch.prefix, ...npx], env: { PATH: launch.path } }
+      : platform === 'win32'
+        ? { command: 'cmd', args: ['/c', 'npx', ...npx] }
+        : { command: 'npx', args: npx }
   }
   return JSON.stringify({ mcpServers: servers })
 }

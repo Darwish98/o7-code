@@ -1,6 +1,7 @@
 import { useEffect, useState, type JSX } from 'react'
 import { resolveForDisplay, summarizeRun, unrunnableReasons, usdCeiling } from '../../../shared/blueprint'
 import { MCP_CATALOG, type McpId } from '../../../shared/brain'
+import { allowedMcp, DEFAULT_PRIVACY } from '../../../shared/privacy'
 import { formatUsd } from '../../../shared/runs'
 import type { Blueprint } from '../../../shared/schema'
 import { useRuns } from './RunsProvider'
@@ -29,6 +30,11 @@ export function RunDialog({ target, onClose }: { target: RunTarget; onClose: () 
   const [error, setError] = useState('')
   const [limit, setLimit] = useState('')
   const [toolCheck, setToolCheck] = useState<{ tool: string; found: boolean } | null>(null)
+  // The run leaves out Context7 when docs lookups are off (Settings, Privacy), so the list shown does too.
+  const [privacy, setPrivacy] = useState(DEFAULT_PRIVACY)
+  useEffect(() => {
+    void window.agentShip.privacy().then(setPrivacy)
+  }, [])
 
   useEffect(() => {
     void (async () => {
@@ -121,7 +127,7 @@ export function RunDialog({ target, onClose }: { target: RunTarget; onClose: () 
                           : ''}
                     {a.model !== 'default' ? ` · ${a.model}` : ''}
                     {a.brain && ". With Agent Ship's brain: test first, verify before done, ask when stuck, learn from mistakes; edits that switch tests off are refused"}
-                    {a.mcp.length > 0 && `. Tools: ${a.mcp.map((m) => MCP_CATALOG[m as McpId]?.label ?? m).join(', ')} (via npx, downloaded on first use)`}
+                    {allowedMcp(a.mcp, privacy).length > 0 && `. Tools: ${allowedMcp(a.mcp, privacy).map((m) => MCP_CATALOG[m as McpId]?.label ?? m).join(', ')} (via npx, downloaded on first use)`}
                   </li>
                 ))}
                 {summary.questionGates.map((g, i) => (

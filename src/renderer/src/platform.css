@@ -2046,3 +2046,109 @@
   outline: 2px solid var(--run);
   outline-offset: 2px;
 }
+
+/* Settings, Privacy: one line that says the main thing, a switch per thing that leaves this computer. */
+.priv {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 640px;
+}
+.priv-said {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: 11px;
+  background: var(--ok-soft, var(--surface-alt));
+  color: var(--ok-ink);
+  font: 600 13.5px/1.3 var(--font);
+}
+.priv-list {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.priv-row {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.priv-row + .priv-row {
+  border-top: 1px solid var(--border);
+}
+.priv-row span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--text);
+  font: 600 13px/1.3 var(--font);
+}
+.priv-row small {
+  color: var(--text-faint);
+  font: 400 12px/1.4 var(--font);
+}
+.priv-row input {
+  appearance: none;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border-radius: 11px;
+  background: var(--border);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.priv-row input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease;
+}
+.priv-row input:checked {
+  background: var(--ok);
+}
+.priv-row input:checked::after {
+  transform: translateX(16px);
+}
+.priv-row input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.priv-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.priv-note svg {
+  flex: none;
+  margin-top: 2px;
+}
+.priv-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  color: var(--accent-ink);
+  font: 600 12.5px/1.2 var(--font);
+  text-decoration: none;
+}
+.priv-link:hover {
+  text-decoration: underline;
+}

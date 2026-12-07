@@ -3,14 +3,16 @@ import { useThemeChoice, type ThemeChoice } from '../lib/theme'
 import { AdvancedSettings } from './AdvancedSettings'
 import { Icon, type IconName } from './Icon'
 import { ModelsPanel } from './ModelsPanel'
+import { PrivacyPanel } from './PrivacyPanel'
 import { UpdatesPanel, useUpdateState } from './UpdatesPanel'
 
-export type SettingsTab = 'models' | 'appearance' | 'updates' | 'advanced'
+export type SettingsTab = 'models' | 'appearance' | 'updates' | 'privacy' | 'advanced'
 
 const TABS: { id: SettingsTab; label: string; icon: IconName }[] = [
   { id: 'models', label: 'Models', icon: 'bot' },
   { id: 'appearance', label: 'Appearance', icon: 'sun' },
   { id: 'updates', label: 'Updates', icon: 'retry' },
+  { id: 'privacy', label: 'Privacy', icon: 'shield' },
   { id: 'advanced', label: 'Advanced', icon: 'sliders' }
 ]
 
@@ -49,6 +51,7 @@ export function SettingsPanel({ initial = 'models', onClose }: { initial?: Setti
           {tab === 'models' && <ModelsPanel />}
           {tab === 'appearance' && <Appearance />}
           {tab === 'updates' && <UpdatesPanel />}
+          {tab === 'privacy' && <PrivacyPanel />}
           {tab === 'advanced' && <AdvancedSettings />}
         </section>
       </div>

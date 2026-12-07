@@ -8,6 +8,7 @@ import type { Blueprint } from '../shared/schema'
 import type { ModelSettings, ProviderId } from '../shared/providers'
 import type { UpdateState } from '../shared/release'
 import type { Overrides } from '../shared/configEdit'
+import type { PrivacySettings } from '../shared/privacy'
 
 export interface Project {
   id: string
@@ -284,6 +285,9 @@ const api = {
   downloadUpdate: (): Promise<UpdateState | null> => ipcRenderer.invoke('updates:download'),
   installUpdate: (): Promise<void> => ipcRenderer.invoke('updates:install'),
   setAutoUpdate: (on: boolean): Promise<UpdateState | null> => ipcRenderer.invoke('updates:auto', on),
+  /** Settings, Privacy: what Agent Ship sends beyond the chosen AI company, each one a switch. */
+  privacy: (): Promise<PrivacySettings> => ipcRenderer.invoke('privacy:get'),
+  setPrivacy: (patch: Partial<PrivacySettings>): Promise<{ settings: PrivacySettings; error?: string }> => ipcRenderer.invoke('privacy:set', patch),
   onUpdateState: (fn: (s: UpdateState) => void): (() => void) => {
     const h = (_e: unknown, s: UpdateState): void => fn(s)
     ipcRenderer.on('update-state', h)

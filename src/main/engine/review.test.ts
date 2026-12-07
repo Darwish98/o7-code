@@ -307,6 +307,16 @@ describe('the CLI arguments for routing', () => {
     expect(buildClaudeArgs({ ...req, ephemeral: true }, NO_LEAN)).not.toContain('--no-session-persistence')
   })
 
+  it('a helper call reads only the person’s own Claude settings, never a repository’s hooks', () => {
+    const lean = { ...NO_LEAN, settingSources: true }
+    const req = { prompt: 'x', cwd: '.', sessionId: 's', resume: false, model: 'haiku', access: 'read' as const, tools: [], maxUsd: 0.05, jsonSchema: '', env: {}, timeoutMs: 1, signal: new AbortController().signal }
+    const helper = buildClaudeArgs({ ...req, ephemeral: true }, lean)
+    expect(helper.slice(helper.indexOf('--setting-sources'), helper.indexOf('--setting-sources') + 2)).toEqual(['--setting-sources', 'user'])
+    // A step the person started works in their project as Claude Code would there.
+    expect(buildClaudeArgs(req, lean)).not.toContain('--setting-sources')
+    expect(buildClaudeArgs({ ...req, ephemeral: true }, NO_LEAN)).not.toContain('--setting-sources')
+  })
+
   it('gives a builder web lookups only when its step allows them, and subagents with the brain', () => {
     const lean = { ...NO_LEAN, tools: true }
     const req = { prompt: 'x', cwd: '.', sessionId: 's', resume: false, model: 'opus', access: 'edit' as const, tools: ['WebSearch', 'Bash(npm *)'], maxUsd: 1, jsonSchema: '', env: {}, timeoutMs: 1, signal: new AbortController().signal, leanTools: true, pluginDirs: ['brain'] }

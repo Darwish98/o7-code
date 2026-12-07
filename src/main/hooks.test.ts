@@ -170,12 +170,26 @@ describe.each(impls)('hook installer: %s', (_name, load) => {
   })
 })
 
-describe('hook uninstaller (scripts/uninstall-hooks.js logic)', () => {
-  const load = async (): Promise<{ installHooks: Impl['installHooks']; uninstallHooks: () => { ok: boolean; changed?: boolean } }> => {
-    const file = path.resolve(import.meta.dirname, '../../scripts/install-hooks.js')
-    delete require_.cache[file]
-    return require_(file)
-  }
+describe.each(impls)('hook uninstaller: %s', (_name, loadImpl) => {
+  // The app removes its hook when it is turned off in Settings, Privacy, and when it is uninstalled (--remove-hooks).
+  const load = async (): Promise<{ installHooks: Impl['installHooks']; uninstallHooks: () => { ok: boolean; changed?: boolean } }> =>
+    (await loadImpl()) as unknown as { installHooks: Impl['installHooks']; uninstallHooks: () => { ok: boolean; changed?: boolean } }
+
+  it('does nothing when there is no settings file', async () => {
+    const m = await load()
+    expect(m.uninstallHooks()).toMatchObject({ ok: true, changed: false })
+    expect(fs.existsSync(settingsFile())).toBe(false)
+  })
+
+  it('takes out exactly what installing put in', async () => {
+    write({ model: 'opus', hooks: { Stop: [{ matcher: '', hooks: [{ type: 'command', command: 'echo mine' }] }] } })
+    const before = read()
+    const m = await load()
+    m.installHooks(CMD)
+    expect(oursIn(read())).toHaveLength(EVENTS.length)
+    expect(m.uninstallHooks()).toMatchObject({ ok: true, changed: true })
+    expect(read()).toEqual(before)
+  })
 
   it('removes only Agent Ship hooks, including untagged legacy copies, and leaves the rest', async () => {
     write({

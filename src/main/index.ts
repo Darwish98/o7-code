@@ -3,7 +3,6 @@ import { saveOverrides, savedOverrides } from './configStore'
 import { app, BrowserWindow, dialog, ipcMain, Notification, powerSaveBlocker, shell } from 'electron'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { foldRun, type RunEvent } from '../shared/runs'
 import {
@@ -24,7 +23,9 @@ import { deleteFlow, listFlows, loadFlow, peekFlow, saveFlow } from './flows'
 import { gitState, unmergedBranches } from './git'
 import { commandExists } from './engine/tools'
 import { hookCommand } from './hookcommand'
-import { installHooks } from './hooks'
+import { installHooks, uninstallHooks } from './hooks'
+import { loadPrivacy, privacy, savePrivacy } from './privacy'
+import type { PrivacySettings } from '../shared/privacy'
 import { installCrashLogging, log, logPath } from './log'
 import { findPlan, savePlan, untickPlan } from './plan'
 import { InterviewManager } from './interview'
@@ -139,6 +140,17 @@ const workAdapter = (): AgentAdapter =>
 const USAGE_STALE_MS = 15 * 60_000
 let probing = false
 
+/**
+ * Where Agent Ship's own helper calls run: a folder only this person can write to. Never the system temp folder:
+ * on Linux that is /tmp, where another user could leave a node_modules/.bin or a .claude/settings.json for the
+ * call to pick up.
+ */
+function privateCwd(): string {
+  const dir = path.join(app.getPath('userData'), 'helper')
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  return dir
+}
+
 /** A one-word Haiku call, for its usage report: it costs a few tenths of a cent of the plan. */
 async function probeUsage(): Promise<void> {
   if (probing || (planUsage && Date.now() - planUsage.at < USAGE_STALE_MS)) return
@@ -147,7 +159,7 @@ async function probeUsage(): Promise<void> {
   probing = true
   try {
     // No saved session and nothing on the board: measured, it costs about $0.0007 and leaves no transcript.
-    await claudeAdapter().run({ prompt: 'Reply with the single word OK.', ephemeral: true, cwd: os.tmpdir(), sessionId: crypto.randomUUID(), resume: false, model: FIXED_MODELS.signInCheck, access: 'read', tools: [], maxUsd: 0.05, jsonSchema: '', env: {}, timeoutMs: 60_000, signal: new AbortController().signal })
+    await claudeAdapter().run({ prompt: 'Reply with the single word OK.', ephemeral: true, cwd: privateCwd(), sessionId: crypto.randomUUID(), resume: false, model: FIXED_MODELS.signInCheck, access: 'read', tools: [], maxUsd: 0.05, jsonSchema: '', env: {}, timeoutMs: 60_000, signal: new AbortController().signal })
   } finally {
     probing = false
   }
@@ -184,6 +196,13 @@ const SAFE_EXTERNAL = /^(https?|mailto):/i
 const BUILD = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'
 installCrashLogging()
 
+// The Windows uninstaller runs the app with --remove-hooks (build/installer.nsh): Agent Ship's hooks come out of
+// Claude Code's settings, and nothing opens. Before the single-instance lock, so a running copy cannot swallow it.
+if (process.argv.includes('--remove-hooks')) {
+  uninstallHooks()
+  process.exit(0)
+}
+
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
@@ -219,6 +238,9 @@ function isControlAction(a: unknown): a is ControlAction {
   }
 }
 
+/** Settings, Privacy's switches. */
+const privacyFile = (): string => path.join(userDataDir(), 'privacy.json')
+
 function userDataDir(): string {
   return app.getPath('userData')
 }
@@ -247,6 +269,8 @@ function resolveHookCommand(): string {
 function ensureHooksInstalled(): void {
   // Test runs (scripts/smoke.mjs) must not touch the user's global settings.
   if (process.env.AGENT_SHIP_SKIP_HOOKS) return
+  // Turned off in Settings, Privacy: nothing goes into the person's Claude Code settings.
+  if (!privacy().liveHook) return
   try {
     const result = installHooks(resolveHookCommand())
     if (!result.ok && result.reason === 'claude-not-found') {
@@ -711,6 +735,20 @@ function registerIpcHandlers(): void {
   ipcMain.handle('updates:download', () => updates?.download() ?? null)
   ipcMain.handle('updates:install', () => updates?.install())
   ipcMain.handle('updates:auto', (_evt, on: boolean) => updates?.setAuto(Boolean(on)) ?? null)
+
+  // Settings, Privacy: what Agent Ship sends beyond the chosen AI company, each one a switch (PRIVACY.md).
+  ipcMain.handle('privacy:get', () => privacy())
+  ipcMain.handle('privacy:set', (_evt, patch: unknown): { settings: PrivacySettings; error?: string } => {
+    const before = privacy().liveHook
+    const settings = savePrivacy(privacyFile(), patch)
+    if (settings.liveHook === before || process.env.AGENT_SHIP_SKIP_HOOKS) return { settings }
+    if (settings.liveHook) {
+      ensureHooksInstalled()
+      return { settings }
+    }
+    const r = uninstallHooks()
+    return r.ok ? { settings } : { settings, error: 'Your Claude Code settings file could not be read, so the hook was left in it. Remove the agent-ship entries from ~/.claude/settings.json by hand.' }
+  })
   ipcMain.handle('models:get', () => models())
   // The models a company offers this account, where its CLI keeps a list (Codex does).
   ipcMain.handle('models:list', (_evt, id: ProviderId) => (id === 'openai' ? codexModels() : []))
@@ -992,6 +1030,7 @@ app.whenReady().then(() => {
   // Without its own id, Windows groups the window under electron.exe and shows that icon.
   if (process.platform === 'win32') app.setAppUserModelId('com.agentship.app')
   brandDevShortcut()
+  loadPrivacy(privacyFile())
   ensureHooksInstalled()
 
   // The last usage the plan reported, so the gauge has numbers before the first call of this session.
@@ -1098,9 +1137,11 @@ app.whenReady().then(() => {
     }
   })
   // A while after start: is there a newer version? With auto-update on, it is downloaded to install on the next restart.
-  setTimeout(() => {
-    void updates?.check().then(() => updates?.onStart())
-  }, 15_000)
+  // Turned off in Settings, Privacy: GitHub is asked only when the person presses Check now.
+  if (privacy().updateChecks)
+    setTimeout(() => {
+      void updates?.check().then(() => updates?.onStart())
+    }, 15_000)
 
   // A killed app cannot stop the app servers Try it started either: stop the ones it noted.
   void stopLeftoverPreviews(path.join(userDataDir(), 'previews-running.json')).then((n) => {

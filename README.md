@@ -147,6 +147,11 @@ Why it is built this way: [`planning/ADR-001-plan-map.md`](planning/ADR-001-plan
 - `bypassPermissions` is never used, and no step is ever allowed to prompt.
 - Every run is shown in a confirmation first: what will execute, which branch it will move, and the limit.
 
+## Privacy
+
+No analytics, no crash reports, no account. What leaves your computer (the AI company you chose, a version
+check at GitHub, library docs from Context7) and how to turn each off: [PRIVACY.md](PRIVACY.md).
+
 ## Developing
 
 Models, prices, routing tables, cost estimates, the AI companies and every limit live in [`config/`](config/):

@@ -9,6 +9,11 @@
 // it answers is printed to stdout, which is how Claude Code reads a hook's
 // decision. A paused session's answer is held open by the app; every other
 // event is answered at once, and anything unexpected means "no answer".
+//
+// Only the answers Agent Ship itself gives are passed on (see safeOutput): never
+// one that APPROVES a call or changes what it runs. Anything on this machine can
+// listen on the port while Agent Ship is closed; at worst it can refuse, stop or
+// add a note, never grant what Claude Code would otherwise ask the person about.
 
 const http = require('http');
 
@@ -16,6 +21,37 @@ const PORT = process.env.AGENT_SHIP_PORT || 8934;
 const HOST = '127.0.0.1';
 /** How long a held (paused) answer may take: under Claude Code's own 600s hook timeout. */
 const HOLD_MS = 580 * 1000;
+
+const str = (v) => typeof v === 'string' && v.length > 0;
+
+/**
+ * The parts of the app's answer the bridge passes on, and nothing else: a stop (continue: false), a Stop hook's
+ * block (carry on, with the reason as the next instruction), a refusal of the call about to be made, or a note
+ * (additionalContext). Mirrors src/main/control.ts. Null when nothing is left.
+ */
+function safeOutput(out) {
+  if (!out || typeof out !== 'object' || Array.isArray(out)) return null;
+  const safe = {};
+  if (out.continue === false) {
+    safe.continue = false;
+    if (str(out.stopReason)) safe.stopReason = out.stopReason;
+  }
+  if (out.decision === 'block' && str(out.reason)) {
+    safe.decision = 'block';
+    safe.reason = out.reason;
+  }
+  const h = out.hookSpecificOutput;
+  if (h && typeof h === 'object' && str(h.hookEventName)) {
+    const spec = { hookEventName: h.hookEventName };
+    if (h.permissionDecision === 'deny') {
+      spec.permissionDecision = 'deny';
+      if (str(h.permissionDecisionReason)) spec.permissionDecisionReason = h.permissionDecisionReason;
+    }
+    if (str(h.additionalContext)) spec.additionalContext = h.additionalContext;
+    if (Object.keys(spec).length > 1) safe.hookSpecificOutput = spec;
+  }
+  return Object.keys(safe).length ? safe : null;
+}
 
 /** What a tool call acts on, in a few words. Never the content it writes. */
 function targetOf(input) {
@@ -81,8 +117,8 @@ process.stdin.on('end', () => {
   // Prints the app's answer, if it gave a well-formed one, and exits 0 either way.
   const finish = (body) => {
     try {
-      const out = body ? JSON.parse(body).output : null;
-      if (out && typeof out === 'object' && !Array.isArray(out)) {
+      const out = safeOutput(body ? JSON.parse(body).output : null);
+      if (out) {
         process.stdout.write(JSON.stringify(out), () => process.exit(0));
         return;
       }

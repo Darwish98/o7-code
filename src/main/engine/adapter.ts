@@ -9,6 +9,7 @@ import path from 'node:path'
 import { usageFromEvent, type PlanUsage } from '../../shared/usageLimit'
 import { projectEnv } from './env'
 import { stopDescendants, treeEnv } from './strays'
+import { findOnPath, notInstalled } from './which'
 import type { Role } from '../../shared/router'
 
 export interface StepRequest {
@@ -121,8 +122,10 @@ export interface LeanFlags {
   stream: boolean
   /** `--no-session-persistence`: a helper call leaves no transcript behind. */
   noPersist: boolean
+  /** `--setting-sources`: a helper call reads only the person's own settings, never a repository's. */
+  settingSources: boolean
 }
-export const NO_LEAN: LeanFlags = { excludeDynamic: false, noSlash: false, strictMcp: false, tools: false, appendFile: false, effort: false, cumulativeCost: false, fallback: false, stream: false, noPersist: false }
+export const NO_LEAN: LeanFlags = { excludeDynamic: false, noSlash: false, strictMcp: false, tools: false, appendFile: false, effort: false, cumulativeCost: false, fallback: false, stream: false, noPersist: false, settingSources: false }
 
 /** Exported for tests. `claude --version` prints e.g. "2.1.310 (Claude Code)". */
 export function reportsCumulativeCost(version: string): boolean {
@@ -137,11 +140,13 @@ let leanCache: Promise<LeanFlags> | undefined
 /** Reads `claude --help` once. The test seam (a stand-in CLI) never trims anything. */
 export function detectLean(): Promise<LeanFlags> {
   if (process.env.AGENT_SHIP_CLAUDE_CMD) return Promise.resolve(NO_LEAN)
+  const bin = commandPrefix()[0]
+  if (!bin) return Promise.resolve(NO_LEAN) // not installed yet: asked again once it is
   leanCache ??= new Promise<LeanFlags>((resolve) => {
-    execFile('claude', ['--help'], { timeout: 15_000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
+    execFile(bin, ['--help'], { timeout: 15_000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
       if (err && !stdout) return resolve(NO_LEAN)
       const has = (flag: string): boolean => stdout.includes(flag)
-      execFile('claude', ['--version'], { timeout: 15_000, windowsHide: true }, (_e, version) => resolve({
+      execFile(bin, ['--version'], { timeout: 15_000, windowsHide: true }, (_e, version) => resolve({
         excludeDynamic: has('--exclude-dynamic-system-prompt-sections'),
         noSlash: has('--disable-slash-commands'),
         strictMcp: has('--strict-mcp-config'),
@@ -152,6 +157,7 @@ export function detectLean(): Promise<LeanFlags> {
         fallback: has('--fallback-model'),
         stream: has('stream-json'),
         noPersist: has('--no-session-persistence'),
+        settingSources: has('--setting-sources'),
         cumulativeCost: reportsCumulativeCost(String(version ?? ''))
       }))
     })
@@ -173,6 +179,10 @@ export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN, sta
   if (lean.fallback && req.fallbackModels?.length) args.push('--fallback-model', req.fallbackModels.join(','))
   if (stableFile) args.push('--append-system-prompt-file', stableFile)
   if (req.ephemeral && lean.noPersist && !req.resume) args.push('--no-session-persistence')
+  // A helper call (the plan's needs, the usage check) can start as soon as a project's plan is opened, before
+  // the person has chosen to run anything there. Headless, Claude Code skips its trust prompt and would run the
+  // repository's own .claude/settings.json hooks: only the person's settings, where Agent Ship's hooks live, load.
+  if (req.ephemeral && lean.settingSources) args.push('--setting-sources', 'user')
   if (lean.excludeDynamic) args.push('--exclude-dynamic-system-prompt-sections')
   // Skills and MCP tools are only kept for a step that was explicitly given one.
   const skills = Boolean(req.pluginDirs?.length) || req.tools.some((t) => toolName(t) === 'Skill')
@@ -210,7 +220,10 @@ export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN, sta
   return args
 }
 
-/** Test seam: run something else in place of the real CLI (a JSON array). */
+/**
+ * The command that runs Claude Code: a test's stand-in (a JSON array), else the CLI's full path on Agent Ship's own
+ * PATH (which.ts: never a bare name a project's node_modules/.bin could answer). Empty when it is not installed.
+ */
 export function commandPrefix(): string[] {
   const raw = process.env.AGENT_SHIP_CLAUDE_CMD
   if (raw) {
@@ -221,8 +234,11 @@ export function commandPrefix(): string[] {
       /* fall through to the real CLI */
     }
   }
-  return ['claude']
+  const found = findOnPath('claude')
+  return found ? [found] : []
 }
+
+export const CLAUDE_MISSING = notInstalled('claude', 'Install Claude Code, then sign in by running claude in a terminal.')
 
 /** The Claude sign-in has run out (an expired or revoked login): only the person can sign in again. */
 export const SIGNED_OUT = /failed to authenticate|oauth (session|token)[^.]*(expired|invalid|revoked)|not logged in|please run \/login|invalid api key|authentication_error/i
@@ -373,6 +389,7 @@ ${req.prompt}` : req.prompt
 
     return new Promise((resolve) => {
       if (req.signal.aborted) return resolve({ ...base, cancelled: true, error: 'Cancelled before it started.' })
+      if (!bin) return resolve({ ...base, error: CLAUDE_MISSING })
 
       const startedAt = Date.now()
       const child = spawn(bin, [...prefix, ...buildClaudeArgs(req, lean, stable)], {

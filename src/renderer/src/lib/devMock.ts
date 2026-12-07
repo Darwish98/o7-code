@@ -23,6 +23,9 @@ import { parseBlueprint, type Blueprint } from '../../../shared/schema'
 import { DEFAULT_MODEL_SETTINGS, type ModelSettings } from '../../../shared/providers'
 import type { UpdateState } from '../../../shared/release'
 
+/** The mock's privacy switches: all on, as a fresh install has them. */
+const mockPrivacy = { updateChecks: true, docsLookups: true, liveHook: true }
+
 /** The mock's updates: a newer release waits, as it would on GitHub. */
 let mockUpdate: UpdateState = { current: '0.2.0', status: 'idle', auto: false }
 const updateListeners = new Set<(s: UpdateState) => void>()
@@ -793,6 +796,11 @@ export function installDevMock(): void {
     },
     installUpdate: async () => void putUpdate({ current: mockUpdate.latest ?? mockUpdate.current, status: 'up-to-date' }),
     setAutoUpdate: async (on) => putUpdate({ auto: on }),
+    privacy: async () => ({ ...mockPrivacy }),
+    setPrivacy: async (patch) => {
+      Object.assign(mockPrivacy, patch)
+      return { settings: { ...mockPrivacy } }
+    },
     onUpdateState: (fn) => {
       updateListeners.add(fn)
       return () => updateListeners.delete(fn)
