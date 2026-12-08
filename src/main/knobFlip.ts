@@ -80,7 +80,7 @@ export async function flipKnob(o: {
     for (const [f, text] of before) fs.writeFileSync(f, text)
   }
 
-  const { text, changes } = setKnob(before.get(overviewFile) ?? '', o.knob, o.value)
+  const { text, changes } = setKnob(before.get(overviewFile) ?? '', o.knob, o.value, { settle: true })
   if (!changes.length) return { ok: false, error: 'That is already the choice, or not one of its options.' }
   fs.writeFileSync(overviewFile, text)
 
@@ -126,8 +126,8 @@ export async function flipKnob(o: {
   }
   // The choice itself stays, whatever the planner did to the file.
   const now = fs.existsSync(overviewFile) ? fs.readFileSync(overviewFile, 'utf8') : text
-  const kept = changes.every((c) => parseKnobs(now).find((k) => k.id === c.id)?.value === c.to)
-  if (!kept) fs.writeFileSync(overviewFile, changes.reduce((t, c) => setKnob(t, c.id, c.to).text, now))
+  const kept = changes.every((c) => { const k = parseKnobs(now).find((x) => x.id === c.id); return k?.value === c.to && k.settled })
+  if (!kept) fs.writeFileSync(overviewFile, changes.reduce((t, c) => setKnob(t, c.id, c.to, { settle: true }).text, now))
   const answer = res.structured as { added?: unknown; changed?: unknown; summary?: unknown } | undefined
   const added = tasks.length > tasksBefore.length ? tasks.at(-1)!.id : ''
   const changed = Array.isArray(answer?.changed) ? answer.changed.map(String).filter((id) => tasks.some((t) => t.id === id)) : []

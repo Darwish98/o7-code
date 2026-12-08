@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { RunEvent } from '../shared/runs'
-import type { InterviewState, PackageFile } from '../shared/interview'
+import type { AssumptionChange, InterviewState, PackageFile } from '../shared/interview'
 import type { PlanRunState } from '../shared/planRun'
 import type { CodexUsage, PlanUsage, UsageWait } from '../shared/usageLimit'
 import type { ControlAction, MindView, SessionControlState } from '../shared/mind'
@@ -356,6 +356,8 @@ const api = {
   interviewAnswer: (id: string, text: string): Promise<InterviewState | null> => ipcRenderer.invoke('interview:answer', { id, text }),
   /** "Enough": the interviewer fills every remaining gap, marking what it assumed. */
   interviewFinish: (id: string): Promise<InterviewState | null> => ipcRenderer.invoke('interview:finish', id),
+  /** Settle assumptions: keep them, pick another option, or say what instead. A change has the plan updated to match. */
+  interviewSettle: (id: string, changes: AssumptionChange[]): Promise<InterviewState | null> => ipcRenderer.invoke('interview:settle', { id, changes }),
   interviewEdit: (id: string, key: string, text: string): Promise<InterviewState | null> => ipcRenderer.invoke('interview:edit', { id, key, text }),
   interviewCancel: (id: string): Promise<InterviewState | null> => ipcRenderer.invoke('interview:cancel', id),
   interviewPreview: (id: string): Promise<{ files: PackageFile[]; warnings: string[] } | null> => ipcRenderer.invoke('interview:preview', id),

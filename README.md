@@ -1,87 +1,132 @@
 # Agent Ship
 
-A local-first desktop app for running coding agents on your own repositories, and for seeing which of their
-work needs you. It sits on top of the `claude` CLI (Claude Code) and **uses whatever account that CLI is
-signed in to**: Agent Ship holds no API key or token of its own. What it adds is structure around the agents:
-each one works in its own git branch, its work is checked by real commands, and a run is held to a spending
-limit you set.
+### Your taste, built exactly.
+
+Describe your idea once, then pick what you like. Agent Ship turns your picks into a written plan you can see and
+change, and AI agents build your choices, not their guesses.
+
+It is a desktop app that runs on top of the coding agents you already use (Claude Code, and OpenAI's Codex), signed
+in with your own account. Agent Ship holds no API key or token of its own, has no analytics, and asks before it spends.
 
 > Status: it works end to end on Windows. macOS and Linux have never been run (see Limitations).
-> The project's own plan and history are in [`planning/`](planning/); start with
-> [`planning/STRATEGY.md`](planning/STRATEGY.md) for where the product is going and why.
+> Where the product is going and why: [`planning/STRATEGY.md`](planning/STRATEGY.md).
 
-## What is in it
+## Don't prompt. Pick.
 
-- **The Board** - mission control over every project, organised by what a person should do next: *Needs you*,
-  *Running*, *Ready to land*, *Done*. One task is one card, whether it began as a session, a flow run or a branch,
-  and every card is a receipt: titled by what was asked, with a Build/Test/Merge/Land track, whether a gate
-  verified the work, what it cost, and at most one next action. **New task** (`N`) is the one place work starts:
-  *Into the plan* (a planner places it in the project's plan with its dependencies), *Verified* (gated pipeline),
-  *Best of 3* (tournament), *Quick* (plain session), or one of your own playbooks. `/` filters, `j`/`k` move
-  between cards. A project's bar holds one control, its **Plan**: where it stands, and **Continue** when it
-  stopped short. (In the code and older docs the Board is called the Floor.)
-- **Live** - every agent at work, and one up close: what it was asked, what it says, each tool call and its
-  result, its own todo list and the files it touched, read live from its transcript. You can **send it a note**
-  (it reads it after its current step), **pause** it before its next action and allow or refuse that action with a
-  reason, or **stop** it. This works for sessions you started yourself and for the engine's own steps, through the
-  same hook that feeds the board. Where Claude Code stored a thought without its text, Live says "not recorded".
-- **Playbooks** - repeatable orchestrations (agents, gates, fan-out/join, merge, land), saved as plain JSON in
-  `<repo>/.agentship/flows/` so a team shares them. Each card shows its steps, what it guarantees and its last run;
-  the node editor (formerly "Blueprints") opens from Edit or Customize and lights up while a playbook runs.
-- **The plan** - a map of every task and what it waits for, with the likely cost shown before you approve. Agents
-  then build every task in dependency order, each in its own branch: a first usable version alone, then the rest in
-  parallel. A router picks each step's model and effort from your quality setting (Fast, Balanced, Best). Tests and
-  an independent reviewer, who opens the app in a real browser, check each task; finished work lands one at a time.
-  Then, as you chose under **After building**: nothing (**Don't try it out**, Fast's default), or an agent uses the result and
-  scores it, and either suggests fixes that wait for you to pick (**Suggest fixes**, the default) or builds them
-  straight away (**Fix automatically**). Fixes are tagged in the plan with the look they came from. **Stop** pauses each task where it is and
-  **Continue** resumes that same run. The earlier one-session loop is still a playbook template.
-- **Interview** - for a project with no plan, a creative director offers three concepts, then an agent interviews you
-  (one question at a time, with options and a live "plan so far" panel, saying what it is doing while it thinks) and
-  writes `planning/OVERVIEW.md`, `DIRECTION.md`, `DESIGN.md` and `PLAN.md` after you approve a preview.
-- **Land** - merge a branch into the base in a scratch copy, test the merged result (an agent repairs a failure),
-  and only then move the base branch. Your checkout is never touched until that last step.
-- **Usage** - what is left of your Claude plan's 5-hour and weekly windows, as Claude Code itself reports them on
-  every call. When a window is used up, every run waits for its reset and carries on by itself (the app shows Pip
-  asleep with a countdown, and keeps the computer awake while work is in progress).
-  Codex has bars of its own next to Claude's, from the limits Codex writes into its session logs (a month on a free
-  plan; hours and a week on paid ones). Codex steps wait out a used-up Codex window the same way, and new plan tasks
-  wait for whichever company builds them.
-- **Models** - which AI company does each job: builds, reviews, planning, small calls (Claude Code unless you choose
-  another). Each company works through its own agent CLI, signed in with your own account: **Sign in** opens that
-  CLI's own sign-in in a terminal, and Agent Ship never sees a password or token, nor takes a subscription's token
-  out of its CLI. Today: Anthropic (Claude Code) and OpenAI (Codex); Google, OpenRouter and local models are listed
-  as coming. A step that carries on where it stopped stays with the company that started it. Codex runs in its own
-  sandbox (read-only, or the step's folder with no network), never asks, and its spending is counted from the
-  tokens it reports at OpenAI's published rate for the model that runs (a model with no published rate is
-  priced cautiously); with a ChatGPT plan that costs nothing extra, and the estimate still stops runaway work.
-  **Second opinion** has a different company review each build than the one that built it. The router picks a model
-  per step for every company: its tiers are Claude's (Haiku, Sonnet, Opus), and `src/shared/ladder.ts` turns each into
-  a rung of the other company's own ladder, from the models it offers the account today. On Codex (**Automatic**),
-  routine work runs on Luna and judgement (the plan, the first version, heavy review, QA) on the frontier model (Sol,
-  else Terra), never on one Codex marks legacy while a current one is offered, and never on a dearer rung than the step
-  asked for while a cheaper one is offered: on a free plan that is Luna for everything. A Codex model can also be
-  named in Settings, and then runs every step. Each step's effort is the highest its model takes, up to what the step
-  asked for, and its tokens are priced as the model that ran. When Claude's usage runs out,
-  tasks another company builds keep starting; their Claude steps wait for the reset by themselves. A Codex step gets the
-  same MCP servers a Claude step would (the browser for a reviewer, current docs), their tools approved for it, since
-  nobody is there to approve them. It gets Agent Ship's skills too: Codex only finds skills in a project's or the
-  home folder's `.agents/skills`, so nothing is copied there; instead its prompt lists each skill's name, when to use
-  it and where its SKILL.md is, and Codex reads the one that fits. A step that asks for the app to look at (QA) has
-  Agent Ship start it in a scratch copy and is told the address, since Codex's sandbox cannot run a server, and the
-  plan tasks a builder built are ticked for it if it forgot.
+With a coding agent you usually write prompts and hope it guesses the rest right. Agent Ship works the other way round:
 
-## From a folder to landed code
+1. **Describe it.** A few sentences about what you want to build, in your own words.
+2. **Pick a concept.** You get three genuinely different takes on your idea, each with a name, the moments people
+   would remember, and a preview of its colours or flow. Pick one, mix them, or say what you want instead.
+3. **Pick the details.** One question at a time, the one that matters most next: the look, the screen layout, how it
+   flows, who it is for, what to leave out. Where a choice is something you can see, each option shows a small
+   picture, so you pick by looking. Had enough? **Enough, fill in the rest** and the planner completes the gaps.
+4. **See the plan.** Every task, what it waits for, what it delivers of what you asked for, and the likely cost.
+   Change anything. Nothing runs until you approve.
+5. **Watch it build, and stay in charge.** Agents build each task in its own branch, tests and a reviewer check it,
+   and only tested work lands. Anything that needs a person comes to you. **Stop** pauses every task where it is;
+   **Continue** picks up the same run.
 
-1. **Add any folder.** One with no git becomes a repository with a first commit and a `.gitignore` that keeps secrets out. A folder already in a repository is never touched.
-2. **An empty project opens an interview.** Any project has a **Plan** button. Where a choice is something you can see, each option shows a small picture, so you can pick by looking.
-3. **See the whole plan as a map** before anything runs: every task, and what it waits for. Edit, add or remove tasks; loops are caught. Nothing runs until you approve.
-4. **Every task is on the board from the start.** Tasks that do not depend on each other build in parallel. A failed task blocks only what depends on it, and says why.
-5. **Land it your way.** On your base branch, or through GitHub: open a PR, test the merged result, wait for checks, then merge only the commit that was tested. Agent Ship never uses `--admin` or force-push, so your branch protection decides.
+Every pick is a decision the AI does not have to guess. Your choices are written word for word into the plan
+(`planning/OVERVIEW.md`, `DIRECTION.md`, `DESIGN.md`, `PLAN.md`), and the builders read it before they touch
+anything.
+
+## Nothing guessed in silence
+
+When the AI does have to assume something, it says so, and you can change it.
+
+- **Settle every guess.** When the interview is done, each assumption is marked as a guess. Keep it, pick another
+  of its options, or say what you want instead; changes are applied to the plan together, in one short turn. A
+  counter shows how many guesses are left, down to none if you want. What you settled is ticked in the plan, and
+  the AI cannot change it back.
+- **Decisions you can flip.** An assumption with a real alternative ("Currency: € | $ | £", "Data: this browser |
+  synced") becomes a switch on the plan. Try another option and the plan shows which tasks it would touch, before
+  anything is written. Keep it, and a planner rewrites the tasks not built yet; if built work rested on it, one task
+  is added to change it.
+- **Every task says why it exists.** Which of your must-haves it delivers, and which decisions it rests on.
+- **Point at the built app.** Open it inside Agent Ship, pick any part of the page, and see the task that built it,
+  the words it was asked for in, and the decisions it rests on. **Change this** sends that part, with a picture, to a
+  builder.
+- **Your edits are final.** A section of the plan you wrote yourself is never overwritten by the AI.
+- **You choose what happens after the build.** An agent can use the finished app and score it, then either
+  **suggest fixes** that wait for you to pick (the default), **fix automatically**, or not try it out at all.
+
+## The Board: only what needs you
+
+Every project on one screen, sorted by what you should do next, not by status:
+
+| Lane | What is in it |
+| --- | --- |
+| **Needs you** | Waiting on a person, or failed and saying why |
+| **Running** | Agents at work |
+| **Ready to land** | Finished work on a branch |
+| **Done** | Landed |
+
+Each card is a receipt: what was asked, a Build / Test / Merge / Land track, whether a check verified the work, what
+it cost, and at most one next action. **New task** (`N`) is the one place work starts: into the plan, a verified
+pipeline, best of 3, a quick session, or one of your playbooks. `/` filters, `j` / `k` move between cards.
+(In the code and older docs the Board is called the Floor.)
+
+## Everything else
+
+- **Live.** Every agent at work, and one up close: what it was asked, what it says, each tool call, its own todo list
+  and the files it touched. **Send it a note**, **pause** it before its next action and allow or refuse it, or
+  **stop** it. Works for sessions you started yourself in Claude Code too.
+- **Land.** A branch is merged in a scratch copy and the merged result is tested (an agent repairs a failure) before
+  your base branch moves. Or go through GitHub: open a PR, wait for checks, and merge only the commit that was tested.
+  Agent Ship never uses `--admin` or force-push, so your branch protection decides.
+- **Quality and cost.** Fast, Balanced or Best: a router picks each step's model and effort. The cost is estimated
+  before you approve, and every run has a spending limit.
+- **Usage.** What is left of your Claude plan's 5-hour and weekly windows, and Codex's own limits. When a window runs
+  out, work waits for the reset and carries on by itself.
+- **Models.** Choose which AI company does each job (builds, reviews, planning). **Second opinion** has a different
+  company review each build than the one that built it.
+- **Playbooks.** Repeatable orchestrations (agents, checks, fan-out, merge, land) saved as plain JSON in
+  `<repo>/.agentship/flows/`, so a team shares them, with a node editor that lights up while one runs.
+- **Any folder.** One with no git becomes a repository with a first commit and a `.gitignore` that keeps secrets out.
+  A folder already in a repository is never touched.
+
+## You stay in charge
+
+- Asks before it spends: every run shows what will execute, which branch it will move, and its limit, first.
+- Nothing lands on your base branch until the merged result has passed its tests.
+- Never uses `bypassPermissions`: a command an agent is not allowed to run is refused, never quietly allowed.
+- No analytics, no crash reports, no account. See [Privacy](#privacy).
+
+<details>
+<summary><b>Models and routing in detail</b></summary>
+
+Each company works through its own agent CLI, signed in with your own account: **Sign in** opens that CLI's own
+sign-in in a terminal, and Agent Ship never sees a password or token, nor takes a subscription's token out of its CLI.
+Today: Anthropic (Claude Code) and OpenAI (Codex); Google, OpenRouter and local models are listed as coming. A step
+that carries on where it stopped stays with the company that started it. Codex runs in its own sandbox (read-only, or
+the step's folder with no network), never asks, and its spending is counted from the tokens it reports at OpenAI's
+published rate for the model that runs (a model with no published rate is priced cautiously); with a ChatGPT plan that
+costs nothing extra, and the estimate still stops runaway work.
+
+The router picks a model per step for every company: its tiers are Claude's (Haiku, Sonnet, Opus), and
+`src/shared/ladder.ts` turns each into a rung of the other company's own ladder, from the models it offers the account
+today. On Codex (**Automatic**), routine work runs on Luna and judgement (the plan, the first version, heavy review, QA)
+on the frontier model (Sol, else Terra), never on one Codex marks legacy while a current one is offered, and never on a
+dearer rung than the step asked for while a cheaper one is offered: on a free plan that is Luna for everything. A Codex
+model can also be named in Settings, and then runs every step. Each step's effort is the highest its model takes, up to
+what the step asked for, and its tokens are priced as the model that ran.
+
+When Claude's usage runs out, tasks another company builds keep starting; their Claude steps wait for the reset by
+themselves. Codex has usage bars of its own next to Claude's, from the limits Codex writes into its session logs (a
+month on a free plan; hours and a week on paid ones). A Codex step gets the same MCP servers a Claude step would (the
+browser for a reviewer, current docs), their tools approved for it, since nobody is there to approve them. It gets
+Agent Ship's skills too: Codex only finds skills in a project's or the home folder's `.agents/skills`, so nothing is
+copied there; instead its prompt lists each skill's name, when to use it and where its SKILL.md is, and Codex reads
+the one that fits. A step that asks for the app to look at (QA) has Agent Ship start it in a scratch copy and is told
+the address, since Codex's sandbox cannot run a server, and the plan tasks a builder built are ticked for it if it
+forgot.
+
+</details>
 
 Why it is built this way: [`planning/ADR-001-plan-map.md`](planning/ADR-001-plan-map.md). What it costs: [`planning/TOKENS.md`](planning/TOKENS.md).
 
-## How it works
+## Under the hood
 
 - **Live view.** Claude Code fires lifecycle events on stdin to any command configured in
   `~/.claude/settings.json`. `hooks/bridge.js` forwards a small summary to a loopback server this app runs

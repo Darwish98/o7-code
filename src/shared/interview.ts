@@ -2,6 +2,7 @@
 // structured turn is validated and merged into that state (never trusted as
 // given), when the plan counts as buildable, and how the answers compile into
 // the planning/ package. No I/O here, so it is all directly testable.
+import { parseKnobs, setKnob, type Knob } from './knobs'
 import { PLAN_TEMPLATE, planDoc, type PlanDocId } from './planTemplate'
 
 export type SectionStatus = 'empty' | 'partial' | 'ready'
@@ -62,6 +63,11 @@ export interface InterviewState {
   messages: InterviewMessage[]
   sections: SectionState[]
   assumptions: string[]
+  /**
+   * Assumptions the person settled themselves (see settleKey): kept, or changed to what they chose. The
+   * interviewer may not change or bring them back. Every other assumption is still a guess.
+   */
+  settled?: string[]
   /** What the person picked from the options offered, kept word for word for the plan. */
   choices: string[]
   spentUsd: number
@@ -217,8 +223,9 @@ export function parseTurn(raw: unknown, known: ReadonlySet<string>): { ok: true;
 }
 
 /** Folds a validated turn into the state. A section the person edited keeps
- *  their text; the agent's version of it is dropped. */
-export function applyTurn(sections: readonly SectionState[], assumptions: readonly string[], turn: AgentTurn): { sections: SectionState[]; assumptions: string[] } {
+ *  their text; the agent's version of it is dropped. So is its version of an
+ *  assumption the person settled: a knob they chose, or a guess they replaced. */
+export function applyTurn(sections: readonly SectionState[], assumptions: readonly string[], turn: AgentTurn, settled: readonly string[] = []): { sections: SectionState[]; assumptions: string[] } {
   const next = sections.map((s) => ({ ...s }))
   for (const u of turn.sections) {
     const s = next.find((x) => x.key === u.key)
@@ -229,8 +236,10 @@ export function applyTurn(sections: readonly SectionState[], assumptions: readon
   const merged = [...assumptions]
   // A knob ("A2 Who uses it: …") said again replaces itself, so a corrected knob is never listed twice.
   const knobId = (a: string): string | null => /^\s*(A\d+)\b/i.exec(a)?.[1].toUpperCase() ?? null
+  const pinned = new Set(settled)
   for (const a of turn.assumptions) {
     const id = knobId(a)
+    if (id ? settled.some((k) => k.startsWith(`${id}=`)) : pinned.has(settleKey(a))) continue
     const at = id ? merged.findIndex((m) => knobId(m) === id) : -1
     if (at >= 0) merged[at] = a
     else if (!merged.includes(a)) merged.push(a)
@@ -243,6 +252,112 @@ export function editSection(sections: readonly SectionState[], key: string, text
   if (!sections.some((s) => s.key === key)) return null
   const content = text.trim().slice(0, MAX_SECTION_CHARS)
   return sections.map((s) => (s.key === key ? { ...s, content, status: content ? 'ready' : 'empty', edited: content !== '' } : s))
+}
+
+// --- settling assumptions --------------------------------------------------------
+
+/** An assumption line as a knob, when it has real alternatives ("A1 Currency: € | $ | £"). */
+export function assumptionKnob(a: string): Knob | null {
+  return parseKnobs(`## Assumptions\n- ${a.replace(/\s*\n\s*/g, ' ')}`)[0] ?? null
+}
+
+/**
+ * What the person settled about an assumption. A knob by its id and the option in use, so a knob the
+ * interviewer later sets to something else is a guess again; anything else by its words.
+ */
+export function settleKey(a: string): string {
+  const knob = assumptionKnob(a)
+  if (knob) return `${knob.id}=${knob.value.toLowerCase()}`
+  return a.replace(/[*_`]/g, '').replace(/^\s*✓\s*/, '').replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+/** The assumptions that are still the interviewer's guesses. */
+export function guessesOf(assumptions: readonly string[], settled: readonly string[] = []): string[] {
+  const mine = new Set(settled)
+  return assumptions.filter((a) => !mine.has(settleKey(a)))
+}
+
+export type AssumptionChange =
+  /** As assumed: now it is the person's decision. */
+  | { assumption: string; keep: true }
+  /** Another of a knob's options. */
+  | { assumption: string; option: string }
+  /** In the person's own words, instead of what was assumed. */
+  | { assumption: string; text: string }
+
+export const MAX_CHANGE_CHARS = 500
+
+/** What the window sent, as changes: anything malformed is dropped. */
+export function parseChanges(raw: unknown): AssumptionChange[] {
+  if (!Array.isArray(raw)) return []
+  const out: AssumptionChange[] = []
+  for (const x of raw.slice(0, 50)) {
+    if (!x || typeof x !== 'object') continue
+    const r = x as Record<string, unknown>
+    if (typeof r.assumption !== 'string' || !r.assumption || r.assumption.length > 2_000) continue
+    if (typeof r.text === 'string' && r.text.trim()) out.push({ assumption: r.assumption, text: r.text.slice(0, MAX_CHANGE_CHARS) })
+    else if (typeof r.option === 'string' && r.option.trim()) out.push({ assumption: r.assumption, option: r.option.slice(0, 200) })
+    else if (r.keep === true) out.push({ assumption: r.assumption, keep: true })
+  }
+  return out
+}
+
+/**
+ * Applies what the person settled, with no model: kept assumptions are marked theirs, a knob moves to
+ * the option they chose (and any knob it forces), and an assumption they rewrote is replaced by their
+ * words, which join their decisions. `said` lists what the plan must now be changed for; keeps need nothing.
+ */
+export function reviseAssumptions(
+  s: { assumptions: readonly string[]; settled?: readonly string[]; choices: readonly string[] },
+  changes: readonly AssumptionChange[]
+): { assumptions: string[]; settled: string[]; choices: string[]; said: string[] } {
+  let assumptions = [...s.assumptions]
+  const settled = new Set(s.settled ?? [])
+  const choices = [...s.choices]
+  const said: string[] = []
+  const choose = (c: string): void => {
+    if (!choices.includes(c)) choices.push(c)
+  }
+  /** Settles a knob at a value, forgetting any value it was settled at before. */
+  const settleKnob = (id: string, value: string): void => {
+    for (const k of [...settled]) if (k.startsWith(`${id}=`)) settled.delete(k)
+    settled.add(`${id}=${value.toLowerCase()}`)
+  }
+  for (const c of changes) {
+    const a = assumptions.find((x) => x === c.assumption)
+    if (!a) continue
+    const knob = assumptionKnob(a)
+    if ('text' in c) {
+      const text = c.text.replace(/\s+/g, ' ').trim().slice(0, MAX_CHANGE_CHARS)
+      if (!text) continue
+      assumptions = assumptions.filter((x) => x !== a)
+      // Its words stay settled, so the interviewer cannot bring the guess back; a knob's id too.
+      settled.add(settleKey(a))
+      if (knob) settleKnob(knob.id, `(replaced) ${text}`)
+      const what = knob ? `${knob.name} (${knob.id})` : `"${a.replace(/\s+/g, ' ').trim()}"`
+      choose(`${knob ? `${knob.name}: ` : ''}**${text}**`)
+      said.push(`Instead of ${what}: ${text}`)
+      continue
+    }
+    if ('option' in c && knob && knob.value.toLowerCase() !== c.option.trim().toLowerCase()) {
+      // setKnob works on a document: the list as OVERVIEW's Assumptions section, one line per assumption.
+      const doc = ['## Assumptions', ...assumptions.map((x) => `- ${x.replace(/\s*\n\s*/g, ' ')}`)].join('\n')
+      const { text, changes: moved } = setKnob(doc, knob.id, c.option)
+      if (!moved.length) continue
+      const lines = text.split('\n').slice(1)
+      assumptions = assumptions.map((x, i) => (lines[i] === `- ${x.replace(/\s*\n\s*/g, ' ')}` ? x : lines[i].replace(/^- /, '')))
+      for (const m of moved) {
+        settleKnob(m.id, m.to)
+        choose(`${m.name}: **${m.to}**`)
+        said.push(`${m.id} ${m.name}: "${m.to}" instead of "${m.from}"`)
+      }
+      continue
+    }
+    // Kept as assumed (or a knob set to the option it already had).
+    if (knob) settleKnob(knob.id, knob.value)
+    else settled.add(settleKey(a))
+  }
+  return { assumptions, settled: [...settled], choices, said }
 }
 
 // --- the package ---------------------------------------------------------------
@@ -268,7 +383,7 @@ export function withoutOwnHeading(content: string, title: string): string {
  * emphasis is not part of it: the planner writes "**A3 Keyboard mapping:**" for the same A3.
  */
 const assumptionKey = (line: string): string => {
-  const plain = line.replace(/[*_`]/g, '').trim()
+  const plain = line.replace(/[*_`]/g, '').replace(/^\s*✓\s*/, '').trim()
   return /^(A\d+)\b/.exec(plain)?.[1] ?? plain.toLowerCase()
 }
 
@@ -276,8 +391,10 @@ export function compilePackage(
   sections: readonly SectionState[],
   assumptions: readonly string[],
   projectName: string,
-  choices: readonly string[] = []
+  choices: readonly string[] = [],
+  settled: readonly string[] = []
 ): { files: PackageFile[]; warnings: string[] } {
+  const yours = new Set(settled)
   const files: PackageFile[] = []
   const warnings: string[] = []
   for (const doc of PLAN_TEMPLATE) {
@@ -291,7 +408,11 @@ export function compilePackage(
       if (doc.id === 'overview' && s.id === 'assumptions') {
         // Only the assumptions the section does not already list (an agent may write the list into it too).
         const said = new Set(body.split('\n').map((l) => assumptionKey(l.replace(/^\s*[-*]\s*/, ''))))
-        const list = assumptions.filter((a) => !said.has(assumptionKey(a))).map((a) => `- ${a}`).join('\n')
+        // "✓": the person settled it. The plan map reads the same mark on a knob.
+        const list = assumptions
+          .filter((a) => !said.has(assumptionKey(a)))
+          .map((a) => `- ${yours.has(settleKey(a)) ? '✓ ' : ''}${a}`)
+          .join('\n')
         body = [body, list].filter(Boolean).join('\n\n')
       }
       if (!body) {

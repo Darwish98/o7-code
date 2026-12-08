@@ -29,6 +29,7 @@ import type { PrivacySettings } from '../shared/privacy'
 import { installCrashLogging, log, logPath } from './log'
 import { findPlan, savePlan, untickPlan } from './plan'
 import { InterviewManager } from './interview'
+import { parseChanges } from '../shared/interview'
 import { startServer, type AgentEvent } from './server'
 import * as shipyard from './shipyard'
 import { listSessions, readMind, weeklyUsage } from './transcripts'
@@ -964,6 +965,7 @@ function registerIpcHandlers(): void {
   })
   ipcMain.handle('interview:answer', (_evt, a: { id: string; text: string }) => interviews?.answer(String(a.id), String(a.text ?? '')) ?? null)
   ipcMain.handle('interview:finish', (_evt, id: string) => interviews?.finish(String(id)) ?? null)
+  ipcMain.handle('interview:settle', (_evt, a: { id: string; changes: unknown }) => interviews?.settleAssumptions(String(a?.id), parseChanges(a?.changes)) ?? null)
   ipcMain.handle('interview:edit', (_evt, a: { id: string; key: string; text: string }) => interviews?.edit(String(a.id), String(a.key), String(a.text ?? '')) ?? null)
   ipcMain.handle('interview:cancel', (_evt, id: string) => interviews?.cancel(String(id)) ?? null)
   ipcMain.handle('interview:preview', (_evt, id: string) => interviews?.preview(String(id)) ?? null)

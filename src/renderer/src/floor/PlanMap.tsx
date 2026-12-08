@@ -693,14 +693,17 @@ export function PlanMap({
 
 /** A row of the plan's knobs: each decision it rests on, with its options. Choosing one shows what it would touch. */
 function KnobStrip({ knobs, tried, busy, onTry }: { knobs: Knob[]; tried: Record<string, string>; busy: boolean; onTry: (knob: string, value: string) => void }): JSX.Element {
+  const guessed = knobs.filter((k) => !k.settled).length
   return (
     <div className="pm-knobs" role="group" aria-label="Decisions this plan rests on">
-      <span className="pm-knobs-label" title="Decisions made for you. Flip one to see what it would change, before anything is written.">
+      <span className="pm-knobs-label" title="A tick is your choice; the rest were guessed for you. Flip one to see what it would change, before anything is written.">
         <Icon name="layers" size={13} /> Decisions
+        {guessed > 0 && <span className="pm-knobs-guessed">{guessed} guessed</span>}
       </span>
       {knobs.map((k) => (
-        <span key={k.id} className="pm-knob">
-          <span className="pm-knob-name" title={k.id}>
+        <span key={k.id} className={`pm-knob${k.settled ? ' pm-knob-mine' : ''}`}>
+          <span className="pm-knob-name" title={`${k.id}: ${k.settled ? 'your choice' : 'guessed for you'}`}>
+            {k.settled ? <Icon name="check" size={11} strokeWidth={3} /> : <span className="pm-knob-q">?</span>}
             {k.name}
           </span>
           <span className="pm-seg">

@@ -1,4 +1,4 @@
-# Agent Ship — strategy (2026-11-30)
+# Agent Ship — strategy (2026-12-08)
 
 Where the product is going and why. [`PLAN.md`](PLAN.md) is what is left to build; this is what it serves.
 It replaces the business plan of 2026-10-24 (a paid team cloud, seat pricing, design partners), which was set
@@ -7,26 +7,46 @@ agents, or a different kind of one. That plan is in git history (`git show b821f
 
 ## 1. The goal
 
-A better harness than Claude Code, Codex and the boards built on them (T3 Code, Conductor, Cline Kanban,
-Claude Code's own agent view), or a different kind: not a better builder. Agent Ship does not compete on how
-well the model writes code. It runs the companies' own CLIs, signed in with the person's own accounts, and adds
-what they do not have.
+**Your taste, built exactly.** (The headline, chosen 2026-12-08.)
+
+A different kind of harness from Claude Code, Codex and the boards built on them (T3 Code, Conductor, Cline
+Kanban, Claude Code's own agent view): a new kind of control that keeps the quality while keeping the AI's
+assumptions to a minimum, around a detailed written goal that matches the person's own. Not a better builder:
+Agent Ship does not compete on how well the model writes code. It runs the companies' own CLIs, signed in with
+the person's own accounts, and adds what they do not have.
+
+The core in one line: **don't prompt, pick.** The person describes the idea once, then picks what they like
+from options (concepts, looks, layouts, flows), and every pick is a decision the AI does not have to guess.
+Whatever is still guessed is shown, and can be settled, until nothing is.
+
+The test for a new feature: does it turn a hidden AI guess into a visible decision, or bring a decision to the
+person at the right moment? If neither, it is plumbing, not the core.
 
 ## 2. What makes it different
 
-1. **A plan you see and control before anything is built.** An interview with three concepts first; a plan
-   whose assumptions are knobs a person can flip; a map of tasks with what each one waits for, and the likely
-   cost before approving. This is what the author values most.
-2. **Pointing at the built app, tied to the plan.** X-ray marks every part of the running app with the task
+1. **Building by choosing.** An interview that opens with three genuinely different concepts, then asks one
+   question at a time with options to pick from, each with a picture where the choice is something you see.
+   The picks are written word for word into the plan, which every builder reads. This is what the author
+   values most.
+2. **Nothing guessed in silence.** Every assumption is listed as a guess until the person settles it: keeps it,
+   picks another of its options, or says what they want instead (2026-12-08). Settled ones carry a tick in
+   OVERVIEW.md and on the plan map, and the interviewer may not change them back; the count of guesses left is
+   always shown, and can reach zero. On the plan map, flipping a knob shows which tasks it touches before
+   anything is written.
+3. **A plan you see and control before anything is built.** A map of tasks with what each one waits for, what
+   it delivers of what was asked, which decisions it rests on, and the likely cost before approving.
+4. **Pointing at the built app, tied to the plan.** X-ray marks every part of the running app with the task
    that built it and the assumptions it rests on; "Change this" sends that part to a builder. Clicking a part to
    change it is everywhere now (Lovable, v0, Cursor, Onlook, Claude Design); knowing which task made it and what
    depends on it is not.
-3. **Proof before landing.** Tests and an independent reviewer who opens the app in a browser check each task;
+5. **Proof before landing.** Tests and an independent reviewer who opens the app in a browser check each task;
    a branch lands only after the merged result passed, in a scratch copy, so the person's checkout is never
    touched until the end.
-4. **Inside the agent, with a hand on the wheel.** Live shows what an agent was asked, says and does, and lets
+6. **Only what needs you.** The Board sorts work by what the person should do next (Needs you, Running,
+   Ready to land, Done), not by status: it is the queue of decisions, with at most one action per card.
+7. **Inside the agent, with a hand on the wheel.** Live shows what an agent was asked, says and does, and lets
    a person send it a note, pause it, refuse an action or stop it.
-5. **More than one company.** Claude Code and Codex today, per job (build, review, plan), with a router that
+8. **More than one company.** Claude Code and Codex today, per job (build, review, plan), with a router that
    picks each step's model and effort from the plan itself: the kind of task, its size, how many tasks wait on
    it, how earlier tries went. Each company's models are a ladder of their own (`src/shared/ladder.ts`).
 

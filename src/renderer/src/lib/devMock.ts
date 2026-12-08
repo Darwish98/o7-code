@@ -10,7 +10,7 @@ import type {
   Settings
 } from '../../../preload'
 import { slugify, usdCeiling } from '../../../shared/blueprint'
-import { applyTurn, compilePackage, editSection, emptySections, readinessOf, type InterviewOption, type InterviewState } from '../../../shared/interview'
+import { applyTurn, compilePackage, editSection, emptySections, readinessOf, reviseAssumptions, type AssumptionChange, type InterviewOption, type InterviewState } from '../../../shared/interview'
 import { parseMind, type SessionControlState } from '../../../shared/mind'
 import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
 import { blastRadius, setKnob } from '../../../shared/knobs'
@@ -178,7 +178,11 @@ const MOCK_SCRIPT: { message: string; options?: InterviewOption[]; sections: { k
   },
   { message: 'I looked through the repo. Who is this for: just you, or other developers too?', options: [{ label: 'Just me', detail: 'No accounts, no sharing', recommended: true }, { label: 'Other developers', detail: 'Needs docs and a stable interface', recommended: false }], sections: [{ key: 'overview/goal', content: 'Find branches that are safe to delete.' }] },
   { message: 'What does "safe to delete" mean? Give me a real example of a branch you would delete and one you would not.', sections: [{ key: 'overview/users', content: 'A solo developer.' }], assumptions: ['Runs locally, no network'] },
-  { message: 'That is enough for me to write the plan.', sections: [] }
+  {
+    message: 'That is enough for me to write the plan. I assumed a few things: settle them on the right if you like.',
+    sections: [],
+    assumptions: ['A1 Branches: local only | local and remote', 'A2 Deleting: ask each time | undo for 30 seconds', 'A3 Look: warm paper | night mode | follow the system', 'Merged means merged into main']
+  }
 ]
 // --- the plan map, simulated: a task fails on purpose, so blocking can be seen -----
 
@@ -241,7 +245,7 @@ const mockDocs: Record<string, { overview: string; direction: string }> = {
 
 ## Assumptions
 
-- A1 Theme: follow the system | light | dark
+- ✓ A1 Theme: follow the system | light | dark
 - A2 Layout: two columns | one column
 - A3 Data: live API | sample data (sample data needs A2 = one column)
 `,
@@ -310,7 +314,7 @@ const mockInterview = {
     const t = MOCK_SCRIPT[Math.min(i, MOCK_SCRIPT.length - 1)]
     const done = i >= MOCK_SCRIPT.length - 1
     const filled = done ? PLAN_TEMPLATE.flatMap((d) => d.sections.filter((x) => x.required).map((x) => ({ key: `${d.id}/${x.id}`, content: `Settled ${x.title.toLowerCase()}.` }))) : t.sections
-    const merged = applyTurn(st.sections, st.assumptions, { message: t.message, options: t.options ?? [], sections: filled.map((x) => ({ ...x, status: done ? 'ready' : 'partial' })), assumptions: t.assumptions ?? [] })
+    const merged = applyTurn(st.sections, st.assumptions, { message: t.message, options: t.options ?? [], sections: filled.map((x) => ({ ...x, status: done ? 'ready' : 'partial' })), assumptions: t.assumptions ?? [] }, st.settled)
     this.state = { ...st, ...merged, turns: i + 1, spentUsd: st.spentUsd + 0.04, ...readinessOf(merged.sections), messages: [...st.messages, { role: 'agent', text: t.message, options: t.options }] }
     this.state.status = this.state.buildable ? 'ready' : 'asking'
     return this.state
@@ -327,7 +331,20 @@ const mockInterview = {
     return this.turn(this.state.turns)
   },
   async finish(): Promise<InterviewState> {
-    return this.turn(MOCK_SCRIPT.length - 1)
+    await mockThinking()
+    this.state = { ...this.turn(MOCK_SCRIPT.length - 1), planned: true }
+    return this.state
+  },
+  async settle(changes: AssumptionChange[]): Promise<InterviewState> {
+    const st = this.state!
+    const r = reviseAssumptions(st, changes)
+    this.state = { ...st, assumptions: r.assumptions, settled: r.settled, choices: r.choices }
+    if (!r.said.length) return this.state
+    await mockThinking()
+    const said = r.said.length === 1 ? r.said[0] : `Changed ${r.said.length} assumptions:\n${r.said.map((x) => `- ${x}`).join('\n')}`
+    const message = `Updated the plan: ${r.said.length} item${r.said.length === 1 ? '' : 's'} now build${r.said.length === 1 ? 's' : ''} what you chose.`
+    this.state = { ...this.state, spentUsd: this.state.spentUsd + 0.05, turns: this.state.turns + 1, messages: [...this.state.messages, { role: 'user', text: said }, { role: 'agent', text: message }] }
+    return this.state
   },
   edit(key: string, text: string): InterviewState {
     this.state = { ...this.state!, sections: editSection(this.state!.sections, key, text) ?? this.state!.sections }
@@ -789,7 +806,7 @@ export function installDevMock(): void {
       }
       const docs = mockDocs[projectId]
       if (!docs) return { ok: false, error: 'This project has no plan yet.' }
-      const { text, changes } = setKnob(docs.overview, knob, value)
+      const { text, changes } = setKnob(docs.overview, knob, value, { settle: true })
       if (!changes.length) return { ok: false, error: 'That is already the choice.' }
       mockDocs[projectId] = { ...docs, overview: text }
       const changed = blastRadius(parsePlan(mockPlans[projectId] ?? ''), changes.map((c) => c.id)).direct
@@ -885,9 +902,10 @@ export function installDevMock(): void {
     },
     interviewAnswer: async (_id, text) => mockInterview.answer(text),
     interviewFinish: async () => mockInterview.finish(),
+    interviewSettle: async (_id, changes) => mockInterview.settle(changes),
     interviewEdit: async (_id, key, text) => mockInterview.edit(key, text),
     interviewCancel: async () => mockInterview.state,
-    interviewPreview: async () => compilePackage(mockInterview.state!.sections, mockInterview.state!.assumptions, 'Demo'),
+    interviewPreview: async () => compilePackage(mockInterview.state!.sections, mockInterview.state!.assumptions, 'Demo', mockInterview.state!.choices, mockInterview.state!.settled),
     interviewWrite: async () => ({ ok: true, files: ['planning/PLAN.md'] }),
     addProjectPath: async () => projects,
     listFlows: async (projectId) =>

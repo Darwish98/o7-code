@@ -98,3 +98,28 @@ describe('knobs', () => {
     expect(blastRadius(tasks, [])).toEqual({ direct: [], downstream: [] })
   })
 })
+
+describe('knobs the person settled', () => {
+  const doc = '## Assumptions\n\n- ✓ A1 Currency: € | $\n- A2 Data: this browser | synced (synced needs A1 = $)\n'
+  it('a tick marks a knob the person chose', () => {
+    expect(parseKnobs(doc).map((k) => [k.id, k.value, k.settled])).toEqual([
+      ['A1', '€', true],
+      ['A2', 'this browser', false]
+    ])
+  })
+  it('a flip by the person ticks every knob it changes, and keeps an existing tick single', () => {
+    const { text, changes } = setKnob(doc, 'A2', 'synced', { settle: true })
+    expect(changes.map((c) => c.id)).toEqual(['A2', 'A1'])
+    expect(text).toContain('- ✓ A2 Data: synced | this browser (synced needs A1 = $)')
+    expect(text).toContain('- ✓ A1 Currency: $ | €')
+    expect(text).not.toContain('✓ ✓')
+  })
+  it('settling the option already in use only adds the tick', () => {
+    const { text, changes } = setKnob(doc, 'A2', 'this browser', { settle: true })
+    expect(changes).toEqual([])
+    expect(text).toContain('- ✓ A2 Data: this browser | synced')
+  })
+  it('a flip without settle leaves ticks as they are', () => {
+    expect(setKnob(doc, 'A2', 'synced').text).toContain('- A2 Data: synced | this browser')
+  })
+})

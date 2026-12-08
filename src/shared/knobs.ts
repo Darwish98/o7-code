@@ -7,7 +7,8 @@
 //   - A3 Data: this browser | synced
 //
 // The first option is the one the plan is built on; the rest are real alternatives. A bracket says when
-// choosing an option forces another knob. Lines without options are plain notes, not knobs.
+// choosing an option forces another knob. Lines without options are plain notes, not knobs. A "✓" before
+// the id ("- ✓ A1 Currency: …") marks a knob the person settled themselves; the rest were assumed for them.
 //
 // PLAN.md items say which assumptions they rest on ("Rests on: A1, A3") and what they deliver of what
 // was asked ("Covers: M1, D2", the must-haves in OVERVIEW and the signature moments in DIRECTION, in
@@ -28,11 +29,15 @@ export interface Knob {
   options: string[]
   value: string
   requires: KnobRule[]
+  /** The person chose it ("✓"); otherwise it was assumed for them. */
+  settled: boolean
   /** The line of OVERVIEW.md it sits on. */
   line: number
 }
 
-const KNOB_LINE = /^\s*[-*]\s+\**\s*(A\d+)\b[.:)]?\s*\**\s*([^:]+?)\s*\**\s*:\s*(.+)$/i
+const KNOB_LINE = /^\s*[-*]\s+(✓\s*)?\**\s*(A\d+)\b[.:)]?\s*\**\s*([^:]+?)\s*\**\s*:\s*(.+)$/i
+/** Where a "✓" goes on a list line that has none yet. */
+const UNMARKED = /^(\s*[-*]\s+)(?!✓)/
 const RULE = /^(.+?)\s+needs\s+(A\d+)\s*=\s*(.+)$/i
 
 const clean = (s: string): string => s.replace(/\*\*|__|`/g, '').trim()
@@ -52,7 +57,7 @@ export function parseKnobs(overview: string): Knob[] {
   lines.forEach((raw, i) => {
     const m = KNOB_LINE.exec(raw)
     if (!m) return
-    let body = m[3].trim()
+    let body = m[4].trim()
     const requires: KnobRule[] = []
     // Brackets at the end hold the rules; any other bracket is part of an option.
     const tail = /\(([^()]*\bneeds\b[^()]*)\)\s*\.?\s*$/i.exec(body)
@@ -65,7 +70,7 @@ export function parseKnobs(overview: string): Knob[] {
     }
     const options = body.split('|').map(clean).filter(Boolean)
     if (options.length < 2) return
-    knobs.push({ id: m[1].toUpperCase(), name: clean(m[2]), options, value: options[0], requires, line: start + i })
+    knobs.push({ id: m[2].toUpperCase(), name: clean(m[3]), options, value: options[0], requires, settled: Boolean(m[1]), line: start + i })
   })
   return knobs
 }
@@ -81,9 +86,10 @@ export interface KnobChange {
 
 /**
  * OVERVIEW.md with a knob set to another of its options, and any knob that option forces set too.
- * The chosen option moves to the front of its line; nothing else in the file changes.
+ * The chosen option moves to the front of its line; nothing else in the file changes. With `settle`,
+ * the person chose it: each knob it changes is marked "✓".
  */
-export function setKnob(overview: string, id: string, value: string): { text: string; changes: KnobChange[] } {
+export function setKnob(overview: string, id: string, value: string, opts: { settle?: boolean } = {}): { text: string; changes: KnobChange[] } {
   const lines = overview.split(/\r?\n/)
   const changes: KnobChange[] = []
   const queue: { id: string; value: string }[] = [{ id, value }]
@@ -91,13 +97,19 @@ export function setKnob(overview: string, id: string, value: string): { text: st
     const next = queue.shift()!
     const knob = parseKnobs(lines.join('\n')).find((k) => k.id === next.id.toUpperCase())
     const option = knob?.options.find((o) => same(o, next.value))
-    if (!knob || !option || same(knob.value, option)) continue
+    if (!knob || !option) continue
     const line = lines[knob.line]
+    if (same(knob.value, option)) {
+      // Already the choice: settling it only marks it as the person's.
+      if (opts.settle) lines[knob.line] = line.replace(UNMARKED, '$1✓ ')
+      continue
+    }
     const colon = line.indexOf(':', line.search(new RegExp(`\\b${knob.id}\\b`, 'i')) + knob.id.length + knob.name.length)
     const rest = line.slice(colon + 1)
     const tail = /\s*\(([^()]*\bneeds\b[^()]*)\)\s*\.?\s*$/i.exec(rest)
     const ordered = [option, ...knob.options.filter((o) => o !== option)]
-    lines[knob.line] = `${line.slice(0, colon + 1)} ${ordered.join(' | ')}${tail ? tail[0] : ''}`
+    const head = line.slice(0, colon + 1)
+    lines[knob.line] = `${opts.settle ? head.replace(UNMARKED, '$1✓ ') : head} ${ordered.join(' | ')}${tail ? tail[0] : ''}`
     changes.push({ id: knob.id, name: knob.name, from: knob.value, to: option })
     for (const r of knob.requires) if (same(r.when, option)) queue.push({ id: r.knob, value: r.value })
   }

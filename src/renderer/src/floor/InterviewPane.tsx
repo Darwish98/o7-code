@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
 import { OptionPreview } from './OptionPreview'
+import { AssumptionList } from './AssumptionList'
 import { Pip } from '../components/Pip'
-import type { InterviewOption, InterviewState, PackageFile, SectionState } from '../../../shared/interview'
+import { guessesOf, type AssumptionChange, type InterviewOption, type InterviewState, type PackageFile, type SectionState } from '../../../shared/interview'
 
 type Phase = 'intro' | 'chat' | 'preview'
 
@@ -107,7 +108,18 @@ export function InterviewPane({
     const next = take(await window.agentShip.interviewFinish(st.id))
     setPending(false)
     setPlanning(false)
-    if (next && !next.error) void review()
+    // With guesses left, the person stays here to settle them first (or goes on with Review the plan).
+    if (next && !next.error && !guessesOf(next.assumptions, next.settled).length) void review()
+  }
+
+  /** Keeping an assumption is instant; a change has the interviewer update the plan, which takes a turn. */
+  async function settle(changes: AssumptionChange[]): Promise<void> {
+    if (!st || pending || !changes.length) return
+    const turn = changes.some((c) => !('keep' in c))
+    if (turn) setPending(true)
+    setError('')
+    take(await window.agentShip.interviewSettle(st.id, changes))
+    if (turn) setPending(false)
   }
 
   async function saveEdit(): Promise<void> {
@@ -222,6 +234,10 @@ export function InterviewPane({
   const readyCount = required.filter((s) => s.status === 'ready').length
   const last = st?.messages.at(-1)
   const options: InterviewOption[] = !pending && last?.role === 'agent' ? (last.options ?? []) : []
+  // Once the plan is laid out, what it guessed comes first: the person can settle every guess.
+  const assumptionList = st && st.assumptions.length > 0 && (
+    <AssumptionList assumptions={st.assumptions} settled={st.settled ?? []} disabled={pending || ended} onSettle={settle} />
+  )
 
   return (
     <>
@@ -287,6 +303,7 @@ export function InterviewPane({
             {st?.buildable ? 'Buildable: every required section is settled' : `${readyCount} of ${required.length} required sections settled`}
             {st ? ` · $${st.spentUsd.toFixed(2)} of $${st.capUsd.toFixed(2)}` : ''}
           </div>
+          {st?.planned && assumptionList}
           {PLAN_TEMPLATE.map((doc) => (
             <div key={doc.id} className="iv-doc">
               <h4>{doc.title}</h4>
@@ -326,16 +343,7 @@ export function InterviewPane({
                 ))}
             </div>
           ))}
-          {st && st.assumptions.length > 0 && (
-            <div className="iv-doc">
-              <h4>Assumptions</h4>
-              <ul className="iv-assume">
-                {st.assumptions.map((a) => (
-                  <li key={a}>{a}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          {!st?.planned && assumptionList}
         </div>
       </div>
 

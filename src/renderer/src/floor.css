@@ -2420,10 +2420,160 @@ button.pl-stage:hover {
   margin-top: 4px;
 }
 
-.iv-assume {
+/* Assumptions: each one guessed ("?") or settled by the person (a tick). */
+.iv-as-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.iv-as-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+  border-radius: 999px;
+}
+
+.iv-as-count.iv-as-none {
+  color: var(--ok-ink);
+  background: var(--ok-soft);
+}
+
+.iv-as-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   margin: 0;
-  padding-left: 18px;
+  padding: 0;
+  list-style: none;
+}
+
+.iv-as-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 5px 6px;
   font-size: 12px;
+  border: 1px solid var(--needs-border);
+  border-radius: 7px;
+}
+
+.iv-as-row.iv-as-mine {
+  border-color: var(--border);
+}
+
+.iv-as-row.iv-as-staged {
+  background: var(--needs-soft);
+}
+
+.iv-as-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+  border-radius: 50%;
+}
+
+.iv-as-mine .iv-as-mark {
+  color: var(--surface);
+  background: var(--ok);
+}
+
+.iv-as-body {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.iv-as-name {
+  font-weight: 600;
+}
+
+.iv-as-seg button {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.iv-as-old {
+  color: var(--text-muted);
+}
+
+.iv-as-new {
+  font-weight: 600;
+}
+
+.iv-as-write {
+  display: flex;
+  flex-basis: 100%;
+  gap: 4px;
+}
+
+.iv-as-write input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.iv-as-acts {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+
+.iv-as-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+.iv-as-btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.iv-as-btn.iv-as-keep:hover:not(:disabled) {
+  color: var(--ok-ink);
+  border-color: var(--ok-border);
+}
+
+.iv-as-btn:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.iv-as-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 .iv-warn {
@@ -3304,6 +3454,24 @@ button.pl-stage:hover {
   font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
+}
+
+/* A knob the person chose has a tick; a guessed one a "?", counted next to the label. */
+.pm-knobs-guessed {
+  padding: 0 7px;
+  font-size: 10px;
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+  border-radius: 999px;
+}
+
+.pm-knob-q {
+  font-weight: 700;
+  color: var(--needs-ink);
+}
+
+.pm-knob-mine .pm-knob-name svg {
+  color: var(--ok);
 }
 
 .pm-knob {

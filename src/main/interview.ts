@@ -15,7 +15,9 @@ import {
   parseTurn,
   pickedOption,
   readinessOf,
+  reviseAssumptions,
   TURN_SCHEMA,
+  type AssumptionChange,
   type InterviewState,
   type PackageFile
 } from '../shared/interview'
@@ -81,6 +83,19 @@ function answerPrompt(answer: string, edited: string[]): string {
     lines.push('', `They also edited these sections themselves, so treat their wording as settled and do not rewrite them: ${edited.join(', ')}.`)
   }
   return lines.join('\n')
+}
+
+/** After the person settled assumptions themselves: the plan is made to match, and nothing more is asked. */
+export function settlePrompt(said: readonly string[], edited: readonly string[]): string {
+  return [
+    'The person settled these assumptions themselves, so they are no longer guesses:',
+    ...said.map((s) => `- ${s}`),
+    '',
+    'Make the plan build exactly what they chose: rewrite every section and plan item these change, and return each of them in full in `sections`, with the status it has now.',
+    "Keep every knob's number and every item's Rests on line. Do not list these in `assumptions` again, and add no new assumption unless their choice truly needs one.",
+    ...(edited.length ? [`They edited these sections themselves, so leave them as they are: ${edited.join(', ')}.`] : []),
+    'Ask no question. In `message`, say in one or two sentences what changed in the plan.'
+  ].join('\n')
 }
 
 /** The closing turn: the lead planner lays the build out from everything that was said. */
@@ -185,6 +200,30 @@ export class InterviewManager {
     return live.state
   }
 
+  /**
+   * The person settles assumptions: keeps them as they are, picks another of a knob's options, or says
+   * what they want instead. Keeping costs nothing. A change has the interviewer make the plan match, in
+   * one turn; if that turn fails, nothing is changed, so the same changes can be sent again.
+   */
+  async settleAssumptions(id: string, changes: readonly AssumptionChange[]): Promise<InterviewState> {
+    const live = this.live.get(id)
+    if (!live) return this.missing()
+    if (live.state.status === 'working') return this.fail(live, 'The interviewer is still thinking.')
+    if (live.state.status === 'stopped' || live.state.status === 'finished') return this.fail(live, 'This interview has ended.')
+    const prior = live.state
+    const r = reviseAssumptions(prior, changes)
+    live.state = { ...prior, assumptions: r.assumptions, settled: r.settled, choices: r.choices, error: undefined }
+    if (!r.said.length || !live.started) return live.state
+    const edited = live.state.sections.filter((s) => s.edited).map((s) => s.key)
+    const note = r.said.length === 1 ? r.said[0] : `Changed ${r.said.length} assumptions:\n${r.said.map((s) => `- ${s}`).join('\n')}`
+    const next = await this.turn(live, settlePrompt(r.said, edited), { role: 'user', text: note })
+    // A turn that did not land leaves the assumptions as they were, so the change can be sent again.
+    if (next.error && next.messages.length <= prior.messages.length + 1) {
+      live.state = { ...next, assumptions: prior.assumptions, settled: prior.settled, choices: prior.choices, messages: prior.messages }
+    }
+    return live.state
+  }
+
   edit(id: string, key: string, text: string): InterviewState | null {
     const live = this.live.get(id)
     if (!live || live.state.status === 'finished') return live?.state ?? null
@@ -206,7 +245,7 @@ export class InterviewManager {
   preview(id: string): { files: PackageFile[]; warnings: string[] } | null {
     const live = this.live.get(id)
     if (!live) return null
-    return compilePackage(live.state.sections, live.state.assumptions, live.projectName, live.state.choices)
+    return compilePackage(live.state.sections, live.state.assumptions, live.projectName, live.state.choices, live.state.settled)
   }
 
   /** Writes the package into the project. Refuses to overwrite a file already there unless told to. */
@@ -214,7 +253,7 @@ export class InterviewManager {
     const live = this.live.get(id)
     if (!live) return { ok: false, error: 'That interview is gone.' }
     if (live.state.status === 'working') return { ok: false, error: 'The interviewer is still thinking.' }
-    const { files } = compilePackage(live.state.sections, live.state.assumptions, live.projectName, live.state.choices)
+    const { files } = compilePackage(live.state.sections, live.state.assumptions, live.projectName, live.state.choices, live.state.settled)
     const existing = files.filter((f) => fs.existsSync(path.join(live.projectPath, f.path))).map((f) => f.path)
     if (existing.length && !overwrite) return { ok: false, error: `${existing.join(', ')} already exist${existing.length === 1 ? 's' : ''}.`, existing }
     try {
@@ -275,7 +314,7 @@ export class InterviewManager {
     const parsed = parseTurn(res.structured, KNOWN_KEYS)
     if (!parsed.ok) return retry(parsed.error)
 
-    const merged = applyTurn(before.sections, before.assumptions, parsed.turn)
+    const merged = applyTurn(before.sections, before.assumptions, parsed.turn, before.settled)
     const turns = before.turns + 1
     const next: InterviewState = this.settle(
       {

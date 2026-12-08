@@ -275,3 +275,58 @@ describe('the package', () => {
     expect(m.write(s.id, true).ok).toBe(true)
   })
 })
+
+describe('settling assumptions', () => {
+  const guessed = ['A1 Data: this browser | synced', 'No login']
+  const opening = () => turn('Which look?', [{ key: 'overview/goal', status: 'partial', content: 'Track habits.' }], { assumptions: guessed })
+
+  it('keeping costs nothing: no model is called and the guesses become decisions', async () => {
+    const fake = new Fake(() => opening())
+    const m = new InterviewManager(fake)
+    const s = await start(m)
+    const kept = await m.settleAssumptions(s.id, [{ assumption: 'No login', keep: true }])
+    expect(fake.reqs).toHaveLength(1)
+    expect(kept.settled).toEqual(['no login'])
+    expect(m.preview(s.id)!.files.find((f) => f.path.endsWith('OVERVIEW.md'))!.content).toContain('- ✓ No login')
+  })
+
+  it('a change has the interviewer update the plan in one turn, and it cannot undo what the person chose', async () => {
+    const fake = new Fake((_r, n) =>
+      n === 1 ? opening() : turn('Data now syncs; item 2 changed.', [{ key: 'overview/goal', status: 'partial', content: 'Track habits, synced.' }], { assumptions: ['A1 Data: this browser | synced', 'No login'] })
+    )
+    const m = new InterviewManager(fake)
+    const s = await start(m)
+    const next = await m.settleAssumptions(s.id, [
+      { assumption: guessed[0], option: 'synced' },
+      { assumption: 'No login', text: 'Sign in with email' }
+    ])
+    expect(fake.reqs).toHaveLength(2)
+    expect(fake.reqs[1].resume).toBe(true)
+    expect(fake.reqs[1].prompt).toContain('A1 Data: "synced" instead of "this browser"')
+    expect(fake.reqs[1].prompt).toContain('Instead of "No login": Sign in with email')
+    expect(next.error).toBeUndefined()
+    expect(next.assumptions).toEqual(['A1 Data: synced | this browser'])
+    expect(next.choices).toEqual(['Data: **synced**', '**Sign in with email**'])
+    expect(next.sections.find((x) => x.key === 'overview/goal')?.content).toBe('Track habits, synced.')
+    expect(next.messages.at(-2)).toMatchObject({ role: 'user' })
+    expect(next.messages.at(-1)).toMatchObject({ role: 'agent', text: 'Data now syncs; item 2 changed.' })
+  })
+
+  it('if the update turn fails, nothing changes, so the same change can be sent again', async () => {
+    const fake = new Fake((_r, n) => (n === 1 ? opening() : res({ ok: false, error: 'boom' })))
+    const m = new InterviewManager(fake)
+    const s = await start(m)
+    const next = await m.settleAssumptions(s.id, [{ assumption: guessed[0], option: 'synced' }])
+    expect(next.error).toBe('boom')
+    expect(next.assumptions).toEqual(guessed)
+    expect(next.settled ?? []).toEqual([])
+    expect(next.messages).toHaveLength(s.messages.length)
+  })
+
+  it('an ended interview cannot be settled', async () => {
+    const m = new InterviewManager(new Fake(() => opening()))
+    const s = await start(m)
+    m.cancel(s.id)
+    expect((await m.settleAssumptions(s.id, [{ assumption: 'No login', keep: true }])).error).toBe('This interview has ended.')
+  })
+})

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyTurn, compilePackage, emptySections, parsePreview, parseTurn, pickedOption } from './interview'
+import { applyTurn, compilePackage, emptySections, guessesOf, parseChanges, parsePreview, parseTurn, pickedOption, reviseAssumptions } from './interview'
 import { parseKnobs } from './knobs'
 
 
@@ -73,5 +73,71 @@ describe('writing the plan documents from what an agent said', () => {
     const overview = compilePackage(sections, ['A1 Scope: four operations | more', 'A2 Sound: silent | key sounds'], 'Calc').files.find((f) => f.path.endsWith('OVERVIEW.md'))!.content
     expect(overview.match(/A1 Scope/g)).toHaveLength(1)
     expect(overview).toContain('- A2 Sound: silent | key sounds')
+  })
+})
+
+describe('settling assumptions', () => {
+  const base = { assumptions: ['A1 Data: this browser | synced', 'A2 Who: just me | a team (a team needs A1 = synced)', 'No login'], settled: [] as string[], choices: [] as string[] }
+
+  it('every assumption starts as a guess; keeping one makes it the person\'s, and costs no turn', () => {
+    expect(guessesOf(base.assumptions)).toHaveLength(3)
+    const r = reviseAssumptions(base, [{ assumption: 'No login', keep: true }, { assumption: base.assumptions[0], keep: true }])
+    expect(r.said).toEqual([])
+    expect(r.assumptions).toEqual(base.assumptions)
+    expect(guessesOf(r.assumptions, r.settled)).toEqual([base.assumptions[1]])
+  })
+
+  it('another option moves the knob, settles any knob it forces, and joins the decisions', () => {
+    const r = reviseAssumptions(base, [{ assumption: base.assumptions[1], option: 'a team' }])
+    expect(r.assumptions[0]).toBe('A1 Data: synced | this browser')
+    expect(r.assumptions[1]).toMatch(/^A2 Who: a team \| just me/)
+    expect(guessesOf(r.assumptions, r.settled)).toEqual(['No login'])
+    expect(r.choices).toEqual(['Who: **a team**', 'Data: **synced**'])
+    expect(r.said).toEqual(['A2 Who: "a team" instead of "just me"', 'A1 Data: "synced" instead of "this browser"'])
+  })
+
+  it("the person's own words replace a guess, which then cannot come back", () => {
+    const r = reviseAssumptions(base, [{ assumption: 'No login', text: '  Sign in with   email ' }])
+    expect(r.assumptions).toEqual(base.assumptions.slice(0, 2))
+    expect(r.choices).toEqual(['**Sign in with email**'])
+    expect(r.said).toEqual(['Instead of "No login": Sign in with email'])
+    const again = applyTurn(emptySections(), r.assumptions, { message: 'm', options: [], sections: [], assumptions: ['No login', 'Dark mode'] }, r.settled)
+    expect(again.assumptions).toEqual([...base.assumptions.slice(0, 2), 'Dark mode'])
+  })
+
+  it('the interviewer cannot flip a knob the person settled', () => {
+    const r = reviseAssumptions(base, [{ assumption: base.assumptions[0], keep: true }])
+    const next = applyTurn(emptySections(), r.assumptions, { message: 'm', options: [], sections: [], assumptions: ['A1 Data: synced | this browser'] }, r.settled)
+    expect(next.assumptions[0]).toBe('A1 Data: this browser | synced')
+    // A knob nobody settled can still be changed by the interviewer, as before.
+    const free = applyTurn(emptySections(), base.assumptions, { message: 'm', options: [], sections: [], assumptions: ['A1 Data: synced | this browser'] })
+    expect(free.assumptions[0]).toBe('A1 Data: synced | this browser')
+  })
+
+  it('a change to something that is not there, or empty words, does nothing', () => {
+    const r = reviseAssumptions(base, [{ assumption: 'Gone', keep: true }, { assumption: 'No login', text: '   ' }, { assumption: base.assumptions[0], option: 'nowhere' }])
+    expect(r).toEqual({ assumptions: base.assumptions, settled: [], choices: [], said: [] })
+  })
+
+  it('settled ones are ticked in OVERVIEW, where the plan map reads the tick', () => {
+    const sections = emptySections()
+    const r = reviseAssumptions(base, [{ assumption: base.assumptions[0], keep: true }, { assumption: 'No login', keep: true }])
+    const overview = compilePackage(sections, r.assumptions, 'X', r.choices, r.settled).files.find((f) => f.path.endsWith('OVERVIEW.md'))!.content
+    expect(overview).toContain('- ✓ A1 Data: this browser | synced')
+    expect(overview).toContain('- A2 Who: just me | a team')
+    expect(overview).toContain('- ✓ No login')
+    expect(parseKnobs(overview).map((k) => [k.id, k.settled])).toEqual([
+      ['A1', true],
+      ['A2', false]
+    ])
+  })
+
+  it('only well-formed changes get through from the window', () => {
+    expect(parseChanges([{ assumption: 'a', keep: true }, { assumption: 'b', option: 'x' }, { assumption: 'c', text: 'y' }, { assumption: 'd' }, null, 'e', { keep: true }])).toEqual([
+      { assumption: 'a', keep: true },
+      { assumption: 'b', option: 'x' },
+      { assumption: 'c', text: 'y' }
+    ])
+    expect(parseChanges('nope')).toEqual([])
   })
 })
