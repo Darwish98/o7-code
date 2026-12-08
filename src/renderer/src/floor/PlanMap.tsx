@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { addTask, analyzeGraph, applyNeeds, editTask, normalizePlan, parsePlan, removeTask, type PlanTask, type TaskEdit } from '../../../shared/planGraph'
-import { landedOf, spentOf, statusLine, tokensOf, type LandVia, type PlanRunState, type TaskRun, type TaskStatus } from '../../../shared/planRun'
+import { defaultAfterBuild, landedOf, lookRounds, parseAfterBuild, SHIP_SCORE, spentOf, statusLine, tokensOf, type AfterBuild, type LandVia, type PlanRunState, type TaskRun, type TaskStatus } from '../../../shared/planRun'
 import { estimateLine, estimatePlan, limitTooLow, suggestedLimit, typicalTaskUsd } from '../../../shared/estimate'
 import { askedFor, blastRadius, parseKnobs, setKnob, type Knob } from '../../../shared/knobs'
 import { parseQuality, type Quality } from '../../../shared/router'
@@ -11,10 +11,19 @@ import { PipBadge, type PipState, type PipTone } from '../components/Pip'
 
 /** What each quality spends on, in one line for the person choosing. */
 const QUALITY_HINT: Record<Quality, string> = {
-  fast: 'Cheapest: Sonnet builds, Opus only where a mistake would cost most, and no time spent trying the result out.',
-  balanced: 'Opus plans, builds the first usable version and judges the result; up to two rounds of polish after trying it out.',
-  best: 'The latest Opus everywhere it matters, at max effort for the plan and the first usable version, and up to four rounds of polish.'
+  fast: 'Cheapest: Sonnet builds, and Opus only where a mistake would cost most.',
+  balanced: 'Opus plans, builds the first usable version and judges the result.',
+  best: 'The latest Opus everywhere it matters, at max effort for the plan and the first usable version.'
 }
+
+/** What happens once every task has landed, in one line for the person choosing. */
+const AFTER_HINT: Record<AfterBuild, (rounds: number) => string> = {
+  off: () => 'Stop when every task has landed. Nothing more is spent.',
+  suggest: (n) => `An agent uses the finished app, scores it and suggests fixes. Nothing is built until you pick. Up to ${n} look${n === 1 ? '' : 's'}.`,
+  auto: (n) => `An agent uses the finished app, and the fixes it finds are built straight away. Up to ${n} looks, without asking.`
+}
+
+const AFTER_LABEL: Record<AfterBuild, string> = { off: "Don't try it out", suggest: 'Suggest fixes', auto: 'Fix automatically' }
 
 const COL_W = 252
 const ROW_H = 92
@@ -94,6 +103,7 @@ export function PlanMap({
   const [raise, setRaise] = useState('')
   const [parallel, setParallel] = useState(2)
   const [quality, setQuality] = useState<Quality>(run?.quality ?? 'balanced')
+  const [afterBuild, setAfterBuild] = useState<AfterBuild>(run?.afterBuild ?? defaultAfterBuild(run?.quality ?? 'balanced'))
   const [access, setAccess] = useState<{ ok: boolean; code?: string; reason?: string } | null>(null)
   const [repoName, setRepoName] = useState(projectName.replace(/[^A-Za-z0-9._-]+/g, '-'))
   const asked = useRef(false)
@@ -187,12 +197,17 @@ export function PlanMap({
     if (via === 'pr') void window.agentShip.githubAccess(projectId).then(setAccess)
   }, [via, projectId])
 
-  // Builders tick tasks in the file as they land, so a run ending means the text here is out of date.
+  // Builders tick tasks in the file as they land, so a run ending means the text here is out of date. So does a
+  // run that grew: fixes from trying the result out were written into the plan.
   const runStatus = run?.status
+  const runTasks = run?.tasks.length ?? 0
+  const seenTasks = useRef(runTasks)
   useEffect(() => {
-    if (runStatus !== 'finished') return
+    const grew = runTasks > seenTasks.current
+    seenTasks.current = runTasks
+    if (runStatus !== 'finished' && !grew) return
     void window.agentShip.readPlan(projectId).then((p) => p && setText(normalizePlan(p.text)))
-  }, [runStatus, projectId])
+  }, [runStatus, runTasks, projectId])
 
   const tasks = useMemo(() => (text ? parsePlan(text) : []), [text])
   const graph = useMemo(() => analyzeGraph(tasks), [tasks])
@@ -273,7 +288,7 @@ export function PlanMap({
     if (!defaults) return
     setBusy(true)
     setError('')
-    const r = await window.agentShip.startPlanRun({ projectId, base: defaults.base, test: test.trim(), landVia: via, parallel, limitUsd: Number(limit) || 0, quality })
+    const r = await window.agentShip.startPlanRun({ projectId, base: defaults.base, test: test.trim(), landVia: via, parallel, limitUsd: Number(limit) || 0, quality, afterBuild })
     setBusy(false)
     if (!r.ok) setError(r.error)
   }
@@ -288,7 +303,7 @@ export function PlanMap({
   }
 
   // What this plan will probably cost at the chosen quality, before anything is approved.
-  const estimate = useMemo(() => estimatePlan(tasks, quality, run), [tasks, quality, run])
+  const estimate = useMemo(() => estimatePlan(tasks, quality, run, afterBuild), [tasks, quality, run, afterBuild])
   // The limit offered is what this plan needs to finish and be tried out, not one figure for every plan.
   const limit = typedLimit || String(suggestedLimit(estimate) || 10)
   const tooLow = limitTooLow(estimate, Number(limit) || 0)
@@ -399,10 +414,28 @@ export function PlanMap({
           </label>
           <label title={QUALITY_HINT[quality]}>
             Quality
-            <select value={quality} onChange={(e) => setQuality(parseQuality(e.target.value))}>
+            <select
+              value={quality}
+              onChange={(e) => {
+                const q = parseQuality(e.target.value)
+                // Left as it came, the choice after building follows the quality; once picked by hand, it stays.
+                if (afterBuild === defaultAfterBuild(quality)) setAfterBuild(defaultAfterBuild(q))
+                setQuality(q)
+              }}
+            >
               <option value="fast">Fast</option>
               <option value="balanced">Balanced</option>
               <option value="best">Best</option>
+            </select>
+          </label>
+          <label title={AFTER_HINT[afterBuild](lookRounds(quality, afterBuild))}>
+            After building
+            <select value={afterBuild} onChange={(e) => setAfterBuild(parseAfterBuild(e.target.value, quality))}>
+              {(['off', 'suggest', 'auto'] as const).map((m) => (
+                <option key={m} value={m}>
+                  {AFTER_LABEL[m]}
+                </option>
+              ))}
             </select>
           </label>
           <label title="What the work would cost at API prices. On a Pro or Max plan you are not charged this: it caps how much work the run does, and the work uses your plan's allowance.">
@@ -447,6 +480,8 @@ export function PlanMap({
           )}
         </div>
       )}
+
+      {run?.qa?.status === 'review' && <FixesCard key={`${run.qa.round}`} projectId={projectId} run={run} />}
 
       {knobs.length > 0 && (
         <KnobStrip
@@ -556,6 +591,11 @@ export function PlanMap({
                       <strong>
                         <em>{t.id}</em> {t.title}
                       </strong>
+                      {t.polishRound !== undefined && (
+                        <i className="pm-node-fix" title={`A fix suggested by trying the result out (look ${t.polishRound})`}>
+                          <Icon name="sparkle" size={10} /> Fix
+                        </i>
+                      )}
                       <span title={detail}>{detail}</span>
                     </span>
                   </button>
@@ -744,5 +784,77 @@ function TaskEditor({ task, others, onEdit, onDelete }: { task: PlanTask; others
         </button>
       </div>
     </>
+  )
+}
+
+const SCORE_NAMES = { works: 'Works', looks: 'Looks', feels: 'Feels' } as const
+
+/**
+ * What trying the result out found, waiting for the person (Suggest): three scores, the fixes it suggests, each
+ * one ticked, and two answers. Nothing joins the plan until they pick.
+ */
+function FixesCard({ projectId, run }: { projectId: string; run: PlanRunState }): JSX.Element {
+  const qa = run.qa!
+  const fixes = qa.suggested ?? []
+  const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set(fixes.map((_, i) => i)))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const more = qa.round < qa.maxRounds
+  const toggle = (i: number): void =>
+    setPicked((p) => {
+      const next = new Set(p)
+      if (!next.delete(i)) next.add(i)
+      return next
+    })
+  async function answer(picks: number[]): Promise<void> {
+    setBusy(true)
+    setError('')
+    const r = await window.agentShip.reviewFixes(projectId, picks)
+    setBusy(false)
+    if (!r.ok) setError(r.error ?? 'That did not work.')
+  }
+  return (
+    <section className="pm-fixes" aria-label="Suggested fixes">
+      <header className="pm-fixes-head">
+        <Icon name="sparkle" size={15} />
+        <strong>{qa.verdict === 'ship' ? 'Tried it out: ready to ship' : 'Tried it out'}</strong>
+        {qa.scores &&
+          (Object.keys(SCORE_NAMES) as (keyof typeof SCORE_NAMES)[]).map((k) => {
+            const n = qa.scores![k]
+            return (
+              <span key={k} className={`pm-score pm-score-${n >= SHIP_SCORE ? 'ok' : n >= 6 ? 'mid' : 'low'}`}>
+                {SCORE_NAMES[k]} <b>{n}</b>
+              </span>
+            )
+          })}
+        {qa.summary && (
+          <span className="pm-fixes-said" title={qa.summary}>
+            {qa.summary}
+          </span>
+        )}
+      </header>
+      <ul className="pm-fixes-list">
+        {fixes.map((f, i) => (
+          <li key={i}>
+            <label title={[f.detail, f.doneWhen && `Done when: ${f.doneWhen}`].filter(Boolean).join('\n')}>
+              <input type="checkbox" checked={picked.has(i)} onChange={() => toggle(i)} disabled={busy} />
+              <span>{f.title}</span>
+              {f.detail && <small>{f.detail}</small>}
+            </label>
+          </li>
+        ))}
+      </ul>
+      <footer className="pm-fixes-foot">
+        <span className={error ? 'pm-fixes-err' : 'pm-fixes-next'} role={error ? 'alert' : undefined}>
+          {error || (more ? 'After they land, it tries the result again.' : 'This was the last look.')}
+        </span>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void answer([])}>
+          Done, ship it
+        </button>
+        <button type="button" className="btn btn-sm btn-primary" disabled={busy || picked.size === 0} onClick={() => void answer([...picked].sort((a, b) => a - b))}>
+          <Icon name="check" size={13} /> Build {picked.size} fix{picked.size === 1 ? '' : 'es'}
+        </button>
+      </footer>
+    </section>
   )
 }

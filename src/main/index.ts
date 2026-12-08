@@ -58,6 +58,7 @@ import { UsageGate, waitingAdapter } from './engine/usageGate'
 import type { PlanUsage } from '../shared/usageLimit'
 import { PlanRunner } from './planRunner'
 import { describeRoute, parseQuality } from '../shared/router'
+import { parseAfterBuild } from '../shared/planRun'
 import { FIXED_MODELS } from '../../config/models'
 import { codexModelFor } from '../shared/ladder'
 import { commitPaths, initRepo, inspectProject, projectRoot } from './projectSetup'
@@ -772,13 +773,17 @@ function registerIpcHandlers(): void {
     void probeUsage().catch(() => undefined)
     return planUsage
   })
-  ipcMain.handle('planRun:start', async (_evt, a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number; quality?: string }) => {
+  ipcMain.handle('planRun:start', async (_evt, a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number; quality?: string; afterBuild?: string }) => {
     const project = projectById(a.projectId)
     const file = project ? findPlan(project.path) : null
     if (!planRunner || !project || !file) return { ok: false as const, error: 'This project has no plan.' }
     if (!BRANCH_NAME.test(String(a.base)) || String(a.base).startsWith('-')) return { ok: false as const, error: 'That is not a branch name.' }
-    return planRunner.start({ projectId: project.id, planFile: file, base: a.base, test: String(a.test ?? ''), landVia: a.landVia === 'pr' ? 'pr' : 'local', parallel: Number(a.parallel) || 2, limitUsd: Number(a.limitUsd) || 0, quality: parseQuality(a.quality) })
+    return planRunner.start({ projectId: project.id, planFile: file, base: a.base, test: String(a.test ?? ''), landVia: a.landVia === 'pr' ? 'pr' : 'local', parallel: Number(a.parallel) || 2, limitUsd: Number(a.limitUsd) || 0, quality: parseQuality(a.quality), afterBuild: parseAfterBuild(a.afterBuild, parseQuality(a.quality)) })
   })
+  // The person picked which suggested fixes to build (none: the plan is done as it stands).
+  ipcMain.handle('planRun:reviewFixes', (_evt, a: { projectId: string; picks: unknown }) =>
+    planRunner ? planRunner.reviewFixes(String(a?.projectId), Array.isArray(a?.picks) ? a.picks.slice(0, 50) : []) : { ok: false, error: 'Not ready yet.' }
+  )
   ipcMain.handle('planRun:stop', (_evt, projectId: string) => planRunner?.stop(String(projectId)))
   ipcMain.handle('planRun:resume', (_evt, projectId: string, limitUsd?: number) => planRunner?.resume(String(projectId), limitUsd === undefined ? undefined : Number(limitUsd)))
   ipcMain.handle('planRun:retry', (_evt, a: { projectId: string; key: string }) => planRunner?.retry(String(a.projectId), String(a.key)))

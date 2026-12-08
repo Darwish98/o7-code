@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon'
 function stateOf(run: PlanRunState | null): { tone: 'idle' | 'live' | 'needs' | 'paused' | 'done'; text: string } {
   if (!run) return { tone: 'idle', text: '' }
   const of = `${landedOf(run)} of ${run.tasks.length}`
+  if (run.qa?.status === 'review') return { tone: 'needs', text: 'fixes to pick' }
   if (run.status === 'finished') return { tone: 'done', text: `all ${run.tasks.length} landed` }
   if (canContinue(run)) return { tone: 'paused', text: `${of} · paused` }
   if (run.status === 'blocked') return { tone: 'needs', text: `${of} · needs you` }

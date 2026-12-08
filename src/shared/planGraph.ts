@@ -25,6 +25,8 @@ export interface PlanTask {
   kind?: string
   /** As written on its `Size:` line (S, M, L), if any. */
   size?: string
+  /** A fix that trying the result out suggested: the try-out it came from (`From: try-out 2` on its label line). */
+  polishRound?: number
   /** Ids. `null` when the item has no `Needs:` line: nobody has said yet, as opposed to `[]`, "needs nothing". */
   needs: string[] | null
   /** What the person asked for that this item delivers: must-haves (M1, M2 …) and signature moments (D1 …). Absent when it has no `Covers:` line. */
@@ -47,6 +49,7 @@ const RESTS_ON_LINE = /^\s*Rests on:\s*(.*)$/i
 /** `Kind:` and `Size:` may share a line ("Kind: ui · Size: M") or have one each. */
 const KIND = /\bKind:\s*([A-Za-z]+)/i
 const SIZE = /\bSize:\s*([A-Za-z]+)/i
+const FROM = /\bFrom:\s*try-out\s+(\d+)/i
 const LABEL_LINE = /^\s*(?:Kind|Size):/i
 const HEADING = /^#{1,6}\s/
 const DETAIL_INDENT = '      '
@@ -119,6 +122,8 @@ export function parsePlan(text: string): PlanTask[] {
     else if (LABEL_LINE.test(line)) {
       t.kind = KIND.exec(line)?.[1].toLowerCase() ?? t.kind
       t.size = SIZE.exec(line)?.[1].toUpperCase() ?? t.size
+      const from = FROM.exec(line)
+      if (from) t.polishRound = Number(from[1])
     }
     ;(current as PlanTask).end = i + 1
   }
@@ -293,6 +298,8 @@ export interface NewTaskExtras {
   inApp?: string
   kind?: string
   size?: string
+  /** Marks it as a fix from this try-out. Goes on the kind and size line, so it needs one of them. */
+  polishRound?: number
 }
 
 export function addTask(text: string, title: string, doneWhen: string, needs: readonly string[], extras: NewTaskExtras = {}): { text: string; id: string } {
@@ -303,7 +310,7 @@ export function addTask(text: string, title: string, doneWhen: string, needs: re
   const item = [`- [ ] ${id}. **${oneLine(title).replace(/[.:]+$/, '')}.**${oneLine(extras.detail) ? ` ${oneLine(extras.detail)}` : ''}`]
   if (doneWhen.trim()) item.push(`${DETAIL_INDENT}Done when: ${oneLine(doneWhen)}`)
   if (oneLine(extras.inApp)) item.push(`${DETAIL_INDENT}In the app: ${oneLine(extras.inApp)}`)
-  const labels = [extras.kind && `Kind: ${oneLine(extras.kind)}`, extras.size && `Size: ${oneLine(extras.size)}`].filter(Boolean)
+  const labels = [extras.kind && `Kind: ${oneLine(extras.kind)}`, extras.size && `Size: ${oneLine(extras.size)}`, extras.polishRound && (extras.kind || extras.size) && `From: try-out ${extras.polishRound}`].filter(Boolean)
   if (labels.length) item.push(`${DETAIL_INDENT}${labels.join(' · ')}`)
   item.push(`${DETAIL_INDENT}Needs: ${needs.length ? needs.join(', ') : 'none'}`)
   const lines = text.split(/\r?\n/)

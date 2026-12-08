@@ -4,7 +4,7 @@ import { Icon, type IconName } from './Icon'
 
 const SWITCHES: { key: keyof PrivacySettings; icon: IconName; title: string; what: string }[] = [
   { key: 'updateChecks', icon: 'retry', title: 'Check for new versions', what: 'Asks GitHub when Agent Ship starts. GitHub sees your IP address. Off: only when you press Check again in Updates.' },
-  { key: 'docsLookups', icon: 'search', title: 'Current library docs (Context7)', what: 'Agents look up docs at Context7 (Upstash) while they build. Off: they use what they know.' },
+  { key: 'docsLookups', icon: 'search', title: 'Look up library docs online', what: 'While building, agents read the latest instructions for the code libraries your project uses, from a free online service (Context7). Off: they rely on what they already know.' },
   { key: 'liveHook', icon: 'eye', title: 'Show Claude Code sessions in Live', what: 'A hook in your Claude Code settings tells Agent Ship what sessions do. Stays on this computer. Off: Live and steering stop.' }
 ]
 

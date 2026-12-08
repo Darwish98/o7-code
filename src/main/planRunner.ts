@@ -33,6 +33,10 @@ import {
   spentOf,
   syncPlan,
   wantsQa,
+  afterBuildOf,
+  pickFixes,
+  type AfterBuild,
+  type SuggestedFix,
   type LandVia,
   type ModelPick,
   type PlanRunState,
@@ -98,6 +102,8 @@ export interface StartPlan {
   limitUsd: number
   /** What to spend for. Absent: balanced. */
   quality?: Quality
+  /** What happens once every task has landed. Absent: auto, as runs did before the choice existed. */
+  afterBuild?: AfterBuild
 }
 
 /** A pull request whose merged result passed, whose next step depends on GitHub. */
@@ -556,24 +562,63 @@ export class PlanRunner {
       return this.put({ ...run, qa: { ...run.qa!, status: 'failed', runId: undefined, maxRounds: run.qa!.round }, note: `Trying the result out did not finish: ${e.reason}` })
     }
     const verdict = qaVerdict(answer.scores, answer.verdict, answer.tasks.length)
+    const fixes = answer.tasks.slice(0, QA_MAX_TASKS)
+    const scored = { runId: undefined, verdict, scores: answer.scores, summary: answer.summary }
+    // Suggest: the fixes wait for the person. Nothing joins the plan, and nothing more is spent, until they pick.
+    if (afterBuildOf(run) === 'suggest' && fixes.length) return this.put({ ...run, qa: { ...run.qa!, ...scored, status: 'review', suggested: fixes } })
     const lastRound = run.qa!.round >= run.qa!.maxRounds
     if (verdict === 'polish' && !lastRound) {
-      const file = path.join(project.path, run.planFile)
-      let text = fs.readFileSync(file, 'utf8')
-      let prev: string | null = null
-      // In a chain, so one round's polish is built in order and each sees the last.
-      for (const t of answer.tasks.slice(0, QA_MAX_TASKS)) {
-        const added = addTask(text, t.title, t.doneWhen, prev ? [prev] : [], { detail: t.detail, inApp: t.inApp, ...polishLabel(t.kind, t.size) })
-        text = added.text
-        prev = added.id
-      }
-      fs.writeFileSync(file, text)
-      const committed = await commitPaths(project.path, [run.planFile], `Polish round ${run.qa!.round}: ${answer.tasks.length} tasks from trying the result`, this.exec)
+      const error = await this.addFixes(project, run, fixes, `Polish round ${run.qa!.round}: ${fixes.length} tasks from trying the result`)
       run = this.runs.get(projectId)!
-      if (!committed.ok) return this.put({ ...run, qa: { ...run.qa!, status: 'failed', runId: undefined }, note: `Could not commit the polish tasks: ${committed.error}` })
+      if (error) return this.put({ ...run, qa: { ...run.qa!, status: 'failed', runId: undefined }, note: error })
     }
     run = this.runs.get(projectId)!
-    this.put({ ...run, qa: { ...run.qa!, status: 'done', runId: undefined, verdict, scores: answer.scores, summary: answer.summary } })
+    this.put({ ...run, qa: { ...run.qa!, ...scored, status: 'done' } })
+  }
+
+  /**
+   * The person's answer to a look's suggested fixes: the ones picked join the plan and are built; none picked, and
+   * the plan is done as it stands. After the picked ones land, the result is tried out again while looks remain.
+   */
+  async reviewFixes(projectId: string, picks: readonly unknown[]): Promise<{ ok: boolean; error?: string }> {
+    let run = this.runs.get(projectId)
+    const project = this.deps.project(projectId)
+    if (!run || !project || run.qa?.status !== 'review') return { ok: false, error: 'There are no suggested fixes waiting.' }
+    const chosen = pickFixes(run.qa.suggested, picks)
+    if (!chosen.length) {
+      this.put({ ...run, qa: { ...run.qa, status: 'done', suggested: undefined, verdict: 'ship' } })
+      return { ok: true }
+    }
+    const error = await this.addFixes(project, run, chosen, `Polish round ${run.qa.round}: ${chosen.length} of ${run.qa.suggested?.length ?? chosen.length} suggested fixes, picked by hand`)
+    run = this.runs.get(projectId)!
+    if (error) {
+      this.put({ ...run, note: error })
+      return { ok: false, error }
+    }
+    this.put({ ...run, status: 'running', note: undefined, qa: { ...run.qa!, status: 'done', suggested: undefined, verdict: 'polish' } })
+    await this.pump(projectId)
+    return { ok: true }
+  }
+
+  /** Writes fixes into the plan as one chain, marked with the try-out they came from, and commits it. Returns an error, or null. */
+  private async addFixes(project: PlanProject, run: PlanRunState, fixes: readonly SuggestedFix[], message: string): Promise<string | null> {
+    const file = path.join(project.path, run.planFile)
+    let text: string
+    try {
+      text = fs.readFileSync(file, 'utf8')
+    } catch {
+      return `${run.planFile} could not be read.`
+    }
+    let prev: string | null = null
+    // In a chain, so one round's polish is built in order and each sees the last.
+    for (const t of fixes) {
+      const added = addTask(text, t.title, t.doneWhen, prev ? [prev] : [], { detail: t.detail, inApp: t.inApp, ...polishLabel(t.kind, t.size), polishRound: run.qa?.round || 1 })
+      text = added.text
+      prev = added.id
+    }
+    fs.writeFileSync(file, text)
+    const committed = await commitPaths(project.path, [run.planFile], message, this.exec)
+    return committed.ok ? null : `Could not commit the polish tasks: ${committed.error}`
   }
 
   private async startLanding(project: PlanProject, run: PlanRunState, task: TaskRun): Promise<void> {

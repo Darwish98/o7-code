@@ -15,7 +15,7 @@ import { parseMind, type SessionControlState } from '../../../shared/mind'
 import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
 import { blastRadius, setKnob } from '../../../shared/knobs'
 import { addTask, parsePlan, sequentialNeeds, untickAll } from '../../../shared/planGraph'
-import { initialRun, overallStatus, readyToStart, retryTask, settle, type PlanRunState, type TaskRun } from '../../../shared/planRun'
+import { initialRun, overallStatus, pickFixes, readyToStart, retryTask, settle, syncPlan, wantsQa, type PlanRunState, type SuggestedFix, type TaskRun } from '../../../shared/planRun'
 import { buildLandBlueprint, buildPlanBlueprint, fromPattern, LAND_FLOW, PATTERNS, PLAN_FLOW } from '../../../shared/patterns'
 import type { RunEvent } from '../../../shared/runs'
 import type { UsageWait } from '../../../shared/usageLimit'
@@ -262,6 +262,13 @@ const emitPlan = (s: PlanRunState): void => {
   for (const cb of mockPlanListeners) cb(s)
 }
 
+/** What the mock look at the result suggests. */
+const MOCK_FIXES: SuggestedFix[] = [
+  { title: 'Friendlier empty state', detail: 'The empty list says nothing; show what to do first.', doneWhen: 'An empty list shows one line and an Add button', inApp: 'Open with no items', kind: 'ui', size: 'S' },
+  { title: 'Phone layout', detail: 'Cards overflow below 400px.', doneWhen: 'No sideways scroll at 375px', inApp: 'Narrow the window', kind: 'ui', size: 'S' },
+  { title: 'Undo after delete', detail: 'Deleting is instant and final.', doneWhen: 'A toast offers Undo for 5 seconds', inApp: 'Delete an item', kind: 'feature', size: 'M' }
+]
+
 function simulatePlan(projectId: string): void {
   const tick = (): void => {
     let r = mockRuns.get(projectId)
@@ -276,6 +283,9 @@ function simulatePlan(projectId: string): void {
       else set(t.key, { status: 'landing', branch: `agentship/${t.key}`, costUsd: t.costUsd + 0.15, tokens: t.tokens + 12000, summary: 'Built it, and the tests prove it.' })
     }
     for (const t of readyToStart(r, tasks)) set(t.key, { status: 'running', runId: `mock-${t.key}` })
+    // Everything landed: a look at the result, which then suggests fixes for the person to pick.
+    if (r.qa?.status === 'running') r = { ...r, qa: { ...r.qa, status: 'review', runId: undefined, verdict: 'polish', scores: { works: 8, looks: 6, feels: 7 }, summary: 'Works end to end; the empty state and the mobile layout feel unfinished.', suggested: MOCK_FIXES, spentUsd: r.qa.spentUsd + 1.2 } }
+    else if (wantsQa(r)) r = { ...r, qa: { ...r.qa!, status: 'running', round: r.qa!.round + 1 } }
     r = { ...r!, status: overallStatus(r!) }
     emitPlan(r)
     if (r.status === 'running') setTimeout(tick, 1800)
@@ -718,10 +728,31 @@ export function installDevMock(): void {
     },
     startPlanRun: async (a) => {
       const tasks = parsePlan(mockPlans[a.projectId] ?? '')
-      const state = initialRun(tasks, { projectId: a.projectId, planFile: 'planning/PLAN.md', base: a.base, test: a.test, landVia: a.landVia, parallel: a.parallel, limitUsd: a.limitUsd }, Date.now())
+      const state = initialRun(tasks, { projectId: a.projectId, planFile: 'planning/PLAN.md', base: a.base, test: a.test, landVia: a.landVia, parallel: a.parallel, limitUsd: a.limitUsd, quality: a.quality, afterBuild: a.afterBuild }, Date.now())
       mockRuns.set(a.projectId, state)
       simulatePlan(a.projectId)
       return { ok: true, state }
+    },
+    reviewFixes: async (projectId, picks) => {
+      const r = mockRuns.get(projectId)
+      if (!r || r.qa?.status !== 'review') return { ok: false, error: 'There are no suggested fixes waiting.' }
+      const chosen = pickFixes(r.qa.suggested, picks)
+      if (!chosen.length) {
+        emitPlan({ ...r, status: 'finished', qa: { ...r.qa, status: 'done', suggested: undefined, verdict: 'ship' } })
+        return { ok: true }
+      }
+      let text = mockPlans[projectId] ?? ''
+      let prev: string | null = null
+      for (const f of chosen) {
+        const added = addTask(text, f.title, f.doneWhen, prev ? [prev] : [], { detail: f.detail, kind: f.kind, size: f.size, polishRound: r.qa.round })
+        text = added.text
+        prev = added.id
+      }
+      mockPlans[projectId] = text
+      const next = syncPlan({ ...r, status: 'running', qa: { ...r.qa, status: 'done', suggested: undefined, verdict: 'polish' } }, parsePlan(text))
+      emitPlan(next)
+      simulatePlan(projectId)
+      return { ok: true }
     },
     stopPlanRun: async (projectId) => {
       const r = mockRuns.get(projectId)

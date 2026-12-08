@@ -75,22 +75,61 @@ export interface QaScores {
   feels: number
 }
 
+/** A fix a look at the product suggests: becomes a plan task once added. */
+export interface SuggestedFix {
+  title: string
+  detail: string
+  doneWhen: string
+  inApp: string
+  kind: string
+  size: string
+}
+
 export interface QaState {
   /** Rounds started so far. */
   round: number
-  /** Rounds this run may spend on: set by its quality. */
+  /** Looks this run may take: set by its quality and what the person chose to happen after building. */
   maxRounds: number
   runId?: string
-  status: 'idle' | 'running' | 'done' | 'failed'
+  /** `review`: the look suggested fixes, and they wait for the person to pick (Suggest). */
+  status: 'idle' | 'running' | 'review' | 'done' | 'failed'
   verdict?: 'ship' | 'polish'
   scores?: QaScores
   summary?: string
+  /** What the last look suggested, while it waits for the person. */
+  suggested?: SuggestedFix[]
   spentUsd: number
   tokens: number
 }
 
+/**
+ * What happens once every task has landed:
+ * - `off`: nothing; the plan is done.
+ * - `suggest`: an agent tries the result out, scores it and suggests fixes. Nothing joins the plan until the person picks.
+ * - `auto`: the same, and its fixes join the plan and are built straight away, for the rounds the quality allows.
+ */
+export type AfterBuild = 'off' | 'suggest' | 'auto'
+
+/** The choice for a new plan: Fast skips trying it out, the others suggest and let the person pick. */
+export const defaultAfterBuild = (quality: Quality | undefined): AfterBuild => (quality === 'fast' ? 'off' : 'suggest')
+
+export const parseAfterBuild = (v: unknown, quality?: Quality): AfterBuild =>
+  v === 'off' || v === 'suggest' || v === 'auto' ? v : defaultAfterBuild(quality)
+
+/** Runs from before the choice existed fixed things by themselves. */
+export const afterBuildOf = (run: Pick<PlanRunState, 'afterBuild'>): AfterBuild => run.afterBuild ?? 'auto'
+
 /** How many look-and-polish rounds each quality spends on, once every task has landed. */
 export const QA_ROUNDS: Readonly<Record<Quality, number>> = QA.rounds
+
+/**
+ * Looks at the result a run may take. Suggest at least one (each later look follows fixes the person picked).
+ * Auto at least two: its last look only scores, so one would fix nothing.
+ */
+export function lookRounds(quality: Quality, mode: AfterBuild): number {
+  if (mode === 'off') return 0
+  return Math.max(mode === 'suggest' ? 1 : 2, QA_ROUNDS[quality])
+}
 /** Polish tasks one round may add. */
 export const QA_MAX_TASKS = QA.maxTasks
 /** Less than this left, and a look at the product is not worth starting. */
@@ -117,6 +156,8 @@ export interface PlanRunState {
   quality?: Quality
   /** Per kind of task, the least this project has needed to pass. Later tasks of that kind start there. */
   floors?: Partial<Record<TaskKind, ModelPick>>
+  /** What happens once every task has landed. Absent in runs from before it existed: auto. */
+  afterBuild?: AfterBuild
   /** Looking at the finished product, and polishing it. */
   qa?: QaState
   /** A task is ready, but what is left of the limit is too little to start it. */
@@ -137,8 +178,9 @@ export const kindOf = (t: PlanTask): TaskKind => parseKind(t.kind) ?? guessKind(
 /** A task's size: what its `Size:` line says, or a guess from how much it asks for. */
 export const sizeOf = (t: PlanTask): TaskSize => parseSize(t.size) ?? guessSize(`${t.title}. ${t.detail} ${t.doneWhen} ${t.inApp}`)
 
-export function initialRun(tasks: readonly PlanTask[], o: Pick<PlanRunState, 'projectId' | 'planFile' | 'base' | 'test' | 'landVia' | 'parallel' | 'limitUsd' | 'quality'>, now: number): PlanRunState {
-  const qa: QaState = { round: 0, maxRounds: QA_ROUNDS[o.quality ?? 'balanced'], status: 'idle', spentUsd: 0, tokens: 0 }
+export function initialRun(tasks: readonly PlanTask[], o: Pick<PlanRunState, 'projectId' | 'planFile' | 'base' | 'test' | 'landVia' | 'parallel' | 'limitUsd' | 'quality' | 'afterBuild'>, now: number): PlanRunState {
+  const quality = o.quality ?? 'balanced'
+  const qa: QaState = { round: 0, maxRounds: o.afterBuild ? lookRounds(quality, o.afterBuild) : QA_ROUNDS[quality], status: 'idle', spentUsd: 0, tokens: 0 }
   return settle({ ...o, startedAt: now, status: 'running', tasks: tasks.map(fresh), qa }, tasks)
 }
 
@@ -148,9 +190,15 @@ export function initialRun(tasks: readonly PlanTask[], o: Pick<PlanRunState, 'pr
  */
 export function wantsQa(run: PlanRunState): boolean {
   const qa = run.qa
-  if (!qa || qa.status === 'running' || qa.round >= qa.maxRounds || qa.verdict === 'ship') return false
+  if (!qa || qa.status === 'running' || qa.status === 'review' || qa.round >= qa.maxRounds || qa.verdict === 'ship') return false
   if (!run.tasks.length || !run.tasks.every((t) => t.status === 'landed')) return false
   return run.limitUsd <= 0 || run.limitUsd - spentOf(run) >= QA_MIN_USD
+}
+
+/** The suggested fixes the person picked, by their place in the list; anything else is ignored. */
+export function pickFixes(suggested: readonly SuggestedFix[] | undefined, picks: readonly unknown[]): SuggestedFix[] {
+  const want = new Set(picks.filter((i): i is number => Number.isInteger(i)))
+  return (suggested ?? []).filter((_, i) => want.has(i))
 }
 
 /** "ship" only with every score at the bar: the judge's own verdict is not enough on its own. */
@@ -342,6 +390,10 @@ export function statusLine(run: PlanRunState): string {
   const n = (s: TaskStatus): number => run.tasks.filter((t) => t.status === s).length
   const rated = run.qa?.scores ? `. Rated works ${run.qa.scores.works}, looks ${run.qa.scores.looks}, feels ${run.qa.scores.feels} of 10` : ''
   if (run.status === 'running' && run.qa?.status === 'running') return `All ${total} landed. Trying the result out (look ${run.qa.round} of ${run.qa.maxRounds})${rated}`
+  if (run.qa?.status === 'review' && run.qa.suggested?.length) {
+    const n = run.qa.suggested.length
+    return `All ${total} landed${rated}. ${n} fix${n === 1 ? '' : 'es'} suggested: pick which to build`
+  }
   switch (run.status) {
     case 'finished':
       return `All ${total} landed${rated}`

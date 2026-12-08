@@ -3724,3 +3724,121 @@ button.pl-stage:hover {
   flex: 0 0 auto;
 }
 
+
+/* Trying the result out found fixes (Suggest): scores, a ticked list, two answers. */
+.pm-fixes {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 18px 11px;
+  background: var(--needs-soft);
+  border-bottom: 1px solid var(--border);
+}
+.pm-fixes-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--needs-ink);
+  font-size: 13px;
+}
+.pm-fixes-head svg {
+  flex: none;
+}
+.pm-score {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.pm-score b {
+  font-weight: 750;
+}
+.pm-score-ok { color: var(--ok-ink); background: var(--ok-soft); }
+.pm-score-mid { color: var(--needs-ink); background: var(--surface); }
+.pm-score-low { color: var(--bad-ink); background: var(--bad-soft, var(--surface)); }
+.pm-fixes-said {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pm-fixes-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pm-fixes-list label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 340px;
+  padding: 5px 10px 5px 8px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.pm-fixes-list label:has(input:checked) {
+  border-color: var(--needs);
+}
+.pm-fixes-list input {
+  flex: none;
+  accent-color: var(--needs);
+}
+.pm-fixes-list span {
+  flex: none;
+  white-space: nowrap;
+}
+.pm-fixes-list small {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-weight: 400;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pm-fixes-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pm-fixes-next,
+.pm-fixes-err {
+  flex: 1 1 auto;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.pm-fixes-err {
+  color: var(--bad-ink);
+}
+
+/* A task that a try-out suggested and the person (or Auto) added. */
+.pm-node-fix {
+  position: absolute;
+  top: -8px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid var(--surface);
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 15px;
+}

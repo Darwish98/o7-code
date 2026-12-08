@@ -189,7 +189,7 @@ function limitFields(): Field[] {
   }
   const quality: Record<Quality, string> = { fast: 'Fast', balanced: 'Balanced', best: 'Best' }
   for (const q of QUALITIES)
-    out.push(num(`limits.QA.rounds.${q}`, 'qa', `Polish rounds at ${quality[q]}`, QA.rounds as Mutable, q, { hint: 'Rounds of using the app and fixing what it finds', integer: true, max: 10 }))
+    out.push(num(`limits.QA.rounds.${q}`, 'qa', `Polish rounds at ${quality[q]}`, QA.rounds as Mutable, q, { hint: 'Most looks at the finished app, when After building suggests or fixes', integer: true, max: 10 }))
   out.push(num('limits.QA.maxTasks', 'qa', 'Fixes per round', QA as Mutable, 'maxTasks', { hint: 'Polish tasks one round may add', integer: true, min: 1 }))
   out.push(num('limits.QA.shipScore', 'qa', 'Score that ships', QA as Mutable, 'shipScore', { hint: 'Works, looks and feels must each score this', unit: 'of 10', min: 1, max: 10 }))
   return out

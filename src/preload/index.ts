@@ -244,7 +244,8 @@ const api = {
   /** One small, cheap call: which tasks depend on which. Falls back to file order. */
   inferPlanNeeds: (projectId: string, text: string): Promise<{ needs: Record<string, string[]>; inferred: boolean; costUsd: number } | null> => ipcRenderer.invoke('plan:infer', { projectId, text }),
   listPlanRuns: (): Promise<PlanRunState[]> => ipcRenderer.invoke('planRun:list'),
-  startPlanRun: (a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number; quality?: 'fast' | 'balanced' | 'best' }): Promise<{ ok: true; state: PlanRunState } | { ok: false; error: string }> => ipcRenderer.invoke('planRun:start', a),
+  startPlanRun: (a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number; quality?: 'fast' | 'balanced' | 'best'; afterBuild?: 'off' | 'suggest' | 'auto' }): Promise<{ ok: true; state: PlanRunState } | { ok: false; error: string }> => ipcRenderer.invoke('planRun:start', a),
+  reviewFixes: (projectId: string, picks: number[]): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('planRun:reviewFixes', { projectId, picks }),
   stopPlanRun: (projectId: string): Promise<void> => ipcRenderer.invoke('planRun:stop', projectId),
   resumePlanRun: (projectId: string, limitUsd?: number): Promise<void> => ipcRenderer.invoke('planRun:resume', projectId, limitUsd),
   retryPlanTask: (projectId: string, key: string): Promise<void> => ipcRenderer.invoke('planRun:retry', { projectId, key }),

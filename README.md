@@ -32,7 +32,9 @@ limit you set.
   then build every task in dependency order, each in its own branch: a first usable version alone, then the rest in
   parallel. A router picks each step's model and effort from your quality setting (Fast, Balanced, Best). Tests and
   an independent reviewer, who opens the app in a real browser, check each task; finished work lands one at a time.
-  Then an agent uses the result, scores it, and queues polish. **Stop** pauses each task where it is and
+  Then, as you chose under **After building**: nothing (**Don't try it out**, Fast's default), or an agent uses the result and
+  scores it, and either suggests fixes that wait for you to pick (**Suggest fixes**, the default) or builds them
+  straight away (**Fix automatically**). Fixes are tagged in the plan with the look they came from. **Stop** pauses each task where it is and
   **Continue** resumes that same run. The earlier one-session loop is still a playbook template.
 - **Interview** - for a project with no plan, a creative director offers three concepts, then an agent interviews you
   (one question at a time, with options and a live "plan so far" panel, saying what it is doing while it thinks) and

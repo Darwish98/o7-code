@@ -860,6 +860,68 @@ describe('PlanRunner, trying the result out', () => {
     expect(runner.get('p')!.status).toBe('finished')
   })
 
+  const FIXES = {
+    verdict: 'polish',
+    scores: { works: 7, looks: 5, feels: 6 },
+    summary: 'Works; looks bare.',
+    tasks: [
+      { title: 'Court and arena', detail: 'Add a floor.', doneWhen: 'a test sees the floor mesh', inApp: 'the hoop stands on a court', kind: 'ui', size: 'M' },
+      { title: 'Swish effects', detail: 'Particles on a basket.', doneWhen: 'a test sees the burst', inApp: 'a basket bursts into light', kind: 'polish', size: 'S' },
+      { title: 'Crowd noise', detail: 'A cheer on a score.', doneWhen: 'a test hears the cheer', inApp: 'a basket draws a cheer', kind: 'polish', size: 'S' }
+    ]
+  }
+
+  it('Suggest: the fixes wait for the person, and nothing joins the plan or is built until they pick', async () => {
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'balanced', afterBuild: 'suggest' })
+    await landAll()
+    const look = engine.started.find((s) => s.flowSlug === PLAN_QA_FLOW)!
+    const before = fs.readFileSync(path.join(dir, 'planning', 'PLAN.md'), 'utf8')
+    const commits = git(dir, 'rev-list', '--count', 'HEAD')
+    answer(look.runId, FIXES)
+    await until(() => runner.get('p')!.qa!.status === 'review')
+    await settled()
+    const run = runner.get('p')!
+    expect(run.qa).toMatchObject({ status: 'review', scores: { works: 7, looks: 5, feels: 6 } })
+    expect(run.qa!.suggested!.map((f) => f.title)).toEqual(['Court and arena', 'Swish effects', 'Crowd noise'])
+    expect(run.status).toBe('finished')
+    expect(fs.readFileSync(path.join(dir, 'planning', 'PLAN.md'), 'utf8')).toBe(before)
+    expect(git(dir, 'rev-list', '--count', 'HEAD')).toBe(commits)
+    expect(engine.started.filter((s) => s.flowSlug !== PLAN_QA_FLOW && !s.done)).toHaveLength(0)
+
+    // The person picks the first and the last.
+    expect(await runner.reviewFixes('p', [0, 2, 7, 'x'])).toEqual({ ok: true })
+    await until(() => engine.started.some((s) => s.inputs.task?.startsWith('Court and arena')))
+    const plan = fs.readFileSync(path.join(dir, 'planning', 'PLAN.md'), 'utf8')
+    expect(plan).toContain('**Court and arena.**')
+    expect(plan).toContain('**Crowd noise.**')
+    expect(plan).not.toContain('Swish effects')
+    expect(plan).toMatch(/Crowd noise[\s\S]*From: try-out 1[\s\S]*Needs: 2/)
+    expect(git(dir, 'log', '-1', '--format=%s')).toBe('Polish round 1: 2 of 3 suggested fixes, picked by hand')
+    expect(runner.get('p')!.qa).toMatchObject({ status: 'done', suggested: undefined })
+    expect(runner.get('p')!.status).toBe('running')
+
+    // Once they land, it looks again, and asks again.
+    await landAll()
+    const looks = engine.started.filter((s) => s.flowSlug === PLAN_QA_FLOW)
+    expect(looks).toHaveLength(2)
+    answer(looks[1].runId, FIXES)
+    await until(() => runner.get('p')!.qa!.status === 'review')
+    // None picked: the plan is done as it stands, and nothing more is looked at.
+    expect(await runner.reviewFixes('p', [])).toEqual({ ok: true })
+    await landAll()
+    expect(runner.get('p')!.status).toBe('finished')
+    expect(runner.get('p')!.qa).toMatchObject({ status: 'done', verdict: 'ship' })
+    expect(engine.started.filter((s) => s.flowSlug === PLAN_QA_FLOW)).toHaveLength(2)
+    expect(await runner.reviewFixes('p', [0])).toMatchObject({ ok: false })
+  })
+
+  it('Off: never takes a look, at any quality', async () => {
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'best', afterBuild: 'off' })
+    await landAll()
+    expect(engine.started.some((s) => s.flowSlug === PLAN_QA_FLOW)).toBe(false)
+    expect(runner.get('p')!.status).toBe('finished')
+  })
+
   it('treats an answer it cannot read as no answer: the product stands as built', async () => {
     await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'balanced' })
     await landAll()

@@ -12,7 +12,7 @@ Some things do leave your computer. Each one is listed below, with who receives 
 | --- | --- | --- | --- |
 | Your prompts, plans and the code agents read or write | **Anthropic** (Claude Code) or **OpenAI** (Codex), whichever you chose | While agents work, and for a few small helper calls (below) | Don't run agents. This is the core of the app. |
 | A version check: your IP address and the app's version | **GitHub** (Microsoft, USA) | Once, shortly after the app starts | Yes: Settings, Privacy, *Check for new versions* |
-| The names of libraries an agent looks up, and what it asks about them | **Context7** (Upstash, USA) | While an agent builds, when it needs current library docs | Yes: Settings, Privacy, *Current library docs* |
+| The names of the code libraries an agent looks up, and what it asks about them | **Context7**, a free docs service run by Upstash (USA) | While an agent builds, when it needs current library docs | Yes: Settings, Privacy, *Look up library docs online* |
 | Package downloads | **npm registry** (GitHub, USA) | When a project's dependencies are installed, and the first time a helper tool (Context7, the browser tool) is used | Partly: turning off Context7 removes one of them |
 | Pull requests, comments and repository details | **GitHub**, through your own `gh` login | Only when you press a button that asks for it (open a pull request, create a repository) | Don't press those buttons |
 | Web pages the browser tool opens | The site being opened, usually your own app on this computer | When an agent checks a page it built | No. Only steps that need the browser tool use it. |

@@ -2,7 +2,7 @@
 // priced from what real runs of this pipeline cost. It is a range, said as one, so a person can
 // pick a quality and a work limit knowingly; a plan that has already landed tasks corrects it.
 import { dependentsOf, type PlanTask } from './planGraph'
-import { kindOf, QA_ROUNDS, sizeOf, type PlanRunState } from './planRun'
+import { kindOf, lookRounds, QA_ROUNDS, sizeOf, type AfterBuild, type PlanRunState } from './planRun'
 import { route, type Effort, type ModelTier, type Quality } from './router'
 import { EFFORT_FACTOR as EFFORT, LOOK_USD as LOOK, MODEL_FACTOR as MODEL, POLISH_TASKS_PER_ROUND as POLISH_PER_ROUND, RANGE, REVIEW_USD as REVIEW, SIZE_FACTOR as SIZE, SPARE, TASK_USD as BASE } from '../../config/estimate'
 
@@ -19,7 +19,7 @@ export interface PlanEstimate {
   lookUsd: number
   lowUsd: number
   highUsd: number
-  /** On top, if trying the result out asks for every round of polish this quality allows. */
+  /** On top, if trying the result out builds every round of polish allowed. 0 when the person picks the fixes (Suggest). */
   polishUsd: number
   /** True once this project's own landed tasks corrected the figures. */
   calibrated: boolean
@@ -57,14 +57,16 @@ export function calibration(tasks: readonly PlanTask[], run: PlanRunState | null
   return Math.min(3, Math.max(0.3, actual / expected))
 }
 
-export function estimatePlan(tasks: readonly PlanTask[], quality: Quality, run?: PlanRunState | null): PlanEstimate {
+/** `afterBuild` absent: what a run from before that choice did (Auto, with the quality's own rounds). */
+export function estimatePlan(tasks: readonly PlanTask[], quality: Quality, run?: PlanRunState | null, afterBuild?: AfterBuild): PlanEstimate {
+  const rounds = afterBuild ? lookRounds(quality, afterBuild) : QA_ROUNDS[quality]
   const landed = new Set((run?.tasks ?? []).filter((t) => t.status === 'landed').map((t) => t.id))
   const open = tasks.filter((t) => !t.done && !landed.has(t.id))
   const dependents = dependentsOf(tasks)
   const k = calibration(tasks, run)
   const typical = open.reduce((s, t) => s + typicalTaskUsd(t, quality, dependents[t.id] ?? 0), 0) * k
   const polishTask = priced(BASE.polish * SIZE.S, route({ role: 'build', quality, kind: 'polish', size: 'S' })) + priced(REVIEW, route({ role: 'review', quality, kind: 'polish' }))
-  const look = QA_ROUNDS[quality] > 0 ? priced(LOOK, route({ role: 'qa', quality })) * k : 0
+  const look = rounds > 0 ? priced(LOOK, route({ role: 'qa', quality })) * k : 0
   const round = priced(LOOK, route({ role: 'qa', quality })) + POLISH_PER_ROUND * polishTask
   const cents = (n: number): number => Math.round(n * 100) / 100
   return {
@@ -73,16 +75,17 @@ export function estimatePlan(tasks: readonly PlanTask[], quality: Quality, run?:
     lookUsd: cents(look),
     lowUsd: cents(typical * LOW),
     highUsd: cents(typical * HIGH),
-    polishUsd: cents(QA_ROUNDS[quality] * round * k),
+    polishUsd: afterBuild === 'suggest' ? 0 : cents(rounds * round * k),
     calibrated: k !== 1
   }
 }
 
-/** One line for the plan map: "Likely $9 to $24, plus up to $11 of polish". */
+/** One line for the plan map: "Likely $9 to $24, plus up to $11 of polish", or "plus about $2 to try it out" when the person picks the fixes. */
 export function estimateLine(e: PlanEstimate): string {
   if (!e.tasks) return ''
   const usd = (n: number): string => (n >= 10 ? `$${Math.round(n)}` : `$${n.toFixed(n >= 1 ? 1 : 2).replace(/\.0$/, '')}`)
-  return `Likely ${usd(e.lowUsd)} to ${usd(e.highUsd)}${e.polishUsd > 0 ? `, plus up to ${usd(e.polishUsd)} of polish` : ''}`
+  const after = e.polishUsd > 0 ? `, plus up to ${usd(e.polishUsd)} of polish` : e.lookUsd > 0 ? `, plus about ${usd(e.lookUsd)} to try it out` : ''
+  return `Likely ${usd(e.lowUsd)} to ${usd(e.highUsd)}${after}`
 }
 
 /**
