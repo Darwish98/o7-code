@@ -225,6 +225,24 @@ export function onPreviewExit(cb: (projectId: string, reason: string) => void): 
   exited = cb
 }
 
+let progressed: ((projectId: string, line: string) => void) | null = null
+/** Told what an app that is still starting says it is doing ("Compiling leptos v0.7.2"), so a long first build is seen as one. */
+export function onPreviewProgress(cb: (projectId: string, line: string) => void): void {
+  progressed = cb
+}
+
+/** The last line worth showing of what a server printed: colour codes, timestamps and log levels left out. Exported for its test. */
+export function progressLine(said: string): string {
+  const lines = said
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
+    .split(/\r?\n|\r/)
+    .map((l) => l.replace(/^\s*\d{4}-\d{2}-\d{2}T[\d:.]+Z?\s+/, '').replace(/^(INFO|WARN|DEBUG|TRACE)\s+/, '').trim())
+    .filter((l) => l && !/^[-=─━\s]+$/.test(l))
+  const last = lines.at(-1) ?? ''
+  return last.length > 90 ? `${last.slice(0, 89)}…` : last
+}
+
 /** The line of a server's output that says what went wrong, not the stack trace under it. */
 export function failureOf(output: string): string {
   const lines = output
@@ -403,8 +421,17 @@ async function runRecipe(projectPath: string, recipe: RunRecipe, entry: Preview)
   note(child.pid, since)
   const watch: Watch = { said: '' }
   let exit: { code: number | null } | null = null
+  let told = 0
+  let toldLine = ''
   const read = (b: Buffer): void => {
     watch.said = (watch.said + b.toString()).slice(-20_000)
+    // While it starts, what it is doing, at most twice a second.
+    if (entry.url || Date.now() - told < 500) return
+    const line = progressLine(watch.said)
+    if (!line || line === toldLine) return
+    told = Date.now()
+    toldLine = line
+    for (const [id, e] of previews) if (e === entry) progressed?.(id, line)
   }
   child.stdout?.on('data', read)
   child.stderr?.on('data', read)
@@ -423,7 +450,9 @@ async function runRecipe(projectPath: string, recipe: RunRecipe, entry: Preview)
   })
   let cancelled = false
   entry.cancel = () => (cancelled = true)
-  for (const end = Date.now() + RECIPE_TIMEOUT_MS; Date.now() < end; ) {
+  // A Rust app answers only once it has compiled, and the first build compiles every crate it uses.
+  const limit = /^(trunk|cargo)/.test(run.command) ? TIME.appFirstBuildMs : RECIPE_TIMEOUT_MS
+  for (const end = Date.now() + limit; Date.now() < end; ) {
     if (cancelled || entry.stopped) return { ok: false, error: 'Stopped.' }
     if (spawnError) return { ok: false, error: `Could not run "${run.command}": ${spawnError}`, fix: 'recipe' }
     // Where it listens: the port Agent Ship gave it, or the one it says.
@@ -439,7 +468,7 @@ async function runRecipe(projectPath: string, recipe: RunRecipe, entry: Preview)
     await new Promise((r) => setTimeout(r, 400))
   }
   killTree(child.pid)
-  return { ok: false, error: `The app did not answer within ${Math.round(RECIPE_TIMEOUT_MS / 60_000)} minutes. ${failureOf(watch.said)}`.trim(), fix: 'recipe' }
+  return { ok: false, error: `The app did not answer within ${Math.round(limit / 60_000)} minutes. ${failureOf(watch.said)}`.trim(), fix: 'recipe' }
 }
 
 /**

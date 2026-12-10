@@ -37,38 +37,38 @@ async function git(cwd: string, args: string[]): Promise<string> {
 }
 
 async function resolveBaseBranch(cwd: string): Promise<string> {
-  for (const candidate of ['main', 'master']) {
-    try {
-      await git(cwd, ['rev-parse', '--verify', '--quiet', candidate])
-      return candidate
-    } catch {
-      // Not present - try the next one.
-    }
-  }
+  // One call for both names; the base is a local branch.
+  const found = (await git(cwd, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/main', 'refs/heads/master']).catch(() => '')).split('\n')
+  if (found.includes('main')) return 'main'
+  if (found.includes('master')) return 'master'
   return ''
 }
 
 export async function gitState(cwd: string): Promise<GitState> {
   if (!cwd) return EMPTY
+  // Polled for every project: as few git processes as possible (each one costs on Windows). One status call says
+  // whether it is a repository, the branch, the commit and the changed files.
+  let raw: string
   try {
-    await git(cwd, ['rev-parse', '--is-inside-work-tree'])
+    // `.agentship/` is where Agent Ship keeps this project's flows; it is not work in progress.
+    raw = await git(cwd, ['status', '--porcelain=v2', '--branch', '--', '.', ':(exclude).agentship'])
   } catch {
     return EMPTY
   }
-
-  const branch = await git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')
-  const head = await git(cwd, ['rev-parse', '--short', 'HEAD']).catch(() => '')
+  const lines = raw.split('\n').filter(Boolean)
+  const header = (key: string): string => lines.find((l) => l.startsWith(`# branch.${key} `))?.slice(`# branch.${key} `.length) ?? ''
+  const oid = header('oid')
+  const named = header('head')
+  const branch = named === '(detached)' ? 'HEAD' : named
+  const head = /^[0-9a-f]{7,}$/.test(oid) ? oid.slice(0, 7) : ''
+  const dirtyFiles = lines.filter((l) => !l.startsWith('#')).length
   const baseBranch = await resolveBaseBranch(cwd)
 
   let ahead = 0
-  if (baseBranch && branch && branch !== baseBranch) {
+  if (baseBranch && branch && branch !== baseBranch && head) {
     const count = await git(cwd, ['rev-list', '--count', `${baseBranch}..HEAD`]).catch(() => '0')
     ahead = Number.parseInt(count, 10) || 0
   }
-
-  // `.agentship/` is where Agent Ship keeps this project's flows; it is not work in progress.
-  const status = await git(cwd, ['status', '--porcelain', '--', '.', ':(exclude).agentship']).catch(() => '')
-  const dirtyFiles = status ? status.split('\n').filter(Boolean).length : 0
 
   return {
     isRepo: true,
@@ -95,21 +95,25 @@ export async function unmergedBranches(cwd: string): Promise<BranchInfo[]> {
   const base = await resolveBaseBranch(cwd)
   if (!base) return []
 
-  const raw = await git(cwd, [
-    'for-each-ref',
-    '--format=%(refname:short)%09%(committerdate:unix)%09%(subject)',
-    'refs/heads'
-  ]).catch(() => '')
+  // Every branch and how far it is ahead, in one call (git 2.41 and later); older git counts branch by branch.
+  const fast = await git(cwd, ['for-each-ref', `--format=%(refname:short)%09%(committerdate:unix)%09%(ahead-behind:${base})%09%(subject)`, 'refs/heads']).catch(() => null)
+  const raw = fast ?? (await git(cwd, ['for-each-ref', '--format=%(refname:short)%09%(committerdate:unix)%09%(subject)', 'refs/heads']).catch(() => ''))
 
   const out: BranchInfo[] = []
   for (const line of raw.split('\n').filter(Boolean)) {
-    const [branch, unix, ...subject] = line.split('\t')
+    const parts = line.split('\t')
+    const [branch, unix] = parts
     if (!branch || branch === base) continue
-    const count = await git(cwd, ['rev-list', '--count', `${base}..${branch}`]).catch(() => '0')
-    const ahead = Number.parseInt(count, 10) || 0
-    if (ahead > 0) {
-      out.push({ branch, ahead, lastCommitAt: (Number.parseInt(unix, 10) || 0) * 1000, subject: subject.join('\t') })
+    let ahead: number
+    let subject: string[]
+    if (fast !== null) {
+      ahead = Number.parseInt((parts[2] ?? '').split(' ')[0], 10) || 0
+      subject = parts.slice(3)
+    } else {
+      ahead = Number.parseInt(await git(cwd, ['rev-list', '--count', `${base}..${branch}`]).catch(() => '0'), 10) || 0
+      subject = parts.slice(2)
     }
+    if (ahead > 0) out.push({ branch, ahead, lastCommitAt: (Number.parseInt(unix, 10) || 0) * 1000, subject: subject.join('\t') })
   }
   return out.sort((a, b) => b.lastCommitAt - a.lastCommitAt)
 }

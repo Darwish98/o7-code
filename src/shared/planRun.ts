@@ -1,6 +1,8 @@
 // What an approved plan is doing: one record per task, and the rules that move
 // them. Pure, so the scheduler in the main process only supplies events and
 // side effects, and every rule here is directly testable.
+import type { Guess } from './guesses'
+import type { RunMode } from './mode'
 import { analyzeGraph, type PlanTask } from './planGraph'
 import { guessKind, guessSize, parseKind, parseSize, type Effort, type ModelTier, type Quality, type TaskKind, type TaskSize } from './router'
 import { usageLimitReset } from './usageLimit'
@@ -41,6 +43,8 @@ export interface TaskRun {
   reason?: string
   /** What its builder said it did: the handoff to the tasks after it. */
   summary?: string
+  /** Decisions the builder made that the plan did not cover, for the person to keep or change. Never block. */
+  guesses?: Guess[]
   /** The reviewer's verdict, until it has been posted on the pull request. */
   review?: string
   /** Built in the same session and branch as this task (the group's first): it follows that task's status. */
@@ -55,6 +59,10 @@ export interface TaskRun {
   outOfMoney?: boolean
   /** Times its build ran out of time and was carried on where it stopped. */
   timeouts?: number
+  /** Hands-on: built and reviewed, waiting for the person to land it. */
+  waitsForYou?: boolean
+  /** Hands-on: the person said to land it. */
+  landOk?: boolean
   landAttempts: number
   costUsd: number
   tokens: number
@@ -83,6 +91,30 @@ export interface SuggestedFix {
   inApp: string
   kind: string
   size: string
+  /** The goal it fixes (M1 …, D1 …), so it joins that goal's row. */
+  goal?: string
+}
+
+/** A goal checked against the person's own words by whatever tried the result out. */
+export interface GoalCheck {
+  verdict: 'pass' | 'fail' | 'unsure'
+  /** One plain sentence: what it saw. */
+  saw: string
+}
+
+/** What one look at the app came back with. */
+export interface LookResult {
+  runId: string
+  at: number
+  total: number
+  pass: number
+  fail: number
+}
+
+/** How a look's checks came out, counted. */
+export function tally(checks: Readonly<Record<string, GoalCheck>>, goals: readonly string[] = Object.keys(checks)): { total: number; pass: number; fail: number } {
+  const seen = goals.filter((g) => checks[g])
+  return { total: seen.length, pass: seen.filter((g) => checks[g].verdict === 'pass').length, fail: seen.filter((g) => checks[g].verdict === 'fail').length }
 }
 
 export interface QaState {
@@ -98,6 +130,12 @@ export interface QaState {
   summary?: string
   /** What the last look suggested, while it waits for the person. */
   suggested?: SuggestedFix[]
+  /** Each goal, checked against the person's own words, by the latest look that checked it. */
+  checks?: Record<string, GoalCheck>
+  /** The tasks that had landed when each goal was last checked: one landing after that, and the check is old. */
+  checkedLanded?: Record<string, string[]>
+  /** Each finished look at the app, newest last: how many of the goals it checked passed. */
+  looks?: LookResult[]
   spentUsd: number
   tokens: number
 }
@@ -162,10 +200,32 @@ export interface PlanRunState {
   qa?: QaState
   /** A task is ready, but what is left of the limit is too little to start it. */
   needsMoney?: boolean
+  /** Check each goal as soon as its own tasks have landed, not only once everything has. Off unless chosen: each check costs a look. */
+  checkGoals?: boolean
+  /** The look checking one goal, while it runs. `also`: the other goals checked with it. `manual`: the person asked for it. */
+  goalLook?: { goal: string; runId: string; also?: string[]; manual?: boolean }
+  /** How much the person hands over. Absent in runs from before it existed. */
+  mode?: RunMode
+  /** Hands-off: per goal, the fixes failed checks have added so far. */
+  fixTries?: Record<string, number>
+  /** What answering builders' guesses from the person's picks has cost. */
+  answers?: { spentUsd: number; tokens: number }
+  /** Per goal, the landed tasks a one-goal look last started from: it is not looked at again until another lands. */
+  goalLooked?: Record<string, string>
 }
 
-export const spentOf = (r: PlanRunState): number => r.tasks.reduce((s, t) => s + t.costUsd, 0) + (r.qa?.spentUsd ?? 0)
-export const tokensOf = (r: PlanRunState): number => r.tasks.reduce((s, t) => s + t.tokens, 0) + (r.qa?.tokens ?? 0)
+/** Puts a look's goal checks on the run: each goal it checked replaces that goal's last check. With its run, the look's count is kept too. */
+export function recordChecks(qa: QaState, checks: Readonly<Record<string, GoalCheck>>, landed: readonly string[], runId?: string, at = Date.now()): QaState {
+  const ids = Object.keys(checks)
+  if (!ids.length) return qa
+  const checkedLanded = { ...(qa.checkedLanded ?? {}) }
+  for (const id of ids) checkedLanded[id] = [...landed]
+  const looks = runId ? [...(qa.looks ?? []).filter((l) => l.runId !== runId), { runId, at, ...tally(checks) }].slice(-20) : qa.looks
+  return { ...qa, checks: { ...(qa.checks ?? {}), ...checks }, checkedLanded, ...(looks ? { looks } : {}) }
+}
+
+export const spentOf = (r: PlanRunState): number => r.tasks.reduce((s, t) => s + t.costUsd, 0) + (r.qa?.spentUsd ?? 0) + (r.answers?.spentUsd ?? 0)
+export const tokensOf = (r: PlanRunState): number => r.tasks.reduce((s, t) => s + t.tokens, 0) + (r.qa?.tokens ?? 0) + (r.answers?.tokens ?? 0)
 export const landedOf = (r: PlanRunState): number => r.tasks.filter((t) => t.status === 'landed').length
 
 /** Less than this left, and no new task is worth starting. */
@@ -178,7 +238,7 @@ export const kindOf = (t: PlanTask): TaskKind => parseKind(t.kind) ?? guessKind(
 /** A task's size: what its `Size:` line says, or a guess from how much it asks for. */
 export const sizeOf = (t: PlanTask): TaskSize => parseSize(t.size) ?? guessSize(`${t.title}. ${t.detail} ${t.doneWhen} ${t.inApp}`)
 
-export function initialRun(tasks: readonly PlanTask[], o: Pick<PlanRunState, 'projectId' | 'planFile' | 'base' | 'test' | 'landVia' | 'parallel' | 'limitUsd' | 'quality' | 'afterBuild'>, now: number): PlanRunState {
+export function initialRun(tasks: readonly PlanTask[], o: Pick<PlanRunState, 'projectId' | 'planFile' | 'base' | 'test' | 'landVia' | 'parallel' | 'limitUsd' | 'quality' | 'afterBuild' | 'checkGoals' | 'mode'>, now: number): PlanRunState {
   const quality = o.quality ?? 'balanced'
   const qa: QaState = { round: 0, maxRounds: o.afterBuild ? lookRounds(quality, o.afterBuild) : QA_ROUNDS[quality], status: 'idle', spentUsd: 0, tokens: 0 }
   return settle({ ...o, startedAt: now, status: 'running', tasks: tasks.map(fresh), qa }, tasks)
@@ -349,7 +409,7 @@ export function nextToLand(run: PlanRunState): TaskRun | null {
 /** Where the run as a whole stands, once its tasks have moved. */
 export function overallStatus(run: PlanRunState): PlanRunStatus {
   if (run.status !== 'running' && run.status !== 'blocked') return run.status
-  if (run.tasks.every((t) => t.status === 'landed')) return run.qa?.status === 'running' || wantsQa(run) ? 'running' : 'finished'
+  if (run.tasks.every((t) => t.status === 'landed')) return run.qa?.status === 'running' || wantsQa(run) || run.goalLook ? 'running' : 'finished'
   const inFlight = run.tasks.some((t) => t.status === 'running' || t.status === 'landing')
   if (run.limitUsd > 0 && !inFlight && (run.needsMoney || spentOf(run) >= run.limitUsd - MIN_START_USD || run.tasks.some((t) => t.outOfMoney && t.status === 'failed'))) return 'budget'
   const moving = run.tasks.some((t) => t.status === 'running' || t.status === 'landing' || t.status === 'waiting')
@@ -405,8 +465,12 @@ export function statusLine(run: PlanRunState): string {
       return `${landed} of ${total} landed. Agent Ship closed while this ran`
     case 'blocked':
       return `${landed} of ${total} landed. ${n('failed') + n('attention')} need${n('failed') + n('attention') === 1 ? 's' : ''} you, ${n('blocked')} blocked`
-    default:
-      return `${landed} of ${total} landed, ${n('running')} building, ${n('landing')} landing`
+    default: {
+      // Hands-on: built and reviewed, waiting for the person to land it.
+      const yours = run.tasks.filter((t) => t.status === 'landing' && t.waitsForYou).length
+      if (run.goalLook && !run.tasks.some((t) => t.status === 'running' || t.status === 'landing')) return `${landed} of ${total} landed. Checking the goals in the app`
+      return `${landed} of ${total} landed, ${n('running')} building, ${n('landing') - yours} landing${yours ? `, ${yours} for you to land` : ''}`
+    }
   }
 }
 

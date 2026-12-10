@@ -1,7 +1,6 @@
 // The Floor's brain. Pure: plain data in, ranked work items out, so the rules
-// for "what needs a human" can be tested without a window. See
-// planning/FLOOR_DESIGN.md for why work is organised into these four lanes.
-import type { PlanRunState, TaskRun } from './planRun'
+// for "what needs a human" can be tested without a window.
+import { tally, type PlanRunState, type TaskRun } from './planRun'
 import { LAND_FLOW, PLAN_QA_FLOW, PLAN_TASK_FLOW } from './patterns'
 import { isActive, type NodeState, type RunView } from './runs'
 
@@ -119,6 +118,8 @@ export interface WorkItem {
   authors: string[]
   /** The real sessions behind `authors`, so a stage can open them. */
   authorSessions: SessionLite[]
+  /** A look at the running app: the goals it checks (none when it tries the whole result out), and how they came out once it is done. */
+  look?: { goals: string[]; result?: { total: number; pass: number; fail: number } }
   stale?: boolean
 }
 
@@ -319,19 +320,48 @@ function planItems(plan: PlanRunState): WorkItem[] {
   })
 }
 
+/** A look's card title: what it is checking, then what it checked. */
+function lookTitle(goals: number, live: boolean): string {
+  if (!goals) return live ? 'Trying it out' : 'Tried it out'
+  return `${live ? 'Checking' : 'Checked'} ${goals} goal${goals === 1 ? '' : 's'}`
+}
+
+/**
+ * How each finished look came out: the count kept when it finished, or, for a look from before counts were kept,
+ * the plan's latest checks of its goals, which only the newest look of a project can claim.
+ */
+function withLookResults(items: WorkItem[], plans: readonly PlanRunState[]): WorkItem[] {
+  const newest = new Map<string, number>()
+  for (const it of items) if (it.look && it.run?.status === 'passed') newest.set(it.projectId, Math.max(newest.get(it.projectId) ?? 0, it.updatedAt))
+  return items.map((it) => {
+    if (!it.look || it.run?.status !== 'passed') return it
+    const plan = plans.find((p) => p.projectId === it.projectId)
+    const kept = plan?.qa?.looks?.find((l) => l.runId === it.run!.runId)
+    const result = kept
+      ? { total: kept.total, pass: kept.pass, fail: kept.fail }
+      : newest.get(it.projectId) === it.updatedAt && plan?.qa?.checks && it.look.goals.length
+        ? tally(plan.qa.checks, it.look.goals)
+        : undefined
+    return result?.total ? { ...it, look: { ...it.look, result } } : it
+  })
+}
+
 function runItem(run: RunView, acknowledged: ReadonlySet<string>): WorkItem {
   const nameOf = (id?: string): string => {
     const n = run.blueprint.nodes.find((x) => x.id === id)
     return n?.label || n?.kind || ''
   }
+  // A look at the running app has no build, test, merge or land: it says which goals it checks instead.
+  const look = run.flowSlug === PLAN_QA_FLOW ? { goals: [...new Set((run.inputs.focus ?? '').match(/\b[MD]\d{1,3}\b/g) ?? [])] } : undefined
   const base = {
     id: `run:${run.runId}`,
     kind: 'run' as const,
     projectId: run.projectId,
-    title: askedOf(run) || run.blueprint.name,
+    title: look ? lookTitle(look.goals.length, run.status === 'running' || run.status === 'awaiting') : askedOf(run) || run.blueprint.name,
     updatedAt: run.endedAt ?? run.startedAt,
     run,
-    pipeline: pipelineForRun(run),
+    ...(look ? { look } : {}),
+    pipeline: look ? [] : pipelineForRun(run),
     parts: [] as TaskPart[],
     authors: [] as string[],
     authorSessions: [] as SessionLite[]
@@ -347,7 +377,7 @@ function runItem(run: RunView, acknowledged: ReadonlySet<string>): WorkItem {
     return { ...base, lane: 'needs', subtitle: `Waiting at ${gate?.label || 'a gate'}`, reasons: [`Approval needed: ${detail || 'review and approve to continue'}`], priority: 100 }
   }
   if (run.status === 'running') {
-    return { ...base, lane: 'running', subtitle: run.currentNodeId ? `Step: ${nameOf(run.currentNodeId)}` : 'Starting', reasons: [], priority: 50 }
+    return { ...base, lane: 'running', subtitle: look ? 'Using your app' : run.currentNodeId ? `Step: ${nameOf(run.currentNodeId)}` : 'Starting', reasons: [], priority: 50 }
   }
   const trouble = run.status === 'failed' || run.status === 'budget' || run.status === 'interrupted'
   if (trouble && !acknowledged.has(run.runId)) {
@@ -442,6 +472,7 @@ export function deriveFloor(input: FloorInput): FloorModel {
     items[i] = { ...it, landRun: landing, pipeline: [build, test, landed[2], landed[3]], updatedAt: Math.max(it.updatedAt, landing.endedAt ?? landing.startedAt) }
   }
 
+  if (input.plans?.length) items.splice(0, items.length, ...withLookResults(items, input.plans))
   for (const plan of input.plans ?? []) items.push(...planItems(plan))
 
   const sessionsOf = new Map<string, SessionLite[]>()

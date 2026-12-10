@@ -6,7 +6,7 @@
 
 ## Context
 
-A real run (`planning/QUALITY.md`) built a 3D basketball game whose 102 tests all passed and which a
+A real run (`planning/QUALITY.md`, removed 2026-12-10, in git history) built a 3D basketball game whose 102 tests all passed and which a
 person found poor within seconds. Every agent ran on Sonnet. The builder had no browser, and the
 reviewer could not run anything. The plan was cut into technical layers that agents built blind
 to each other. Nothing ever used the product, and $14 of a $20 limit went unspent. A single Claude
@@ -91,7 +91,7 @@ prices, since a Pro or Max subscriber is not charged it.
 - **Takes longer:** the slice runs alone, and the polish rounds add time.
 - **Prompt caching** is unchanged: the builder's system text is still one stable prefix.
 - **Not yet measured:** whether this beats a single Claude session. That needs
-  `scripts/eval-quality.mjs` run on the same idea both ways. Until it does, this is a reasoned bet
+  `scripts/eval-quality.mjs` (removed 2026-12-10, in git history) run on the same idea both ways. Until it does, this is a reasoned bet
   backed by one real run per journey.
 
 ## First real run (3 Nov, `e2e-plan.mjs --journey web`, Balanced)

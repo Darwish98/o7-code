@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState, type JSX } from 'react'
+import { ConfirmHost } from './components/Confirm'
 import { BlueprintEditor } from './blueprint/BlueprintEditor'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Hibernate } from './components/Hibernate'
@@ -129,6 +130,7 @@ function ShellInner(): JSX.Element {
         {runTarget && <RunDialog target={runTarget} onClose={closeRun} />}
         {settingsOpen && <SettingsPanel initial={settingsOpen} onClose={() => setSettingsOpen(null)} />}
         <Hibernate />
+        <ConfirmHost />
       </div>
     </NavContext.Provider>
   )

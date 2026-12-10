@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { pollWhileVisible } from '../lib/poll'
 import type {
   AgentEvent,
   GitState,
@@ -129,12 +130,12 @@ export function useAgentWorld(): World {
   }, [])
 
   useEffect(() => {
-    // Kept going while the window is in the background: the board is how a session needing you is noticed.
-    const sessionTimer = setInterval(() => void refreshSessions(), 10_000)
-    const tickTimer = setInterval(() => setTick((t) => t + 1), 15_000)
+    // Kept going, more slowly, while the window is in the background: the board is how a session needing you is noticed.
+    const stopSessions = pollWhileVisible(() => void refreshSessions(), 10_000, 60_000)
+    const stopTick = pollWhileVisible(() => setTick((t) => t + 1), 15_000)
     return () => {
-      clearInterval(sessionTimer)
-      clearInterval(tickTimer)
+      stopSessions()
+      stopTick()
     }
   }, [refreshSessions])
 
@@ -335,10 +336,10 @@ export function useAgentWorld(): World {
     }
 
     void poll()
-    const timer = setInterval(() => void poll(), 20_000)
+    const stop = pollWhileVisible(() => void poll(), 20_000)
     return () => {
       cancelled = true
-      clearInterval(timer)
+      stop()
     }
   }, [cwdKey])
 

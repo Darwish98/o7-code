@@ -1,4 +1,5 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
+import { pollWhileVisible } from '../lib/poll'
 import type { ControlAction, MindView, SessionControlState } from '../../../shared/mind'
 
 const POLL_MS = 1_500
@@ -13,14 +14,15 @@ export function useMind(sessionId: string | null, active: boolean): MindView | n
     const id = wanted.current
     if (!id) return
     const v = await window.agentShip.readMind(id).catch(() => null)
-    if (v && wanted.current === id) setView(v)
+    // The same transcript reads as the same view: keep the old one, so nothing is drawn again for it.
+    if (v && wanted.current === id) setView((prev) => (prev && v.rev && prev.rev === v.rev && prev.sessionId === v.sessionId ? prev : v))
   }, [])
 
   useEffect(() => {
     setView(null)
     if (!sessionId || !active) return
     void load()
-    const timer = setInterval(() => void load(), POLL_MS)
+    const stop = pollWhileVisible(() => void load(), POLL_MS)
     // A hook event is the moment something new was written: read it then, not at the next tick.
     let soon: ReturnType<typeof setTimeout> | undefined
     const off = window.agentShip.onAgentEvent((e) => {
@@ -29,7 +31,7 @@ export function useMind(sessionId: string | null, active: boolean): MindView | n
       soon = setTimeout(() => void load(), 250)
     })
     return () => {
-      clearInterval(timer)
+      stop()
       clearTimeout(soon)
       off()
     }

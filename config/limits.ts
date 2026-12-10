@@ -27,6 +27,8 @@ export const TIME = {
   /** Try it: an app's server to answer, and one whose recipe compiles a lot first (Next, Rails, .NET). */
   appStartMs: 60_000,
   appStartSlowMs: 150_000,
+  /** A Rust app's first build compiles every crate it uses, which takes minutes. */
+  appFirstBuildMs: 10 * 60_000,
   /** How long an interrupted run keeps its scratch copy before the sweep reclaims it. */
   resumeWindowMs: 7 * 24 * 60 * 60 * 1000
 }

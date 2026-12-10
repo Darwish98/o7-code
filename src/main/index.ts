@@ -38,8 +38,13 @@ import { createPrivateRepo, githubAccess, loadPrs, openPullRequest, prReadiness,
 import { inferNeeds } from './planDeps'
 import { forgetProject } from './forget'
 import { addToPlan } from './planAdd'
+import { answerFromPicks } from './proxy'
+import { addMustHave, dropGoal, goalOf, markKept } from '../shared/goals'
+import { settleGuess } from '../shared/guesses'
+import { parseMode } from '../shared/mode'
+import { parseKnobs, setKnob } from '../shared/knobs'
 import { flipKnob } from './knobFlip'
-import { currentPath, howToRun, onPreviewExit, startPreview, stopAllPreviews, stopLeftoverPreviews, stopPreview } from './preview'
+import { currentPath, howToRun, onPreviewExit, onPreviewProgress, startPreview, stopAllPreviews, stopLeftoverPreviews, stopPreview } from './preview'
 import { CodexAdapter, codexEffort } from './engine/codex'
 import { latestCodexUsage, readCodexMind } from './codexLogs'
 import { codexGated } from './codexUsage'
@@ -64,7 +69,7 @@ import { FIXED_MODELS } from '../../config/models'
 import { codexModelFor } from '../shared/ladder'
 import { commitPaths, initRepo, inspectProject, projectRoot } from './projectSetup'
 import { DIRECTION_FILE, OVERVIEW_FILE, PLANNING_DIR } from '../shared/planTemplate'
-import { parsePlan } from '../shared/planGraph'
+import { addTask, parsePlan } from '../shared/planGraph'
 import type { ControlAction } from '../shared/mind'
 
 let mainWindow: BrowserWindow | null = null
@@ -137,6 +142,68 @@ const codexWork = (): Owned => {
  */
 const workAdapter = (): AgentAdapter =>
   new DispatchAdapter({ claude: usageGate ? waitingAdapter(claudeAdapter(), usageGate) : claudeAdapter(), others: { openai: codexWork() }, settings: models })
+
+/**
+ * Settles one of a builder's guesses: the choice is written to OVERVIEW.md as a settled ✓ assumption, and a choice
+ * other than what was built adds one small fix task for that goal. `from`: answered from the person's picks by the
+ * proxy, quoting the pick, rather than by the person.
+ */
+async function settleOneGuess(projectId: string, key: string, index: number, given: string, from?: { cite: string }): Promise<{ ok: true; knob: string; added?: string } | { ok: false; error: string }> {
+  const project = projectById(projectId)
+  const planFile = project ? findPlan(project.path) : null
+  const run = project ? planRunner?.get(project.id) : null
+  if (!project || !planFile || !run) return { ok: false, error: 'This project has no plan run.' }
+  const task = run.tasks.find((t) => t.key === key)
+  const guess = task?.guesses?.[index]
+  if (!task || !guess) return { ok: false, error: 'That guess is gone.' }
+  if (guess.answer) return { ok: false, error: 'That guess is already settled.' }
+  const choice = given.replace(/\s+/g, ' ').trim().slice(0, 80)
+  if (!choice) return { ok: false, error: 'Pick what it should be.' }
+  const keep = choice.toLowerCase() === guess.chosen.toLowerCase()
+  const who = from ? `the person's own pick (${from.cite})` : 'the person'
+  try {
+    const overviewPath = path.join(project.path, OVERVIEW_FILE)
+    const settled = settleGuess(fs.existsSync(overviewPath) ? fs.readFileSync(overviewPath, 'utf8') : '', guess, choice)
+    fs.writeFileSync(overviewPath, settled.text)
+    let added: string | undefined
+    if (!keep) {
+      const file = path.join(project.path, planFile)
+      const text = fs.readFileSync(file, 'utf8')
+      const own = parsePlan(text).find((t) => t.key === task.key) ?? parsePlan(text).find((t) => t.id === task.id)
+      const slot = own ? goalOf(own) : 'other'
+      const covers = slot === 'foundation' || slot === 'other' ? [] : [slot]
+      const r = addTask(text, `${guess.decision}: ${choice}`, `${guess.decision}: ${choice}, as ${from ? 'the person picked' : 'the person chose'}, and a test shows it.`, own && task.status !== 'landed' ? [own.id] : [], {
+        detail: `Task ${task.id} built "${guess.chosen}"; ${who} says "${choice}" (${settled.id}). Change that, and nothing else.`,
+        kind: 'polish',
+        size: 'S',
+        covers,
+        restsOn: [settled.id]
+      })
+      fs.writeFileSync(file, r.text)
+      added = r.id
+    }
+    const how = from ? `from your picks: ${from.cite}` : keep ? 'kept' : ''
+    await commitPaths(project.path, keep ? [PLANNING_DIR] : [PLANNING_DIR, planFile], `Plan: ${guess.decision}: ${choice}${how ? ` (${how})` : ''}`.slice(0, 300))
+    planRunner!.answerGuess(project.id, task.key, index, { answer: keep ? 'kept' : 'changed', knob: settled.id, ...(keep ? {} : { choice }), ...(from ? { by: 'picks' as const, cite: from.cite } : {}) })
+    if (added) await planRunner!.planEdited(project.id)
+    return { ok: true, knob: settled.id, ...(added ? { added } : {}) }
+  } catch (err) {
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+/** Hands-off: a builder's open guesses go to the proxy, which answers those the person's picks decide. The rest stay open. */
+async function answerGuessesFromPicks(projectId: string, key: string): Promise<void> {
+  const project = projectById(projectId)
+  const task = planRunner?.get(projectId)?.tasks.find((t) => t.key === key)
+  const open = (task?.guesses ?? []).map((g, i) => ({ g, i })).filter((x) => !x.g.answer)
+  if (!project || !task || !open.length) return
+  const r = await answerFromPicks({ adapter: workAdapter(), projectPath: project.path, guesses: task.guesses!, signal: new AbortController().signal })
+  planRunner?.addAnswerSpend(projectId, r.costUsd, r.tokens)
+  if (!r.ok) return
+  // One at a time: each writes OVERVIEW.md and commits.
+  for (const a of r.answers) await settleOneGuess(projectId, key, a.index, a.choice, { cite: a.cite })
+}
 
 /** Older than this, and nothing has run to refresh it, the usage is read with one tiny call. */
 const USAGE_STALE_MS = 15 * 60_000
@@ -774,12 +841,12 @@ function registerIpcHandlers(): void {
     void probeUsage().catch(() => undefined)
     return planUsage
   })
-  ipcMain.handle('planRun:start', async (_evt, a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number; quality?: string; afterBuild?: string }) => {
+  ipcMain.handle('planRun:start', async (_evt, a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number; quality?: string; afterBuild?: string; checkGoals?: boolean; mode?: string }) => {
     const project = projectById(a.projectId)
     const file = project ? findPlan(project.path) : null
     if (!planRunner || !project || !file) return { ok: false as const, error: 'This project has no plan.' }
     if (!BRANCH_NAME.test(String(a.base)) || String(a.base).startsWith('-')) return { ok: false as const, error: 'That is not a branch name.' }
-    return planRunner.start({ projectId: project.id, planFile: file, base: a.base, test: String(a.test ?? ''), landVia: a.landVia === 'pr' ? 'pr' : 'local', parallel: Number(a.parallel) || 2, limitUsd: Number(a.limitUsd) || 0, quality: parseQuality(a.quality), afterBuild: parseAfterBuild(a.afterBuild, parseQuality(a.quality)) })
+    return planRunner.start({ projectId: project.id, planFile: file, base: a.base, test: String(a.test ?? ''), landVia: a.landVia === 'pr' ? 'pr' : 'local', parallel: Number(a.parallel) || 2, limitUsd: Number(a.limitUsd) || 0, quality: parseQuality(a.quality), afterBuild: parseAfterBuild(a.afterBuild, parseQuality(a.quality)), checkGoals: a.checkGoals === true, mode: parseMode(a.mode) })
   })
   // The person picked which suggested fixes to build (none: the plan is done as it stands).
   ipcMain.handle('planRun:reviewFixes', (_evt, a: { projectId: string; picks: unknown }) =>
@@ -834,7 +901,130 @@ function registerIpcHandlers(): void {
     }
     return { overview: read(OVERVIEW_FILE), direction: read(DIRECTION_FILE) }
   })
+  // A goal dropped on the goal board: struck through where it is written, and its own tasks that have not started leave the plan.
+  ipcMain.handle('plan:dropGoal', async (_evt, a: { projectId: string; goal: string }) => {
+    const project = projectById(String(a.projectId))
+    const planFile = project ? findPlan(project.path) : null
+    const goal = String(a.goal ?? '')
+    if (!project || !planFile) return { ok: false, error: 'This project has no plan.' }
+    if (!/^[MD]\d{1,3}$/.test(goal)) return { ok: false, error: 'Unknown goal.' }
+    const read = (rel: string): string => {
+      try {
+        return fs.readFileSync(path.join(project.path, rel), 'utf8')
+      } catch {
+        return ''
+      }
+    }
+    const started = new Set((planRunner?.get(project.id)?.tasks ?? []).filter((t) => ['running', 'landing', 'landed'].includes(t.status)).map((t) => t.id))
+    const before = { overview: read(OVERVIEW_FILE), direction: read(DIRECTION_FILE), plan: read(planFile) }
+    const r = dropGoal(before, goal, started)
+    try {
+      if (r.overview !== before.overview) fs.writeFileSync(path.join(project.path, OVERVIEW_FILE), r.overview)
+      if (r.direction !== before.direction) fs.writeFileSync(path.join(project.path, DIRECTION_FILE), r.direction)
+      if (r.plan !== before.plan) fs.writeFileSync(path.join(project.path, planFile), r.plan)
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+    await commitPaths(project.path, [PLANNING_DIR, planFile], `Plan: drop ${goal}`)
+    if (planRunner?.get(project.id)) await planRunner.planEdited(project.id)
+    return { ok: true, removed: r.removed }
+  })
+  // The person looked at a built taste goal: kept as it is (said so in the plan documents), or what to change, as a fix task for that goal.
+  // A builder's guess, settled by the person. Keep: written down as their decision, free. Another choice: written down
+  // too, with one small fix task for the goal its task serves, built with the rest of the plan.
+  ipcMain.handle('plan:settleGuess', (_evt, a: { projectId: string; key: string; index: number; choice: string }) => settleOneGuess(String(a.projectId), String(a.key), Number(a.index), String(a.choice ?? '')))
+  // Every goal checked now, in the running app, against the person's words: one look, asked for by the person.
+  ipcMain.handle('plan:checkGoalsNow', (_evt, projectId: string) => (planRunner ? planRunner.checkGoalsNow(String(projectId)) : { ok: false, error: 'Not ready yet.' }))
+  // Hands-on: the person lands a task that was built and reviewed.
+  ipcMain.handle('planRun:approveLanding', (_evt, a: { projectId: string; key: string }) => planRunner?.approveLanding(String(a.projectId), String(a.key)) ?? false)
+  ipcMain.handle('plan:judgeGoal', async (_evt, a: { projectId: string; goal: string; keep: boolean; words?: string }) => {
+    const project = projectById(String(a.projectId))
+    const planFile = project ? findPlan(project.path) : null
+    const goal = String(a.goal ?? '')
+    if (!project || !planFile) return { ok: false, error: 'This project has no plan.' }
+    if (!/^[MD]\d{1,3}$/.test(goal)) return { ok: false, error: 'Unknown goal.' }
+    const rel = goal.startsWith('D') ? DIRECTION_FILE : OVERVIEW_FILE
+    try {
+      if (a.keep === true) {
+        const file = path.join(project.path, rel)
+        const before = fs.readFileSync(file, 'utf8')
+        const after = markKept(before, goal)
+        if (after !== before) fs.writeFileSync(file, after)
+        await commitPaths(project.path, [PLANNING_DIR], `Plan: ${goal} kept as built`)
+        return { ok: true }
+      }
+      const words = String(a.words ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000)
+      if (!words) return { ok: false, error: 'Say what should change.' }
+      const file = path.join(project.path, planFile)
+      const title = words.split(/(?<=[.!?])\s/)[0].replace(/[.!?]+$/, '').slice(0, 80)
+      const added = addTask(fs.readFileSync(file, 'utf8'), title, `The person looks at it and it is what they asked for: ${words}`, [], {
+        detail: `The person looked at the built app and asked for this change: "${words}"`,
+        inApp: words,
+        kind: 'polish',
+        size: 'S',
+        covers: [goal]
+      })
+      fs.writeFileSync(file, added.text)
+      await commitPaths(project.path, [PLANNING_DIR, planFile], `Plan: change ${goal}. ${title}`)
+      if (planRunner?.get(project.id)) await planRunner.planEdited(project.id)
+      return { ok: true, added: added.id }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+  })
+  // Something new the person wants: it becomes the last must-have, and a planner adds the task that delivers it.
+  ipcMain.handle('plan:addGoal', async (_evt, a: { projectId: string; text: string }) => {
+    const project = projectById(String(a.projectId))
+    const planFile = project ? findPlan(project.path) : null
+    if (!project || !planFile) return { ok: false, error: 'This project has no plan yet.' }
+    const text = String(a.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 500)
+    if (!text) return { ok: false, error: 'Say what you want.' }
+    const file = path.join(project.path, OVERVIEW_FILE)
+    let overview = ''
+    try {
+      overview = fs.readFileSync(file, 'utf8')
+    } catch {
+      return { ok: false, error: `${OVERVIEW_FILE} could not be read.` }
+    }
+    const added = addMustHave(overview, text)
+    fs.writeFileSync(file, added.text)
+    const r = await addToPlan({
+      adapter: workAdapter(),
+      projectPath: project.path,
+      planFile,
+      task: `A new must-have, ${added.id} in ${OVERVIEW_FILE}: "${text}". Add the task that delivers it. Its Covers line is ${added.id} alone.`,
+      quality: planRunner?.get(project.id)?.quality,
+      signal: new AbortController().signal,
+      onActivity: (line) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('plan-add-activity', { projectId: project.id, line })
+      }
+    })
+    // Without a task for it, the goal is not written either: the person can try again.
+    if (!r.ok) {
+      fs.writeFileSync(file, overview)
+      return r
+    }
+    await commitPaths(project.path, [PLANNING_DIR, planFile], `Plan: add ${added.id}. ${text.slice(0, 60)}`)
+    if (planRunner?.get(project.id)) await planRunner.planEdited(project.id)
+    return { ...r, goal: added.id }
+  })
   // A knob flipped on the plan map: the choice is written, a planner makes the plan match, and the documents are committed.
+  // A guessed decision the person confirms as it is: marked theirs, free, and nothing in the plan changes.
+  ipcMain.handle('plan:keepKnob', async (_evt, a: { projectId: string; knob: string }) => {
+    const project = projectById(String(a.projectId))
+    if (!project) return { ok: false, error: 'Unknown project.' }
+    const file = path.join(project.path, OVERVIEW_FILE)
+    if (!fs.existsSync(file)) return { ok: false, error: 'This project has no plan yet.' }
+    const before = fs.readFileSync(file, 'utf8')
+    const knob = parseKnobs(before).find((k) => k.id === String(a.knob ?? '').toUpperCase())
+    if (!knob) return { ok: false, error: 'That decision is not in the plan.' }
+    const after = setKnob(before, knob.id, knob.value, { settle: true }).text
+    if (after === before) return { ok: true }
+    fs.writeFileSync(file, after)
+    // Before the plan is approved, approving commits it with the rest of the plan.
+    if (planRunner?.get(project.id)) await commitPaths(project.path, [OVERVIEW_FILE], `Plan: ${knob.id} ${knob.name}: ${knob.value} (yours)`)
+    return { ok: true }
+  })
   ipcMain.handle('plan:flipKnob', async (_evt, a: { projectId: string; knob: string; value: string }) => {
     const project = projectById(String(a.projectId))
     const planFile = project ? findPlan(project.path) : null
@@ -906,6 +1096,9 @@ function registerIpcHandlers(): void {
   // A running preview that stops by itself (the app crashed) says so, instead of leaving a dead frame.
   onPreviewExit((projectId, reason) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('preview-exit', { projectId, reason })
+  })
+  onPreviewProgress((projectId, line) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('preview-progress', { projectId, line })
   })
   // Which plan tasks wrote these lines of a file, as git's history says.
   ipcMain.handle('xray:lines', async (_evt, a: { projectId: string; file: string; lines: number[] }) => {
@@ -1115,6 +1308,7 @@ app.whenReady().then(() => {
     project: projectById,
     readEvents: (runId) => runStore?.read(runId) ?? [],
     recordPr: (rec) => void recordPr(userDataDir(), rec),
+    onGuesses: (projectId, key) => void answerGuessesFromPicks(projectId, key),
     emit: (state) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('plan-state', state)
     }

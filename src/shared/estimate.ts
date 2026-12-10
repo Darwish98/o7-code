@@ -23,6 +23,8 @@ export interface PlanEstimate {
   polishUsd: number
   /** True once this project's own landed tasks corrected the figures. */
   calibrated: boolean
+  /** Checking each goal as it lands, and fixing the ones that fail (Hands-off). 0 when off. */
+  checkUsd?: number
 }
 
 const priced = (base: number, pick: { model: ModelTier; effort: Effort }): number => base * MODEL[pick.model] * EFFORT[pick.effort]
@@ -58,7 +60,7 @@ export function calibration(tasks: readonly PlanTask[], run: PlanRunState | null
 }
 
 /** `afterBuild` absent: what a run from before that choice did (Auto, with the quality's own rounds). */
-export function estimatePlan(tasks: readonly PlanTask[], quality: Quality, run?: PlanRunState | null, afterBuild?: AfterBuild): PlanEstimate {
+export function estimatePlan(tasks: readonly PlanTask[], quality: Quality, run?: PlanRunState | null, afterBuild?: AfterBuild, checks?: { goals: number; fix: boolean }): PlanEstimate {
   const rounds = afterBuild ? lookRounds(quality, afterBuild) : QA_ROUNDS[quality]
   const landed = new Set((run?.tasks ?? []).filter((t) => t.status === 'landed').map((t) => t.id))
   const open = tasks.filter((t) => !t.done && !landed.has(t.id))
@@ -76,7 +78,9 @@ export function estimatePlan(tasks: readonly PlanTask[], quality: Quality, run?:
     lowUsd: cents(typical * LOW),
     highUsd: cents(typical * HIGH),
     polishUsd: afterBuild === 'suggest' ? 0 : cents(rounds * round * k),
-    calibrated: k !== 1
+    calibrated: k !== 1,
+    // About one short look per goal; fixing until it passes adds, at worst, one small fix for each goal.
+    checkUsd: checks && checks.goals > 0 ? cents(checks.goals * (priced(LOOK, route({ role: 'qa', quality })) * 0.5 + (checks.fix ? polishTask : 0)) * k) : 0
   }
 }
 
@@ -85,14 +89,16 @@ export function estimateLine(e: PlanEstimate): string {
   if (!e.tasks) return ''
   const usd = (n: number): string => (n >= 10 ? `$${Math.round(n)}` : `$${n.toFixed(n >= 1 ? 1 : 2).replace(/\.0$/, '')}`)
   const after = e.polishUsd > 0 ? `, plus up to ${usd(e.polishUsd)} of polish` : e.lookUsd > 0 ? `, plus about ${usd(e.lookUsd)} to try it out` : ''
-  return `Likely ${usd(e.lowUsd)} to ${usd(e.highUsd)}${after}`
+  const checks = e.checkUsd ? `, and up to ${usd(e.checkUsd)} to check and fix each goal` : ''
+  return `Likely ${usd(e.lowUsd)} to ${usd(e.highUsd)}${after}${checks}`
 }
 
 /**
  * The work limit the app proposes for a plan: what its tasks typically cost, a quarter spare, and one
- * look at the result, in whole dollars. A person who accepts it gets a plan that finishes and is tried out.
+ * look at the result, in whole dollars, plus checking each goal and its fixes when those are on (Hands-off).
+ * A person who accepts it gets a plan that finishes and is tried out.
  */
-export const suggestedLimit = (e: PlanEstimate): number => (e.tasks > 0 ? Math.max(1, Math.ceil(e.typicalUsd * SPARE + e.lookUsd)) : 0)
+export const suggestedLimit = (e: PlanEstimate): number => (e.tasks > 0 ? Math.max(1, Math.ceil(e.typicalUsd * SPARE + e.lookUsd + (e.checkUsd ?? 0))) : 0)
 
 /** Whether a work limit is likely to stop the plan before its tasks are built: it is under what they typically cost. */
 export const limitTooLow = (e: PlanEstimate, limitUsd: number): boolean => e.tasks > 0 && limitUsd > 0 && limitUsd < e.typicalUsd

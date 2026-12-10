@@ -13,9 +13,12 @@ import { slugify, usdCeiling } from '../../../shared/blueprint'
 import { applyTurn, compilePackage, editSection, emptySections, readinessOf, reviseAssumptions, type AssumptionChange, type InterviewOption, type InterviewState } from '../../../shared/interview'
 import { parseMind, type SessionControlState } from '../../../shared/mind'
 import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
-import { blastRadius, setKnob } from '../../../shared/knobs'
+import { blastRadius, parseKnobs, setKnob } from '../../../shared/knobs'
+import { addMustHave, dropGoal, goalOf, goalsOf, markKept } from '../../../shared/goals'
+import { guessesIn, settleGuess } from '../../../shared/guesses'
+import { answersFromPicks, fixesUntilPass, holdsLanding } from '../../../shared/mode'
 import { addTask, parsePlan, sequentialNeeds, untickAll } from '../../../shared/planGraph'
-import { initialRun, overallStatus, pickFixes, readyToStart, retryTask, settle, syncPlan, wantsQa, type PlanRunState, type SuggestedFix, type TaskRun } from '../../../shared/planRun'
+import { initialRun, recordChecks, overallStatus, pickFixes, readyToStart, retryTask, settle, syncPlan, wantsQa, type PlanRunState, type SuggestedFix, type TaskRun } from '../../../shared/planRun'
 import { buildLandBlueprint, buildPlanBlueprint, fromPattern, LAND_FLOW, PATTERNS, PLAN_FLOW } from '../../../shared/patterns'
 import type { RunEvent } from '../../../shared/runs'
 import type { UsageWait } from '../../../shared/usageLimit'
@@ -189,41 +192,43 @@ const MOCK_SCRIPT: { message: string; options?: InterviewOption[]; sections: { k
 const mockPlans: Record<string, string> = {
   p1: `# Dashboard - Plan
 
-- [ ] 1. **Design tokens.** Move colours and spacing into one file.
-      Done when: \`npm test\` passes with a test that every token resolves.
-      Covers: M1
-      Rests on: A1
+- [ ] 1. **First dashboard.** Cards for the key metrics from sample data, laid out for desktop and phone.
+      Done when: \`npm test\` passes with a test that renders every card.
+      Covers: M1, M2, M3, M4
+      Rests on: A1, A2
+      Kind: slice · Size: M
       Needs: none
 
-- [ ] 2. **Card component.** Restyle the card from the tokens.
-      Done when: a snapshot test of the card passes in both themes.
+- [ ] 2. **Card design.** Restyle the cards from one set of design tokens.
+      Done when: a snapshot test of a card passes in both themes.
       Covers: M1
       Rests on: A1
       Needs: 1
 
-- [ ] 3. **Metrics API.** Add GET /metrics.
-      Done when: an API test covers an empty account.
-      Covers: M3
-      Rests on: A3
-      Needs: none
-
-- [ ] 4. **Dashboard grid.** Lay the cards out in two columns under 900px.
+- [ ] 3. **Phone layout.** One column under 900px, with the most important card first.
       Done when: a layout test passes at both widths.
-      Covers: M1, M2
+      Covers: M2
       Rests on: A2
-      Needs: 2
+      Needs: 1
 
-- [ ] 5. **Live numbers.** Fill the cards from the API.
-      Done when: a test shows a card with real data.
+- [ ] 4. **Live numbers.** Fill the cards from GET /metrics.
+      Done when: an API test covers an empty account, and a card shows real data.
       Covers: M3
       Rests on: A3
-      Needs: 3, 4
+      Needs: 1
+
+- [ ] 5. **Count up.** Numbers count up when they change.
+      Done when: a test sees the number animate to its new value.
+      Covers: D1
+      Rests on: none
+      Kind: polish · Size: S
+      Needs: 4
 
 - [ ] 6. **Docs.** Describe the dashboard in the README.
       Done when: the README has a Dashboard section.
       Covers: none
       Rests on: none
-      Needs: none
+      Needs: 1
 `,
   p2: `# Auth - Plan
 
@@ -239,9 +244,10 @@ const mockDocs: Record<string, { overview: string; direction: string }> = {
 
 ## Must-haves
 
-1. See the key metrics at a glance.
+1. **Key metrics at a glance:** revenue, signups and churn, each on its own card, readable in a second without scrolling.
 2. Works on a phone.
 3. The numbers are live.
+4. **It remembers:** after a reload the dashboard is as you left it, with the same range and theme.
 
 ## Assumptions
 
@@ -273,6 +279,12 @@ const MOCK_FIXES: SuggestedFix[] = [
   { title: 'Undo after delete', detail: 'Deleting is instant and final.', doneWhen: 'A toast offers Undo for 5 seconds', inApp: 'Delete an item', kind: 'feature', size: 'M' }
 ]
 
+/** What the mock builders could not find in the plan, as their last message would say it. */
+const MOCK_GUESSES: Record<string, string> = {
+  'Card design': 'GUESS: Each card shows: the number and a 7-day trend | the number only',
+  'Live numbers': 'GUESS: Numbers refresh: every 5 seconds | every minute | when you click refresh\nGUESS: While offline the cards show: the last numbers, greyed | a "no connection" message'
+}
+
 function simulatePlan(projectId: string): void {
   const tick = (): void => {
     let r = mockRuns.get(projectId)
@@ -281,14 +293,30 @@ function simulatePlan(projectId: string): void {
     const set = (key: string, patch: Partial<TaskRun>): void => {
       r = settle({ ...r!, tasks: r!.tasks.map((t) => (t.key === key ? { ...t, ...patch } : t)) }, tasks)
     }
-    for (const t of r.tasks.filter((x) => x.status === 'landing')) set(t.key, { status: 'landed', costUsd: t.costUsd + 0.02 })
+    // Hands-on: a finished task waits for the person to land it.
+    for (const t of r.tasks.filter((x) => x.status === 'landing'))
+      set(t.key, holdsLanding(r) && !t.landOk ? { waitsForYou: true, reason: 'Built and reviewed. Land it when you have looked.' } : { status: 'landed', costUsd: t.costUsd + 0.02, waitsForYou: false })
     for (const t of r.tasks.filter((x) => x.status === 'running')) {
       if (t.title === 'Card component' && !t.costUsd) set(t.key, { status: 'failed', reason: 'Tests never passed: the snapshot differs in dark mode.', runId: undefined, costUsd: t.costUsd + 0.14, tokens: t.tokens + 9000 })
-      else set(t.key, { status: 'landing', branch: `agentship/${t.key}`, costUsd: t.costUsd + 0.15, tokens: t.tokens + 12000, summary: 'Built it, and the tests prove it.' })
+      else {
+        // Hands-off: the proxy answers what the person's picks decide; here, how often live numbers refresh.
+        const guesses = guessesIn(MOCK_GUESSES[t.title] ?? '').map((g) =>
+          answersFromPicks(r!) && g.decision === 'Numbers refresh' ? { ...g, answer: 'kept' as const, knob: 'A9', by: 'picks' as const, cite: 'OVERVIEW, Must-haves: "The numbers are live."' } : g
+        )
+        set(t.key, { status: 'landing', branch: `agentship/${t.key}`, costUsd: t.costUsd + 0.15, tokens: t.tokens + 12000, summary: 'Built it, and the tests prove it.', ...(guesses.length ? { guesses } : {}) })
+      }
     }
     for (const t of readyToStart(r, tasks)) set(t.key, { status: 'running', runId: `mock-${t.key}` })
     // Everything landed: a look at the result, which then suggests fixes for the person to pick.
-    if (r.qa?.status === 'running') r = { ...r, qa: { ...r.qa, status: 'review', runId: undefined, verdict: 'polish', scores: { works: 8, looks: 6, feels: 7 }, summary: 'Works end to end; the empty state and the mobile layout feel unfinished.', suggested: MOCK_FIXES, spentUsd: r.qa.spentUsd + 1.2 } }
+    if (r.qa?.status === 'running') {
+      // It checks each goal it can see in the app, in the person's words; taste is left to the person.
+      const goals = goalsOf(mockDocs[projectId]?.overview ?? '', '').filter((g) => !g.dropped)
+      const checks = Object.fromEntries(goals.map((g, i) => [g.id, i === 1 ? { verdict: 'fail' as const, saw: 'At 375px the cards overflow sideways.' } : { verdict: 'pass' as const, saw: `Checked: ${g.text.toLowerCase()}` }]))
+      const qa = recordChecks(r.qa, checks, r.tasks.filter((t) => t.status === 'landed').map((t) => t.key))
+      // Hands-off: the failed goal got a fix, and passed once it landed (shown as one fix, passed first time, on M1).
+      if (fixesUntilPass(r)) r = { ...r, fixTries: { M1: 1, M2: 1 } }
+      r = { ...r, qa: { ...qa, status: 'review', runId: undefined, verdict: 'polish', scores: { works: 8, looks: 6, feels: 7 }, summary: 'Works end to end; the empty state and the mobile layout feel unfinished.', suggested: MOCK_FIXES, spentUsd: qa.spentUsd + 1.2 } }
+    }
     else if (wantsQa(r)) r = { ...r, qa: { ...r.qa!, status: 'running', round: r.qa!.round + 1 } }
     r = { ...r!, status: overallStatus(r!) }
     emitPlan(r)
@@ -745,7 +773,7 @@ export function installDevMock(): void {
     },
     startPlanRun: async (a) => {
       const tasks = parsePlan(mockPlans[a.projectId] ?? '')
-      const state = initialRun(tasks, { projectId: a.projectId, planFile: 'planning/PLAN.md', base: a.base, test: a.test, landVia: a.landVia, parallel: a.parallel, limitUsd: a.limitUsd, quality: a.quality, afterBuild: a.afterBuild }, Date.now())
+      const state = initialRun(tasks, { projectId: a.projectId, planFile: 'planning/PLAN.md', base: a.base, test: a.test, landVia: a.landVia, parallel: a.parallel, limitUsd: a.limitUsd, quality: a.quality, afterBuild: a.afterBuild, checkGoals: a.checkGoals, mode: a.mode }, Date.now())
       mockRuns.set(a.projectId, state)
       simulatePlan(a.projectId)
       return { ok: true, state }
@@ -770,6 +798,27 @@ export function installDevMock(): void {
       emitPlan(next)
       simulatePlan(projectId)
       return { ok: true }
+    },
+    checkGoalsNow: async (projectId) => {
+      const r = mockRuns.get(projectId)
+      if (!r) return { ok: false, error: 'This project has no plan run.' }
+      if (r.status === 'running' || r.status === 'blocked') return { ok: false, error: 'The plan is still building: its goals are checked as it goes, or at the end.' }
+      const goals = goalsOf(mockDocs[projectId]?.overview ?? '', '').filter((g) => !g.dropped)
+      emitPlan({ ...r, goalLook: { goal: goals[0]?.id ?? 'M1', runId: 'mock-check', also: goals.slice(1).map((g) => g.id), manual: true } })
+      setTimeout(() => {
+        const now = mockRuns.get(projectId)!
+        const checks = Object.fromEntries(goals.map((g, i) => [g.id, i === 1 ? { verdict: 'fail' as const, saw: 'At 375px a card with two lines of text spills onto the next row.' } : { verdict: 'pass' as const, saw: `Checked: ${g.text.toLowerCase()}` }]))
+        const qa = recordChecks(now.qa ?? { round: 0, maxRounds: 0, status: 'idle', spentUsd: 0, tokens: 0 }, checks, now.tasks.filter((t) => t.status === 'landed').map((t) => t.key))
+        emitPlan({ ...now, goalLook: undefined, qa: { ...qa, spentUsd: qa.spentUsd + 0.9 } })
+      }, 1500)
+      return { ok: true }
+    },
+    approveLanding: async (projectId, key) => {
+      const r = mockRuns.get(projectId)
+      if (!r) return false
+      emitPlan({ ...r, tasks: r.tasks.map((t) => (t.key === key ? { ...t, landOk: true, waitsForYou: false, reason: undefined } : t)) })
+      simulatePlan(projectId)
+      return true
     },
     stopPlanRun: async (projectId) => {
       const r = mockRuns.get(projectId)
@@ -799,6 +848,76 @@ export function installDevMock(): void {
       return { ok: true, action: 'added', id: added.id, title, summary: `Added after task ${last?.id ?? '1'}, which it builds on.`, costUsd: 0.21 }
     },
     readPlanDocs: async (projectId) => mockDocs[projectId] ?? { overview: '', direction: '' },
+    dropGoal: async (projectId, goal) => {
+      const docs = mockDocs[projectId]
+      if (!docs || !mockPlans[projectId]) return { ok: false, error: 'This project has no plan.' }
+      const started = new Set((mockRuns.get(projectId)?.tasks ?? []).filter((t) => ['running', 'landing', 'landed'].includes(t.status)).map((t) => t.id))
+      const r = dropGoal({ ...docs, plan: mockPlans[projectId] }, goal, started)
+      mockDocs[projectId] = { overview: r.overview, direction: r.direction }
+      mockPlans[projectId] = r.plan
+      return { ok: true, removed: r.removed }
+    },
+    settleGuess: async (projectId, key, index, choice) => {
+      const r = mockRuns.get(projectId)
+      const docs = mockDocs[projectId]
+      const task = r?.tasks.find((t) => t.key === key)
+      const guess = task?.guesses?.[index]
+      if (!r || !docs || !task || !guess || guess.answer) return { ok: false, error: 'That guess is gone.' }
+      const keep = choice.toLowerCase() === guess.chosen.toLowerCase()
+      const settled = settleGuess(docs.overview, guess, choice)
+      mockDocs[projectId] = { ...docs, overview: settled.text }
+      let added: string | undefined
+      if (!keep) {
+        const own = parsePlan(mockPlans[projectId]).find((t) => t.key === key)
+        const slot = own ? goalOf(own) : 'other'
+        const a = addTask(mockPlans[projectId], `${guess.decision}: ${choice}`, 'As the person chose, and a test shows it.', [], { kind: 'polish', size: 'S', covers: slot === 'foundation' || slot === 'other' ? [] : [slot], restsOn: [settled.id] })
+        mockPlans[projectId] = a.text
+        added = a.id
+      }
+      emitPlan({ ...r, tasks: r.tasks.map((t) => (t.key === key ? { ...t, guesses: t.guesses!.map((g, i) => (i === index ? { ...g, answer: keep ? 'kept' : 'changed', knob: settled.id, ...(keep ? {} : { choice }) } : g)) } : t)) })
+      return { ok: true, knob: settled.id, ...(added ? { added } : {}) }
+    },
+    judgeGoal: async (projectId, goal, keep, words) => {
+      const docs = mockDocs[projectId]
+      if (!docs || !mockPlans[projectId]) return { ok: false, error: 'This project has no plan.' }
+      if (keep) {
+        mockDocs[projectId] = goal.startsWith('D') ? { ...docs, direction: markKept(docs.direction, goal) } : { ...docs, overview: markKept(docs.overview, goal) }
+        return { ok: true }
+      }
+      const said = (words ?? '').trim()
+      if (!said) return { ok: false, error: 'Say what should change.' }
+      const added = addTask(mockPlans[projectId], said.slice(0, 80), `The person looks at it and it is what they asked for: ${said}`, [], {
+        inApp: said,
+        kind: 'polish',
+        size: 'S',
+        covers: [goal]
+      })
+      mockPlans[projectId] = added.text
+      return { ok: true, added: added.id }
+    },
+    addGoal: async (projectId, text) => {
+      const docs = mockDocs[projectId]
+      if (!docs || !mockPlans[projectId]) return { ok: false, error: 'This project has no plan yet.' }
+      await new Promise((r) => setTimeout(r, 900))
+      const goal = addMustHave(docs.overview, text)
+      mockDocs[projectId] = { ...docs, overview: goal.text }
+      const plan = mockPlans[projectId]
+      const title = text.split(/[.!?\n]/)[0].slice(0, 60)
+      const added = addTask(plan, title, 'It works as described, with a test.', [parsePlan(plan)[0]?.id ?? '1'].filter(Boolean))
+      // The planner would write its Covers line; here it goes just above its Needs line.
+      const t = parsePlan(added.text).find((x) => x.id === added.id)!
+      const lines = added.text.split('\n')
+      lines.splice(t.end - 1, 0, `      Covers: ${goal.id}`)
+      mockPlans[projectId] = lines.join('\n')
+      return { ok: true, goal: goal.id, id: added.id, title, summary: `Added task ${added.id} for ${goal.id}.`, costUsd: 0.21 }
+    },
+    keepKnob: async (projectId, knob) => {
+      const docs = mockDocs[projectId]
+      const k = docs ? parseKnobs(docs.overview).find((x) => x.id === knob) : undefined
+      if (!docs || !k) return { ok: false, error: 'That decision is not in the plan.' }
+      mockDocs[projectId] = { ...docs, overview: setKnob(docs.overview, k.id, k.value, { settle: true }).text }
+      return { ok: true }
+    },
     flipKnob: async (projectId, knob, value) => {
       for (const line of ['Reading PLAN.md', 'Reading OVERVIEW.md', 'Rewriting the items that rest on it']) {
         for (const cb of mockPlanAddListeners) cb({ projectId, line })
@@ -826,6 +945,7 @@ export function installDevMock(): void {
     editRecipe: async () => ({ ok: false, error: 'Editing the recipe needs the real app.' }),
     previewShot: async () => null,
     onPreviewExit: () => () => undefined,
+    onPreviewProgress: () => () => undefined,
     // In the sample, task 4 wrote the first lines of every file, task 6 the rest.
     xrayLines: async (_projectId, _file, lines) => Object.fromEntries(lines.map((l) => [l, l < 12 ? ['4'] : ['6']])),
     xrayFind: async (_projectId, probe) => (probe.text ? { src: 'templates/shop.html:12', how: 'search' as const } : null),

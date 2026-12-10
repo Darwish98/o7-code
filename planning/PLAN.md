@@ -3,12 +3,10 @@
 This is the working plan Autopilot (the Floor switch) builds from. It is a
 distilled, actionable TODO list, not the project's full record — that lives
 in [`STRATEGY.md`](STRATEGY.md) (where the product is going, what was learned, what
-comes next and what not to do; **read this first**), [`VISION.md`](VISION.md) (the critique of
-the board and Autopilot for teams, skills, the Live tab and the five-tab product),
-[`PLATFORM_PLAN.md`](PLATFORM_PLAN.md)
-(architecture, every phase's design decisions, the engineering evaluation) and
-[`FLOOR_DESIGN.md`](FLOOR_DESIGN.md) (the board UI). Read those for
-*why*; this file is *what's left*, in build order.
+comes next and what not to do; **read this first**). Read that for *why*; this file is
+*what's left*, in build order. The older design documents this file still mentions (VISION.md,
+PLATFORM_PLAN.md, FLOOR_DESIGN.md, QUALITY.md) were removed on 2026-12-10 as out of date; they
+are in git history.
 
 ## Now (2026-11-30, see STRATEGY.md §4)
 
@@ -201,7 +199,7 @@ of these are in `PLATFORM_PLAN.md` §7 and §13.
 - [x] 28. **Q5. Trying the result out.** After everything lands, an Opus judge uses the product, scores works, looks and feels, and adds polish tasks, up to the rounds the chosen quality allows.
       Needs: 27
 
-- [x] 29. **Q6. Prove it.** `scripts/eval-quality.mjs`: the same idea through one Claude session and through the pipeline, judged blind. The pipeline should win, or the app should default to one session. (Run in November 2026: about equal quality at 1.5 to 3 times the usage; the scripts were removed. Answered by building short chains of tasks in one session; see STRATEGY.md §3.)
+- [x] 29. **Q6. Prove it.** `scripts/eval-quality.mjs` (removed 2026-12-10, in git history): the same idea through one Claude session and through the pipeline, judged blind. The pipeline should win, or the app should default to one session. (Run in November 2026: about equal quality at 1.5 to 3 times the usage; the scripts were removed. Answered by building short chains of tasks in one session; see STRATEGY.md §3.)
       Needs: 28
 
 ## Items

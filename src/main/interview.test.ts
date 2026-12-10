@@ -193,6 +193,7 @@ describe('"enough" and the person editing', () => {
     expect(interviewer).toMatchObject({ model: 'opus', effort: 'medium', tools: [] })
     expect(planner).toMatchObject({ model: 'opus', effort: 'xhigh' })
     expect(planner.prompt).toMatch(/Item 1 is the first usable version/)
+    expect(planner.prompt).toMatch(/after item 1 every item covers exactly one goal/)
     expect(planner.fallbackModels).toEqual(['sonnet'])
     expect(f.planned).toBe(true)
     // Once laid out, the plan is what is reviewed: asking again does not re-plan.

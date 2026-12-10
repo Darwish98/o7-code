@@ -180,6 +180,14 @@ describe('what a task says about itself', () => {
     expect(t).toMatchObject({ title: 'Swish effects', detail: 'Particles on a basket.', inApp: 'a basket bursts into light', kind: 'polish', size: 'S', needs: ['1'] })
   })
 
+  it('writes the one goal a new task covers, and nothing that is not a goal', () => {
+    const t = (covers: string[]) => parsePlan(addTask(TEXT, 'Softer colours', 'the person keeps it', [], { covers }).text).at(-1)!
+    expect(t(['D1']).covers).toEqual(['D1'])
+    expect(t(['D1', 'x; rm -rf'])).toMatchObject({ covers: ['D1'] })
+    expect(addTask(TEXT, 'Softer colours', 'the person keeps it', [], { covers: ['nope'] }).text).not.toContain('Covers:')
+    expect(parsePlan(addTask(TEXT, 'Links expire', 'a test', [], { restsOn: ['A3', 'x'] }).text).at(-1)!.restsOn).toEqual(['A3'])
+  })
+
   it('counts the open tasks waiting on each', () => {
     expect(dependentsOf(parsePlan(TEXT))).toEqual({ '1': 1, '2': 0 })
   })

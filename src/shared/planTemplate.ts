@@ -49,7 +49,7 @@ export const PLAN_TEMPLATE: readonly PlanDoc[] = [
       { id: 'non-goals', title: 'Non-goals', hint: 'What this deliberately will not do. The boundary of the first version.', required: true },
       { id: 'done-when', title: 'Done when', hint: 'Observable, checkable criteria for the whole project being finished.', required: true },
       { id: 'roadmap', title: 'Roadmap', hint: 'Phases in order, each independently useful.', required: true },
-      { id: 'assumptions', title: 'Assumptions', hint: 'Anything decided without being told, so it can be corrected. Each one with a real alternative is a line like "- A1 Currency: € | $ | £": the option in use first, then the alternatives, and "(me and a partner needs A3 = synced)" when an option forces another.', required: false }
+      { id: 'assumptions', title: 'Assumptions', hint: 'Anything decided without being told, so it can be corrected. Each one with a real alternative is a line like "- A1 Currency: € | $ | £": the option in use first, then the alternatives, and "(me and a partner needs A3 = synced)" when an option forces another. One the person picked or confirmed starts with "✓" ("- ✓ A2 Adding tags: inline #tags | a separate field"), its option first; never write "(chosen)".', required: false }
     ]
   },
   {
@@ -123,7 +123,8 @@ export const PLAN_RULES = [
   '   most useful product that money could buy. Nothing a person asked for waits behind a refinement.',
   '3. Write as few items as the idea needs. Every item costs a fresh agent, a review and a landing before any',
   '   building starts, so a small idea is 2 to 4 items and even a large one rarely needs more than 8. Put small',
-  '   related things in one item instead of giving each its own.',
+  '   related things for the same goal in one item instead of giving each its own. Small things for different',
+  '   goals belong in item 1.',
   '4. Cut by what a person gets, not by technical layer. Each item adds something a person can see or do, with its',
   '   logic, its interface and its tests together. Never "physics module", "renderer module", then "wire it',
   '   together".',
@@ -141,7 +142,11 @@ export const PLAN_RULES = [
   '9. Every item says why it exists and what it depends on. "Covers:" names the must-haves (M1, M2 … in the order of',
   '   OVERVIEW.md) and signature moments (D1, D2 … in the order of DIRECTION.md) it delivers. "Rests on:" names the',
   '   assumptions (A1, A2 …) it would change with if a person flipped one, or says "none". Together they let a',
-  '   person point at any part of the app and see why it is there, and see what a changed decision would touch.'
+  '   person point at any part of the app and see why it is there, and see what a changed decision would touch.',
+  '10. Each goal gets its own row on the person\'s board, so after item 1 every item covers exactly one goal: one',
+  '   must-have (M) or one signature moment (D) on its "Covers:" line. Item 1 is the foundation and may cover many.',
+  '   When two goals need the same thing and it does not fit in item 1, give it to the goal that comes first and',
+  '   let the other goal\'s item need it. An item that delivers no goal (a chore) says "Covers: none".'
 ].join('\n')
 
 /** The empty document, headings and hints only: what "Paste a plan" and a

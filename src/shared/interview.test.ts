@@ -76,6 +76,45 @@ describe('writing the plan documents from what an agent said', () => {
   })
 })
 
+describe('what the person settled, in the written plan', () => {
+  // As a real interview wrote it: the planner listed the knobs in the section itself and said "(chosen)" in words.
+  const body = [
+    '- A1 Storage: localStorage (single JSON blob, key `ink-ruled:v1`) | IndexedDB',
+    '- A2 Adding tags: inline #tags in the text (chosen) | a separate tag field',
+    '- A3 Filter: several tags combined (chosen; a line must have all selected tags) | one tag at a time',
+    '- A4 Done items: sink to the bottom | stay in place, struck through',
+    '- A5 Platform: desktop and phone browsers (responsive) | desktop only',
+    '- A6 Order: oldest at top | newest at top',
+    '- The stack is Rust (chosen): Leptos compiled to WebAssembly.'
+  ].join('\n')
+  const sections = emptySections().map((s) => (s.id === 'assumptions' ? { ...s, content: body } : s))
+  // Ticked in the interview before the planner added detail to A1; A4 picked in answer to a question.
+  const settled = ['A1=localstorage', 'A5=desktop and phone browsers (responsive)', 'sound is off by default.']
+  const choices = ['Done items: **sink to the bottom**', 'Ink & Ruled it is. Next question: how should you add tags? **Inline #tags**', '**Rust**']
+  const overview = compilePackage(sections, ['A1 Storage: localStorage | IndexedDB', 'Sound is off by default.', 'Tags are lowercase.'], 'Ink', choices, settled).files.find((f) => f.path.endsWith('OVERVIEW.md'))!.content
+
+  it('marks every knob the person ticked, picked or was said to have chosen, and nothing else', () => {
+    expect(parseKnobs(overview).map((k) => `${k.id} ${k.settled ? 'yours' : 'guessed'}`)).toEqual(['A1 yours', 'A2 yours', 'A3 yours', 'A4 yours', 'A5 yours', 'A6 guessed'])
+  })
+
+  it('takes "(chosen)" out of the words, keeping any detail it carried', () => {
+    expect(overview).not.toMatch(/chosen/i)
+    expect(overview).toContain('- ✓ A2 Adding tags: inline #tags in the text | a separate tag field')
+    expect(overview).toContain('- ✓ A3 Filter: several tags combined (a line must have all selected tags) | one tag at a time')
+    expect(overview).toContain('- ✓ The stack is Rust: Leptos compiled to WebAssembly.')
+  })
+
+  it('marks the plain notes the person kept, and lists each assumption once', () => {
+    expect(overview).toContain('- ✓ Sound is off by default.')
+    expect(overview).toContain('- Tags are lowercase.')
+    expect(overview.match(/A1 Storage/g)).toHaveLength(1)
+  })
+
+  it('counts an assumption the interviewer marked ✓ as settled in the interview too', () => {
+    expect(guessesOf(['✓ A1 Data: this browser | synced', 'A2 Who: me | a team'], [])).toEqual(['A2 Who: me | a team'])
+  })
+})
+
 describe('settling assumptions', () => {
   const base = { assumptions: ['A1 Data: this browser | synced', 'A2 Who: just me | a team (a team needs A1 = synced)', 'No login'], settled: [] as string[], choices: [] as string[] }
 

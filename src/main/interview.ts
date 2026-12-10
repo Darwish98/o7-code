@@ -40,8 +40,6 @@ const TURN_LIMITS: Record<TurnRole, { usd: number; ms: number }> = {
   interview: { usd: 0.6, ms: 300_000 },
   planner: { usd: 3, ms: 900_000 }
 }
-/** Each turn's own cap, for tests and older callers that set one figure for all. */
-export const INTERVIEW_TURN_CAP_USD = TURN_LIMITS.interview.usd
 
 const KNOWN_KEYS: ReadonlySet<string> = new Set(PLAN_TEMPLATE.flatMap((d) => d.sections.map((s) => `${d.id}/${s.id}`)))
 const sectionKeys = (): string => [...KNOWN_KEYS].join(', ')
@@ -58,7 +56,7 @@ function interviewerPrompt(idea: string, projectName: string): string {
     '- Expand as well as pin down. When the idea is thin, propose what would make it remarkable and ask whether they want it. Ask what people should feel, which references they love, and who it is for. Make vague words concrete: "realistic" means which references, what lighting, which materials; "fast" means a number.',
     '- When a choice is something you can see (a look, a screen layout, a flow), add a `preview` to EACH option: a layout as boxes on a 12x8 grid, a palette as hex colours, a flow as 2-5 short steps.',
     '- Challenge them: point out answers that conflict and scope that will not fit one build, and say what you would cut. Give non-goals as much attention as goals.',
-    '- When you have to assume something, say so in `assumptions` so it can be corrected, and ask them to confirm the important ones. When it has a real alternative a person might want instead, write it as a knob: "A1 Currency: € | $ | £", numbered A1, A2 … in the order you first assumed them (keep a number once given), the option in use first, then the alternatives, and "(me and a partner needs A3 = synced)" at the end when choosing an option forces another knob. Write anything without a real alternative as a full sentence.',
+    '- When you have to assume something, say so in `assumptions` so it can be corrected, and ask them to confirm the important ones. When it has a real alternative a person might want instead, write it as a knob: "A1 Currency: € | $ | £", numbered A1, A2 … in the order you first assumed them (keep a number once given), the option in use first, then the alternatives, and "(me and a partner needs A3 = synced)" at the end when choosing an option forces another knob. Write anything without a real alternative as a full sentence. Once the person picks or confirms one, put "✓" before it ("- ✓ A2 Adding tags: inline #tags | a separate field") with their option first; never write "(chosen)" or "(picked)": the ✓ is how the app knows it is theirs.',
     '- After EVERY turn, return in `sections` each plan section that changed, with its full updated markdown and a status: "partial" while it is incomplete, "ready" only when it is specific enough to build from. Keep earlier answers: a section you rewrite must still contain what was already settled.',
     '- The Direction document is as important as the plan: every builder reads it before touching anything. Its look names a palette in hex, type, lighting and materials, and real references; its feel says how the product answers every action.',
     '- Do not limit the look to what code can draw: the builders can use free, properly licensed assets (CC0 textures, HDRIs, models, sounds, open fonts).',

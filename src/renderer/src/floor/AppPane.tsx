@@ -142,6 +142,9 @@ export function AppPane({
 
   /** Bumped by "Try again": starts the app afresh. */
   const [attempt, setAttempt] = useState(0)
+  /** What the app's server last said while it starts ("Compiling leptos v0.7.2"), and since when it has been starting. */
+  const [doing, setDoing] = useState('')
+  const [startedAt, setStartedAt] = useState(() => Date.now())
   useEffect(() => {
     let gone = false
     setError('')
@@ -157,6 +160,11 @@ export function AppPane({
         setFixRecipe(r.fix === 'recipe')
       }
     })
+    setDoing('')
+    setStartedAt(Date.now())
+    const offProgress = window.agentShip.onPreviewProgress((a) => {
+      if (a.projectId === projectId && !gone) setDoing(a.line)
+    })
     // The app may crash later: say so, instead of leaving a dead frame.
     const off = window.agentShip.onPreviewExit((a) => {
       if (a.projectId !== projectId || gone) return
@@ -166,6 +174,7 @@ export function AppPane({
     return () => {
       gone = true
       off()
+      offProgress()
       void window.agentShip.stopPreview(projectId)
     }
   }, [projectId, attempt])
@@ -486,7 +495,7 @@ export function AppPane({
       ) : url ? (
         <iframe ref={frame} className="ap-frame" src={url} title="Your app" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals" />
       ) : (
-        <div className="ap-wait">Starting your app…</div>
+        <StartingApp doing={doing} since={startedAt} />
       )}
       {xray && url && (
         <div className={`ap-card${picked ? ' ap-card-picked' : ''}`} role="status">
@@ -612,5 +621,28 @@ export function AppPane({
         </div>
       )}
     </section>
+  )
+}
+
+/** While the app starts: what its server last said ("Compiling leptos v0.7.2") and how long it has taken, so a slow first build reads as one. */
+function StartingApp({ doing, since }: { doing: string; since: number }): JSX.Element {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const secs = Math.max(0, Math.round((now - since) / 1000))
+  return (
+    <div className="ap-wait" role="status" aria-live="polite">
+      <span className="ap-wait-title">
+        Starting your app…{secs >= 3 && <span className="ap-wait-secs">{secs}s</span>}
+      </span>
+      {doing && (
+        <code className="ap-wait-line" title={doing}>
+          {doing}
+        </code>
+      )}
+      {secs >= 20 && <small className="ap-wait-hint">A first build after changes can take a minute.</small>}
+    </div>
   )
 }

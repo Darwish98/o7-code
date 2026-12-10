@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { deriveFloor, whoClearedIt, HOOK_FRESH_MS, HOOK_RECENT_MS, sessionActivity, verificationOf, type BranchLite, type SessionLite } from './floor'
-import { fromPattern, PATTERNS, PLAN_TASK_FLOW } from './patterns'
+import { buildQaBlueprint, fromPattern, PATTERNS, PLAN_QA_FLOW, PLAN_TASK_FLOW } from './patterns'
 import { parsePlan } from './planGraph'
 import { initialRun, retryTask } from './planRun'
 import { foldRun, type RunEvent, type RunView } from './runs'
@@ -721,3 +721,33 @@ describe('who removed a session\'s uncommitted work? (whoClearedIt)', () => {
   })
 })
 
+describe('a look at the running app', () => {
+  const look = (runId: string, at: number, status: 'running' | 'passed', goals = 'M1 M2 D1'): RunView =>
+    foldRun([
+      { type: 'run.started', at, runId, projectId: 'p1', projectName: 'repo', projectPath: '/r', flowSlug: PLAN_QA_FLOW, blueprint: buildQaBlueprint({ maxTasks: 0 }), inputs: { focus: `Check ${goals}` }, ceilingUsd: 3 },
+      ...(status === 'passed' ? [{ type: 'run.finished' as const, at: at + 5, runId, status: 'passed' as const, reason: '' }] : [])
+    ])!
+  const plan = (looks: { runId: string; total: number; pass: number; fail: number }[] = [], checks = {}) => ({
+    ...initialRun(parsePlan('- [ ] 1. **A.**\n      Needs: none\n'), { projectId: 'p1', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 5 }, 1),
+    qa: { round: 1, maxRounds: 1, status: 'done' as const, spentUsd: 0, tokens: 0, checks, looks: looks.map((l) => ({ ...l, at: 0 })) }
+  })
+
+  it('says which goals it checks, with no build track', () => {
+    const item = derive({ runs: [look('a', NOW - 10, 'running')] }).items[0]
+    expect(item.title).toBe('Checking 3 goals')
+    expect(item.look?.goals).toEqual(['M1', 'M2', 'D1'])
+    expect(item.pipeline).toEqual([])
+  })
+
+  it('once done, says how its goals came out, from its own count or, for the newest, the plan\'s checks', () => {
+    const old = look('old', NOW - 2 * HOUR, 'passed')
+    const kept = look('kept', NOW - HOUR, 'passed')
+    const f = derive({ runs: [old, kept], plans: [plan([{ runId: 'kept', total: 3, pass: 2, fail: 1 }])] })
+    const byId = Object.fromEntries(f.items.filter((i) => i.look).map((i) => [i.run!.runId, i]))
+    expect(byId.kept.title).toBe('Checked 3 goals')
+    expect(byId.kept.look?.result).toEqual({ total: 3, pass: 2, fail: 1 })
+    expect(byId.old.look?.result).toBeUndefined()
+    const newest = derive({ runs: [look('n', NOW - HOUR, 'passed', 'M1 M2')], plans: [plan([], { M1: { verdict: 'pass', saw: '' }, M2: { verdict: 'pass', saw: '' } })] })
+    expect(newest.items.find((i) => i.look)?.look?.result).toEqual({ total: 2, pass: 2, fail: 0 })
+  })
+})

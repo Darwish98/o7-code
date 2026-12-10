@@ -7,6 +7,7 @@ import { checkInferred, inferNeeds } from './planDeps'
 import { checksState, createPrivateRepo, githubAccess, mergeBlockedReason, syncBase, type Exec } from './pr'
 import { PlanRunner, type RunStarter } from './planRunner'
 import { parsePlan } from '../shared/planGraph'
+import type { PlanRunState } from '../shared/planRun'
 import { buildTaskBlueprint, LAND_FLOW, PLAN_QA_FLOW, PLAN_TASK_FLOW } from '../shared/patterns'
 import { BASE_MOVED, ENGINE_FULL, RAN_OUT_OF_TIME, type RunEvent } from '../shared/runs'
 
@@ -121,6 +122,29 @@ describe('PlanRunner', () => {
     await settled()
     const api = engine.started.find((s) => s.inputs.task?.startsWith('API'))!
     expect(api.inputs.handoff).toBe('- 1. Scaffold: Built the scaffold.')
+  })
+
+  it('keeps the builder’s guesses apart from its handoff, and records how the person settled them', async () => {
+    await startPlan()
+    const said = ['Built the scaffold.', '', 'GUESS: The home page shows: a welcome line | the list straight away', 'GUESS: no alternative'].join('\n')
+    runner.onEvent({ type: 'node.finished', at: 1, runId: 'run-1', nodeId: 'build', attempt: 1, status: 'passed', costUsd: 0.1, tokens: 10, summary: said } as RunEvent)
+    const t = runner.get('p')!.tasks[0]
+    expect(t.summary).toBe('Built the scaffold.')
+    expect(t.guesses).toEqual([{ decision: 'The home page shows', chosen: 'a welcome line', others: ['the list straight away'] }])
+    expect(runner.answerGuess('p', t.key, 0, { answer: 'kept', knob: 'A1' })).toBe(true)
+    expect(runner.get('p')!.tasks[0].guesses![0]).toMatchObject({ answer: 'kept', knob: 'A1' })
+    // Settled once; a guess that is not there is not settled.
+    expect(runner.answerGuess('p', t.key, 0, { answer: 'changed' })).toBe(false)
+    expect(runner.answerGuess('p', t.key, 5, { answer: 'kept' })).toBe(false)
+    // The builder runs again after review and says nothing new: its guesses stay.
+    runner.onEvent({ type: 'node.finished', at: 2, runId: 'run-1', nodeId: 'build', attempt: 2, status: 'passed', costUsd: 0.1, tokens: 10, summary: 'Fixed the review notes.' } as RunEvent)
+    expect(runner.get('p')!.tasks[0].guesses).toHaveLength(1)
+    runner.onEvent(finish('run-1', 'passed', { branch: 'b1' }))
+    await settled()
+    runner.onEvent(finish(engine.started.at(-1)!.runId, 'passed'))
+    await settled()
+    const api = engine.started.find((s) => s.inputs.task?.startsWith('API'))!
+    expect(api.inputs.handoff).toBe('- 1. Scaffold: Fixed the review notes.')
   })
 
   it('starts nothing while out of Claude, and Continue tries again what only hit the usage limit', async () => {
@@ -851,6 +875,232 @@ describe('PlanRunner, trying the result out', () => {
     answer(second[1].runId, { verdict: 'ship', scores: { works: 9, looks: 8, feels: 8 }, summary: 'Ready.', tasks: [] })
     await until(() => runner.get('p')!.status === 'finished')
     expect(runner.get('p')!.status).toBe('finished')
+  })
+
+  it('records each goal the look checked, and gives each fix its goal', async () => {
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'balanced' })
+    await landAll()
+    const look = engine.started.find((s) => s.flowSlug === PLAN_QA_FLOW)!
+    expect(look.inputs.focus).toBe('')
+    answer(look.runId, {
+      verdict: 'polish',
+      scores: { works: 5, looks: 6, feels: 6 },
+      summary: 'Scores do not save.',
+      goals: [
+        { id: 'm1', verdict: 'fail', saw: 'The score is gone after a reload' },
+        { id: 'D1', verdict: 'pass', saw: 'Dark arena' },
+        { id: 'nope', verdict: 'pass', saw: 'x' },
+        { id: 'M2', verdict: 'maybe', saw: 'x' }
+      ],
+      tasks: [{ title: 'Keep the score', detail: 'Save it.', doneWhen: 'a test reloads and sees the score', inApp: 'the score survives a reload', kind: 'feature', size: 'S', goal: 'm1' }]
+    })
+    await until(() => runner.get('p')!.qa!.status === 'done' && fs.readFileSync(path.join(dir, 'planning', 'PLAN.md'), 'utf8').includes('Keep the score'))
+    const qa = runner.get('p')!.qa!
+    expect(qa.checks).toEqual({ M1: { verdict: 'fail', saw: 'The score is gone after a reload' }, D1: { verdict: 'pass', saw: 'Dark arena' } })
+    expect(qa.checkedLanded!.M1).toHaveLength(1)
+    const fix = parsePlan(fs.readFileSync(path.join(dir, 'planning', 'PLAN.md'), 'utf8')).find((t) => t.title === 'Keep the score')!
+    expect(fix.covers).toEqual(['M1'])
+  })
+
+  it('checks a goal on its own once its tasks land, when asked to', async () => {
+    fs.writeFileSync(path.join(dir, 'planning', 'OVERVIEW.md'), '# Game\n\n## Must-haves\n\n1. Shoot hoops\n2. Keep score\n')
+    fs.writeFileSync(
+      path.join(dir, 'planning', 'PLAN.md'),
+      [
+        '- [ ] 1. **Game.** Make it.\n      Covers: M1, M2\n      Needs: none',
+        '- [ ] 2. **Hoop.** Shooting.\n      Covers: M1\n      Needs: 1',
+        '- [ ] 3. **Score.** Count.\n      Covers: M2\n      Needs: 1'
+      ].join('\n\n') + '\n'
+    )
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 20, quality: 'balanced', checkGoals: true })
+    // Two tasks wait on the first, so none is built in one session with another. Land one at a time, until a look starts.
+    for (let i = 0; i < 10 && !engine.started.some((s) => s.flowSlug === PLAN_QA_FLOW); i++) {
+      const s = engine.started.find((x) => !x.done && x.flowSlug !== PLAN_QA_FLOW)
+      if (!s) break
+      s.done = true
+      runner.onEvent(finish(s.runId, 'passed', { branch: `b-${s.runId}` }))
+      await settled()
+    }
+    const look = engine.started.find((s) => s.flowSlug === PLAN_QA_FLOW)!
+    expect(look.inputs.focus).toContain('one goal only: M1')
+    expect(look.inputs.maxTasks).toBe('0')
+    expect(look.limitUsd).toBeLessThanOrEqual(2)
+    expect(runner.get('p')!.goalLook).toEqual({ goal: 'M1', runId: look.runId })
+    // It records only the goal it was asked about.
+    answer(look.runId, { verdict: 'polish', scores: { works: 8, looks: 7, feels: 7 }, summary: '', goals: [{ id: 'M1', verdict: 'pass', saw: 'A shot goes in' }, { id: 'M2', verdict: 'fail', saw: 'x' }], tasks: [] })
+    await until(() => !runner.get('p')!.goalLook)
+    expect(runner.get('p')!.qa!.checks).toEqual({ M1: { verdict: 'pass', saw: 'A shot goes in' } })
+    expect(runner.get('p')!.goalLooked!.M1).toBeTruthy()
+  })
+
+  it('checks the goals only the foundation builds in one look, once it lands', async () => {
+    fs.writeFileSync(path.join(dir, 'planning', 'OVERVIEW.md'), '# Game\n\n## Must-haves\n\n1. Shoot hoops\n2. Keep score\n3. Remember the best score\n')
+    fs.writeFileSync(path.join(dir, 'planning', 'DIRECTION.md'), '# Game\n\n## Signature moments\n\n1. The net swishes\n')
+    fs.writeFileSync(
+      path.join(dir, 'planning', 'PLAN.md'),
+      [
+        '- [ ] 1. **Game.** Make it.\n      Covers: M1, M2, M3, D1\n      Needs: none',
+        '- [ ] 2. **Swish.** The net.\n      Covers: D1\n      Needs: 1',
+        '- [ ] 3. **Swish sound.** The sound.\n      Covers: D1\n      Needs: 1'
+      ].join('\n\n') + '\n'
+    )
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 20, quality: 'balanced', checkGoals: true })
+    // Two tasks wait on the first, so it is built on its own. Land one at a time, until a look starts.
+    for (let i = 0; i < 10 && !engine.started.some((s) => s.flowSlug === PLAN_QA_FLOW); i++) {
+      const s = engine.started.find((x) => !x.done && x.flowSlug !== PLAN_QA_FLOW)
+      if (!s) break
+      s.done = true
+      runner.onEvent(finish(s.runId, 'passed', { branch: `b-${s.runId}` }))
+      await settled()
+    }
+    expect(runner.get('p')!.tasks.filter((t) => t.status === 'landed').map((t) => t.id)).toEqual(['1'])
+    const looks = engine.started.filter((s) => s.flowSlug === PLAN_QA_FLOW)
+    expect(looks).toHaveLength(1)
+    expect(looks[0].inputs.focus).toContain('M1, M2, M3')
+    expect(looks[0].inputs.focus).not.toContain('D1')
+    expect(runner.get('p')!.goalLook).toEqual({ goal: 'M1', runId: looks[0].runId, also: ['M2', 'M3'] })
+    answer(looks[0].runId, {
+      verdict: 'polish',
+      scores: { works: 8, looks: 7, feels: 7 },
+      summary: '',
+      goals: [
+        { id: 'M1', verdict: 'pass', saw: 'A shot goes in' },
+        { id: 'M2', verdict: 'pass', saw: 'The score counts' },
+        { id: 'M3', verdict: 'fail', saw: 'The best score is gone after a reload' },
+        { id: 'D1', verdict: 'pass', saw: 'x' }
+      ],
+      tasks: []
+    })
+    await until(() => !runner.get('p')!.goalLook)
+    expect(Object.keys(runner.get('p')!.qa!.checks ?? {}).sort()).toEqual(['M1', 'M2', 'M3'])
+  })
+
+  describe('Hands-off', () => {
+    const game = (): void => {
+      // Only the foundation builds M1 and M2, so they are checked together once it lands.
+      fs.writeFileSync(path.join(dir, 'planning', 'OVERVIEW.md'), '# Game\n\n## Must-haves\n\n1. Shoot hoops\n2. Keep score\n3. A leaderboard\n')
+      fs.writeFileSync(
+        path.join(dir, 'planning', 'PLAN.md'),
+        ['- [ ] 1. **Game.** Make it.\n      Covers: M1, M2\n      Needs: none', '- [ ] 2. **Board.** Leaders.\n      Covers: M3\n      Needs: 1', '- [ ] 3. **Names.** Who scored.\n      Covers: M3\n      Needs: 1'].join('\n\n') + '\n'
+      )
+    }
+    const landOneByOne = async (stop: () => boolean): Promise<void> => {
+      for (let i = 0; i < 12 && !stop(); i++) {
+        const s = engine.started.find((x) => !x.done && x.flowSlug !== PLAN_QA_FLOW)
+        if (!s) break
+        s.done = true
+        runner.onEvent(finish(s.runId, 'passed', { branch: `b-${s.runId}` }))
+        await settled()
+      }
+    }
+
+    it('fixes a goal whose check failed, and checks it again once the fix lands', async () => {
+      game()
+      await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 30, quality: 'balanced', afterBuild: 'auto', checkGoals: true, mode: 'hands-off' })
+      await landOneByOne(() => engine.started.some((s) => s.flowSlug === PLAN_QA_FLOW))
+      const look = engine.started.find((s) => s.flowSlug === PLAN_QA_FLOW)!
+      // The foundation landed first: its goals are looked at together, and a failing one may get a fix.
+      expect(look.inputs.maxTasks).toBe('2')
+      expect(look.inputs.focus).toContain('give one task that fixes it')
+      look.done = true
+      answer(look.runId, {
+        verdict: 'polish',
+        scores: { works: 6, looks: 7, feels: 7 },
+        summary: '',
+        goals: [
+          { id: 'M1', verdict: 'pass', saw: 'A shot goes in' },
+          { id: 'M2', verdict: 'fail', saw: 'The score stays at 0' }
+        ],
+        tasks: [
+          { title: 'Count the score', detail: 'Add one per basket.', doneWhen: 'a test scores a basket and sees 1', inApp: 'score a basket', kind: 'feature', size: 'S', goal: 'M2' },
+          { title: 'Shinier hoop', detail: 'x', doneWhen: 'x', inApp: 'x', kind: 'ui', size: 'S', goal: 'M1' }
+        ]
+      })
+      await until(() => fs.readFileSync(path.join(dir, 'planning', 'PLAN.md'), 'utf8').includes('Count the score'))
+      const plan = parsePlan(fs.readFileSync(path.join(dir, 'planning', 'PLAN.md'), 'utf8'))
+      // Only the failed goal gets a fix: a passing goal is left as it is.
+      expect(plan.find((t) => t.title === 'Count the score')!.covers).toEqual(['M2'])
+      expect(plan.some((t) => t.title === 'Shinier hoop')).toBe(false)
+      await until(() => runner.get('p')!.fixTries?.M2 === 1)
+      expect(runner.get('p')!.fixTries).toEqual({ M2: 1 })
+      // The fix joins the run, to be built like any task, without waiting for the person.
+      await until(() => runner.get('p')!.tasks.some((t) => t.title === 'Count the score'))
+      expect(runner.get('p')!.tasks.find((t) => t.title === 'Count the score')?.status).toMatch(/waiting|ready|running/)
+      await settled()
+    })
+
+    it('stops fixing a goal after a few tries, and leaves it for the person', async () => {
+      game()
+      await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 30, quality: 'balanced', afterBuild: 'auto', checkGoals: true, mode: 'hands-off' })
+      // As if every fix it may have were already spent on both goals.
+      const r = runner.get('p')!
+      ;(runner as unknown as { runs: Map<string, PlanRunState> }).runs.set('p', { ...r, fixTries: { M1: 3, M2: 3 } })
+      await landOneByOne(() => engine.started.some((s) => s.flowSlug === PLAN_QA_FLOW))
+      const look = engine.started.find((s) => s.flowSlug === PLAN_QA_FLOW)!
+      expect(look.inputs.maxTasks).toBe('0')
+      expect(look.inputs.focus).toContain('Give no tasks')
+    })
+
+    it('sends a finished task’s open guesses to the proxy, and only in Hands-off', async () => {
+      const asked: string[] = []
+      const withProxy = new PlanRunner({ dir: store, engine, project: (id) => (id === 'p' ? { id: 'p', name: 'demo', path: dir } : undefined), readEvents: (id) => events[id] ?? [], emit: () => undefined, timers: false, onGuesses: (_p, key) => asked.push(key) })
+      await withProxy.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 20, quality: 'balanced', mode: 'hands-off' })
+      const build = engine.started[0]
+      const said = { type: 'node.finished', at: 1, runId: build.runId, nodeId: 'build', attempt: 1, status: 'passed', costUsd: 0.1, tokens: 10, summary: 'Done.\nGUESS: Shots are: aimed with the mouse | aimed with the keys' } as RunEvent
+      events[build.runId] = [said]
+      withProxy.onEvent(said)
+      withProxy.onEvent(finish(build.runId, 'passed', { branch: 'b-1' }))
+      await settled()
+      expect(asked).toEqual([withProxy.get('p')!.tasks[0].key])
+      withProxy.addAnswerSpend('p', 0.05, 900)
+      expect(withProxy.get('p')!.answers).toEqual({ spentUsd: 0.05, tokens: 900 })
+    })
+  })
+
+  it('checks every goal when the person asks, once the run is not building, and builds nothing', async () => {
+    fs.writeFileSync(path.join(dir, 'planning', 'OVERVIEW.md'), '# Game\n\n## Must-haves\n\n1. Shoot hoops\n2. Keep score\n')
+    fs.writeFileSync(path.join(dir, 'planning', 'DIRECTION.md'), '# Game\n\n## Signature moments\n\n1. The net swishes\n')
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 20, quality: 'fast', afterBuild: 'off' })
+    expect(await runner.checkGoalsNow('p')).toEqual({ ok: false, error: expect.stringContaining('still building') })
+    await landAll()
+    expect(runner.get('p')!.status).toBe('finished')
+    expect(await runner.checkGoalsNow('p')).toEqual({ ok: true })
+    const look = engine.started.find((s) => s.flowSlug === PLAN_QA_FLOW)!
+    expect(look.inputs.focus).toContain('M1, M2, D1')
+    expect(look.inputs.maxTasks).toBe('0')
+    expect(look.limitUsd).toBe(3)
+    expect(await runner.checkGoalsNow('p')).toEqual({ ok: false, error: 'A check is already running.' })
+    look.done = true
+    answer(look.runId, {
+      verdict: 'polish',
+      scores: { works: 7, looks: 7, feels: 7 },
+      summary: '',
+      goals: [
+        { id: 'M1', verdict: 'pass', saw: 'A shot goes in' },
+        { id: 'M2', verdict: 'fail', saw: 'No score' }
+      ],
+      tasks: [{ title: 'Count', detail: 'x', doneWhen: 'x', inApp: 'x', kind: 'feature', size: 'S', goal: 'M2' }]
+    })
+    await until(() => !runner.get('p')!.goalLook)
+    const after = runner.get('p')!
+    expect(after.qa!.checks).toEqual({ M1: { verdict: 'pass', saw: 'A shot goes in' }, M2: { verdict: 'fail', saw: 'No score' } })
+    expect(after.status).toBe('finished')
+    expect(fs.readFileSync(path.join(dir, 'planning', 'PLAN.md'), 'utf8')).not.toContain('Count')
+  })
+
+  it('Hands-on: a finished task waits for the person to land it', async () => {
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 20, quality: 'fast', afterBuild: 'off', mode: 'hands-on' })
+    const build = engine.started[0]
+    build.done = true
+    runner.onEvent(finish(build.runId, 'passed', { branch: 'b-1' }))
+    await settled()
+    const task = runner.get('p')!.tasks[0]
+    expect(task).toMatchObject({ status: 'landing', waitsForYou: true })
+    expect(engine.started.filter((s) => s.flowSlug !== PLAN_QA_FLOW)).toHaveLength(1)
+    expect(await runner.approveLanding('p', task.key)).toBe(true)
+    await settled()
+    expect(engine.started).toHaveLength(2)
+    expect(runner.get('p')!.tasks[0].waitsForYou).toBe(false)
   })
 
   it('never takes a look at Fast', async () => {

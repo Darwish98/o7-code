@@ -70,18 +70,3 @@ export function useThemeChoice(): { choice: ThemeChoice; choose: (c: ThemeChoice
   }, [])
   return { choice, choose }
 }
-
-export function useTheme(): { theme: Theme; toggle: () => void } {
-  const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
-  const toggle = useCallback(() => {
-    const next: Theme = theme === 'dark' ? 'light' : 'dark'
-    apply(next)
-    try {
-      localStorage.setItem(KEY, next)
-    } catch {
-      // not persisted; still applies for this session
-    }
-    setTheme(next)
-  }, [theme])
-  return { theme, toggle }
-}

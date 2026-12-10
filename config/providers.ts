@@ -14,7 +14,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
 ]
 
 /**
- * The MCP servers a step can be given: a short, vetted catalogue (planning/VISION.md §7). Each npm package is
+ * The MCP servers a step can be given: a short, vetted catalogue. Each npm package is
  * pinned to a version, because a server's tool descriptions become trusted prompt text: update one on purpose,
  * after reading what changed.
  */

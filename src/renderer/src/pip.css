@@ -51,7 +51,7 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--run);
+  box-shadow: 0 0 0 3px var(--run), 0 0 10px 1px var(--run);
   animation: pipb-glow 2s ease-in-out infinite;
 }
 
@@ -61,13 +61,18 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--ring);
+  box-shadow: 0 0 0 3px var(--ring), 0 0 10px 1px var(--ring);
   animation: pipb-glow 1.2s ease-in-out infinite;
 }
 
+/* The glow fades (opacity), which the GPU does without painting the shadow again every frame. */
 @keyframes pipb-glow {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
   50% {
-    box-shadow: 0 0 0 3px var(--ring, var(--run)), 0 0 10px 1px var(--ring, var(--run));
+    opacity: 1;
   }
 }
 

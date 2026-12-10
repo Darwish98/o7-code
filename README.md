@@ -21,11 +21,13 @@ With a coding agent you usually write prompts and hope it guesses the rest right
 3. **Pick the details.** One question at a time, the one that matters most next: the look, the screen layout, how it
    flows, who it is for, what to leave out. Where a choice is something you can see, each option shows a small
    picture, so you pick by looking. Had enough? **Enough, fill in the rest** and the planner completes the gaps.
-4. **See the plan.** Every task, what it waits for, what it delivers of what you asked for, and the likely cost.
-   Change anything. Nothing runs until you approve.
-5. **Watch it build, and stay in charge.** Agents build each task in its own branch, tests and a reviewer check it,
-   and only tested work lands. Anything that needs a person comes to you. **Stop** pauses every task where it is;
-   **Continue** picks up the same run.
+4. **See the plan.** Every task, what it waits for, which of your goals it delivers, and the likely cost.
+   Change anything, and choose how much you hand over (**Hands-off**, **Guided** or **Hands-on**). Nothing runs
+   until you approve.
+5. **Watch each goal get built and checked.** Agents build each task in its own branch, tests and a reviewer check
+   it, and only tested work lands. Then an agent uses the running app and checks each goal in your own words.
+   Anything that needs a person comes to you. **Stop** pauses every task where it is; **Continue** picks up the
+   same run.
 
 Every pick is a decision the AI does not have to guess. Your choices are written word for word into the plan
 (`planning/OVERVIEW.md`, `DIRECTION.md`, `DESIGN.md`, `PLAN.md`), and the builders read it before they touch
@@ -43,17 +45,51 @@ When the AI does have to assume something, it says so, and you can change it.
   synced") becomes a switch on the plan. Try another option and the plan shows which tasks it would touch, before
   anything is written. Keep it, and a planner rewrites the tasks not built yet; if built work rested on it, one task
   is added to change it.
-- **Every task says why it exists.** Which of your must-haves it delivers, and which decisions it rests on.
+- **Builders report their guesses.** When a builder has to decide something the plan does not say, it says what
+  it built and the real alternatives ("Lists are: private | shared with a link"). Each one waits under **To settle**
+  on the Board, never blocking the build. **Keep** writes it into the plan as yours; **Change** adds one small
+  task to change it.
+- **Answered from your picks, with the quote.** In Hands-off, an agent answers a builder's guess only when
+  something you already picked decides it, and it quotes that pick (in the plan and in the commit). Taste, and
+  anything your picks do not decide, stays with you.
+- **Every task says why it exists.** Which of your goals it delivers, and which decisions it rests on.
 - **Point at the built app.** Open it inside Agent Ship, pick any part of the page, and see the task that built it,
   the words it was asked for in, and the decisions it rests on. **Change this** sends that part, with a picture, to a
   builder.
 - **Your edits are final.** A section of the plan you wrote yourself is never overwritten by the AI.
-- **You choose what happens after the build.** An agent can use the finished app and score it, then either
-  **suggest fixes** that wait for you to pick (the default), **fix automatically**, or not try it out at all.
 
-## The Board: only what needs you
+## Every goal, checked in your words
 
-Every project on one screen, sorted by what you should do next, not by status:
+Your goals are the must-haves in `OVERVIEW.md` and the signature moments in `DIRECTION.md`. When a goal's tasks
+have landed, an agent opens the running app and tries that goal exactly as you wrote it, then says what it saw:
+"I typed 'call mum #home' and pressed Enter; the line appeared and the writing line stayed focused." It says
+**pass**, **fail**, or that it could not try it. A goal must also hold wherever your plan says the whole app must work
+(a phone width, keyboard alone). Signature moments are taste, so they are always yours to judge.
+
+- **Check my goals** checks every goal of a finished plan in one look, after you say yes to its cost (at most $3;
+  a small to-do app took $0.43). Nothing is changed.
+- **An old check says so.** When a task for a goal lands after it was checked, the goal shows **Needs a new
+  check** instead of a pass that no longer holds.
+- **How much you hand over**, per project:
+
+| Mode | What happens |
+| --- | --- |
+| **Hands-off** (default) | Guesses your picks decide are answered, with the quote. Each goal is checked as it lands; a failed check gets a fix, then a new check, up to 3 fixes. You judge taste. |
+| **Guided** | Guesses wait for you, and fixes are suggested for you to pick. |
+| **Hands-on** | As Guided, and each finished, reviewed task waits for you to press **Land it**. |
+
+The estimate before you approve includes checking and fixing each goal, and so does the proposed limit.
+
+## The Board: your goals, and only what needs you
+
+Every project on one screen. **By goal** (the default) gives each goal a row, with its tasks moving across
+Planned, Building, Ready to land and Landed, and a last column saying whether it is **proven**. The first usable
+version shows as **Foundation**, and goals only it builds fold under it. Drag goals to reorder what gets built,
+drop one you no longer want (built work stays), or add something you want. Above the rows: **Needs you** (what
+blocks work) and **To settle** (guesses, taste to judge, failed checks, none of them blocking). `j` / `k` move
+between goals.
+
+**By stage** sorts every card by what you should do next, not by status:
 
 | Lane | What is in it |
 | --- | --- |
@@ -214,6 +250,21 @@ npm test               # unit and integration tests (fake CLI, real git reposito
 npm run build
 ```
 
+Where things are:
+
+| Folder | What is in it |
+| --- | --- |
+| `src/main/` | The Electron main process: runs, plans, git, Try it, the interview. `engine/` runs the CLIs. |
+| `src/renderer/src/` | The window (React), one folder per screen: `floor/` (Board), `live/`, `blueprint/` (Playbooks), `runs/`. |
+| `src/shared/` | Plain logic both sides use, with no Electron in it, so it is tested on its own. |
+| `src/preload/` | The bridge between the two (`window.agentShip`). |
+| `config/` | Models, prices, routing and limits, as data. |
+| `brain/` | The skills, reviewer and hooks agents are given. |
+| `hooks/` | The bridge Claude Code's hooks call, so the app sees every session. |
+| `scripts/` | Hook install, and the smoke and end-to-end tests below. |
+| `planning/` | Strategy, the plan, decisions (ADR-*), and `research/`. |
+| `build/` | Installer icons and script. |
+
 Opening `http://localhost:5173` in a plain browser during `npm run dev` loads the renderer with sample data
 (`src/renderer/src/lib/devMock.ts`) and a scripted interview, with no engine behind it.
 
@@ -225,8 +276,9 @@ npm run smoke:parallel              # tournament, resume after closing, resume a
 npm run smoke:models                # Settings, Models: a job given to Codex reaches Codex (fake claude and codex)
 npm run e2e:codex                   # a whole plan task built, reviewed and landed by the REAL Codex CLI (spends Codex usage)
 npm run smoke:packaged -- <dir>     # an unpacked installer
-npm run e2e:autopilot               # the real app and the REAL claude CLI on a scratch project (spends usage)
-npm run e2e:autopilot -- --plan python|vite --node-env production
+npm run smoke:tryit                 # Try it: the app starts behind the proxy, X-ray picks a part (fake CLI)
+npm run e2e:plan -- --journey sample   # the real app and the REAL claude CLI build a plan on a scratch project (spends usage)
+npm run probe:tokens                # what each headless step costs before it works (spends a little usage)
 AGENT_SHIP_LIVE=1 npx vitest run   # opt-in tests against the real CLI (spends usage)
 AGENT_SHIP_LIVE=1 npx vitest run src/main/control.live.test.ts   # the real CLI acts on a note and a refusal (~$0.01)
 ```

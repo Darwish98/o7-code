@@ -193,14 +193,6 @@
   pointer-events: none;
 }
 
-.orb-head-dot {
-  fill: #fff;
-}
-
-:root[data-theme='light'] .orb-head-dot {
-  fill: var(--orb-trail);
-}
-
 .orb-head-halo {
   fill: none;
   stroke: var(--orb-trail);
@@ -245,20 +237,6 @@
 
 .orb-mood-failed .orb-core { fill: var(--orb-fail); }
 .orb-mood-thought .orb-core { fill: var(--orb-think); }
-
-.orb-core-n {
-  font-size: 17px;
-  font-weight: 800;
-  fill: #fff;
-}
-
-.orb-core-sub {
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  fill: rgb(255 255 255 / 78%);
-}
 
 .orb-ripple {
   fill: none;
@@ -373,7 +351,6 @@
   background: var(--orb-fail);
   animation: fl-pulse 1.2s ease-in-out infinite;
 }
-
 
 /* The Stream / Orbit switch in the panel's header. */
 .mind-views {

@@ -1,4 +1,4 @@
-# Agent Ship — strategy (2026-12-08)
+# Agent Ship — strategy (2026-12-08, goals added 2026-12-10)
 
 Where the product is going and why. [`PLAN.md`](PLAN.md) is what is left to build; this is what it serves.
 It replaces the business plan of 2026-10-24 (a paid team cloud, seat pricing, design partners), which was set
@@ -19,6 +19,10 @@ The core in one line: **don't prompt, pick.** The person describes the idea once
 from options (concepts, looks, layouts, flows), and every pick is a decision the AI does not have to guess.
 Whatever is still guessed is shown, and can be settled, until nothing is.
 
+The rule under it (2026-12-10): **your picks are the contract.** Every goal, task, guess and check traces back
+to something the person picked, and a goal is done when an agent has used the running app and seen it hold in
+the person's own words, not when the code says so.
+
 The test for a new feature: does it turn a hidden AI guess into a visible decision, or bring a decision to the
 person at the right moment? If neither, it is plumbing, not the core.
 
@@ -32,7 +36,9 @@ person at the right moment? If neither, it is plumbing, not the core.
    picks another of its options, or says what they want instead (2026-12-08). Settled ones carry a tick in
    OVERVIEW.md and on the plan map, and the interviewer may not change them back; the count of guesses left is
    always shown, and can reach zero. On the plan map, flipping a knob shows which tasks it touches before
-   anything is written.
+   anything is written. Builders report the guesses they made while building too, each with its real
+   alternatives, to keep or change without stopping the build; in Hands-off an agent answers the ones the
+   person's picks decide, quoting the pick (2026-12-10).
 3. **A plan you see and control before anything is built.** A map of tasks with what each one waits for, what
    it delivers of what was asked, which decisions it rests on, and the likely cost before approving.
 4. **Pointing at the built app, tied to the plan.** X-ray marks every part of the running app with the task
@@ -42,11 +48,17 @@ person at the right moment? If neither, it is plumbing, not the core.
 5. **Proof before landing.** Tests and an independent reviewer who opens the app in a browser check each task;
    a branch lands only after the merged result passed, in a scratch copy, so the person's checkout is never
    touched until the end.
-6. **Only what needs you.** The Board sorts work by what the person should do next (Needs you, Running,
-   Ready to land, Done), not by status: it is the queue of decisions, with at most one action per card.
-7. **Inside the agent, with a hand on the wheel.** Live shows what an agent was asked, says and does, and lets
+6. **Every goal checked in the person's words** (2026-12-10). The plan is cut by goal: item 1 is the
+   Foundation, every later item delivers one goal. Once a goal's tasks land, an agent uses the running app,
+   tries the goal exactly as written (and wherever the plan says the whole app must work), and says what it
+   saw. Taste is always the person's to judge. In Hands-off a failed check gets a fix and a new check, up to
+   three times; Guided and Hands-on leave each step to the person.
+7. **Only what needs you.** The Board shows each goal on a row, from planned to proven, with what needs the
+   person (blocking) and what is theirs to settle (never blocking) above it. Its stage view sorts work by what
+   the person should do next (Needs you, Running, Ready to land, Done), not by status.
+8. **Inside the agent, with a hand on the wheel.** Live shows what an agent was asked, says and does, and lets
    a person send it a note, pause it, refuse an action or stop it.
-8. **More than one company.** Claude Code and Codex today, per job (build, review, plan), with a router that
+9. **More than one company.** Claude Code and Codex today, per job (build, review, plan), with a router that
    picks each step's model and effort from the plan itself: the kind of task, its size, how many tasks wait on
    it, how earlier tries went. Each company's models are a ladder of their own (`src/shared/ladder.ts`).
 
@@ -57,6 +69,16 @@ person at the right moment? If neither, it is plumbing, not the core.
   time, because separate task agents each re-read the project. Building short chains of tasks in one session
   was the answer; it has not been measured on a real run since. Do not claim better apps; do not add features
   that start more agents until a plan's real cost is known to be close to one session's.
+- **The first goal-board run (TODO, a Rust/Leptos to-do app, 2026-12-10).** Four tasks for $12.50 at Fast,
+  each built on its first try. Builders reported 7 guesses, and the author kept every one: guesses are few, and
+  the picks already decided them. One look checked all 10 goals for $0.43 and agreed with the author's own
+  check on every goal, saying what it did and what it did not try. It missed a flaw at phone width, because
+  that requirement sat in "Done when" and not in a goal; checks now try each goal wherever the whole app must
+  work. This is why Hands-off is the default.
+- **Hands-off starts more agents.** The proxy (at most $0.40 a task, a light model), a check per goal and up to
+  three fixes per goal are agents the point above warns about. They are capped and counted in the estimate,
+  but what a whole Hands-off plan costs against one plain session is still unmeasured. If it turns out far
+  dearer, Guided becomes the default (one line, `DEFAULT_MODE` in `src/shared/mode.ts`).
 - **No benchmark spending without the author asking.** Reach conclusions from normal use: the receipt of
   every plan should say what it cost against its estimate.
 - **Accounts are the person's, through the companies' unmodified CLIs.** Agent Ship never holds a sign-in,
@@ -68,15 +90,18 @@ person at the right moment? If neither, it is plumbing, not the core.
 
 1. **Housekeeping (done 2026-11-30).** The lockfile is committed and CI installs with `npm ci`; a Linux test
    failure fails CI, as a Windows one does; macOS is tested in CI.
-2. **Run on a Mac.** Most people who use Claude Code are on macOS, and it has never been run there:
+2. **One real Hands-off plan** on a new small idea, in normal use: how many guesses the proxy answers and how
+   many the author would have answered the same, how often a fix makes a check pass, and the plan's whole cost
+   against its estimate. The design and results so far are in [`GOAL_BOARD_PLAN.md`](GOAL_BOARD_PLAN.md).
+3. **Run on a Mac.** Most people who use Claude Code are on macOS, and it has never been run there:
    process-tree killing, the hook command and Try it are written, not run. CI first (blocking once green),
    then one real run on a Mac.
-3. **Three to five real people.** Every judgement so far is the author's own. What matters most (the
+4. **Three to five real people.** Every judgement so far is the author's own. What matters most (the
    interview, the assumptions, pointing at the app) is proven only when someone else uses it without help.
    Needs an installer that does not frighten (Windows signing, Apple notarisation at $99 a year: the
    author's decision), a first-run check that a CLI is installed and signed in, and a way to send what went
    wrong.
-4. **The router, further:** carry on with the other company when one runs out of usage; remember what each
+5. **The router, further:** carry on with the other company when one runs out of usage; remember what each
    kind of task needed per project, across runs, and show on the receipt what routing saved against the top
    model everywhere; try Claude Code's advisor (`--advisor opus`) for Sonnet builders once it is known to work
    with a subscription sign-in.

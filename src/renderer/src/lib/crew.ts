@@ -1,4 +1,4 @@
-// Crew identity: a stable per-agent colour and a role-derived hat + badge.
+// Crew identity: a stable per-agent colour.
 // Distinct enough to tell six agents apart at 28px, on light or dark.
 
 export interface CrewColor {
@@ -17,22 +17,6 @@ export const CREW_COLORS: CrewColor[] = [
   { body: '#5FA3A6', dark: '#3C7174' } // teal
 ]
 
-export type HatKind = 'antenna' | 'visor' | 'beret' | 'cap' | 'headset' | 'crown'
-
-export interface RoleBadge {
-  code: string
-  color: string
-}
-
-export const ROLE_BADGES: Record<HatKind, RoleBadge> = {
-  antenna: { code: 'DEV', color: '#6B5B95' },
-  visor: { code: 'BE', color: '#5B7C99' },
-  beret: { code: 'FE', color: '#47614C' },
-  cap: { code: 'OPS', color: '#7D4553' },
-  headset: { code: 'QA', color: '#8B6134' },
-  crown: { code: 'ORCH', color: '#C15F3C' }
-}
-
 function hash(str: string): number {
   let h = 0
   for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0
@@ -41,20 +25,6 @@ function hash(str: string): number {
 
 export function colorFor(key: string): CrewColor {
   return CREW_COLORS[hash(key) % CREW_COLORS.length]
-}
-
-export function hatFor(role: string, isOrchestrator = false): HatKind {
-  if (isOrchestrator) return 'crown'
-  const r = (role || '').toLowerCase()
-  if (r.includes('qa') || r.includes('test')) return 'headset'
-  if (r.includes('devops') || r.includes('deploy') || r.includes('infra')) return 'cap'
-  if (r.includes('design') || r.includes('frontend') || r.includes('ui')) return 'beret'
-  if (r.includes('backend') || r.includes('api') || r.includes('server')) return 'visor'
-  return 'antenna'
-}
-
-export function badgeFor(role: string, isOrchestrator = false): RoleBadge {
-  return ROLE_BADGES[hatFor(role, isOrchestrator)]
 }
 
 export function truncate(str: string, n: number): string {

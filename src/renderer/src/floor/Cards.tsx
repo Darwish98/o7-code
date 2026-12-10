@@ -27,6 +27,8 @@ export interface FloorActions {
   watch: (sessionId: string) => void
   /** Open the project's plan map. */
   openPlan: (projectId: string) => void
+  /** Open the plan map with the project's app running next to it, to look at what was built. */
+  tryApp: (projectId: string) => void
 }
 
 /** The session to watch for this card: its own while open, or the step a running flow is on. */
@@ -123,6 +125,13 @@ export function Avatar({ item, size = 34, hovered }: { item: WorkItem; size?: nu
 export type Tone = 'needs' | 'bad' | 'run' | 'ok' | 'muted'
 
 /** The one line a card says about itself: the most useful fact for its lane. */
+/** How a finished goal check came out, in one line. */
+export function lookSignal(r: { total: number; pass: number; fail: number }): { tone: Tone; icon: IconName; text: string } {
+  if (r.pass === r.total) return { tone: 'ok', icon: 'shield', text: r.total === 1 ? 'It passes' : `All ${r.total} pass` }
+  if (r.fail) return { tone: 'bad', icon: 'x', text: `${r.fail} of ${r.total} failed` }
+  return { tone: 'muted', icon: 'eye', text: `${r.pass} of ${r.total} pass, the rest unsure` }
+}
+
 export function signalOf(item: WorkItem): { tone: Tone; icon: IconName; text: string } {
   const run = item.run
   const s = item.session
@@ -152,6 +161,8 @@ export function signalOf(item: WorkItem): { tone: Tone; icon: IconName; text: st
     if (v.state === 'failed') return { tone: 'bad', icon: 'alert', text: [`Failed at ${v.by}`, commits].filter(Boolean).join(' · ') }
     return { tone: 'muted', icon: 'branch', text: ['Unverified', commits].filter(Boolean).join(' · ') }
   }
+  const result = item.look?.result
+  if (result) return lookSignal(result)
   const landing = item.landRun ?? (run?.flowSlug === LAND_FLOW ? run : undefined)
   if (landing?.status === 'passed') return { tone: 'ok', icon: 'flag', text: 'Landed by Agent Ship' }
   return { tone: 'muted', icon: 'check', text: s && !run ? s.task || 'Finished' : item.subtitle }
@@ -237,7 +248,7 @@ export function WorkCard({ item, selected, projectName, actions, pr }: CardProps
   const dismiss = dismissable(item)
   const action = inReview ? <Btn primary icon="external" label="View PR" onClick={() => void window.open(pr!.url, '_blank')} /> : primaryAction(item, actions)
   // The playbook that did the work, when the title is what was asked of it.
-  const playbook = item.run && item.run.flowSlug !== LAND_FLOW && item.title !== item.run.blueprint.name ? item.run.blueprint.name : null
+  const playbook = item.run && !item.look && item.run.flowSlug !== LAND_FLOW && item.title !== item.run.blueprint.name ? item.run.blueprint.name : null
 
   return (
     <div
@@ -295,7 +306,16 @@ export function WorkCard({ item, selected, projectName, actions, pr }: CardProps
         )}
       </div>
 
-      <PipelineStrip stages={item.pipeline} compact />
+      {item.look ? (
+        // A look at the app: the goals it checks, not a build track it never runs.
+        <div className={`fc-look${item.lane === 'running' ? ' fc-look-live' : ''}`} aria-label="Goals it checks">
+          <Icon name="eye" size={12} />
+          {item.look.goals.length ? item.look.goals.slice(0, 10).map((g) => <span key={g} className="fc-look-goal">{g}</span>) : <span className="fc-look-goal">The whole app</span>}
+          {item.look.goals.length > 10 && <span className="fc-look-more">+{item.look.goals.length - 10}</span>}
+        </div>
+      ) : (
+        <PipelineStrip stages={item.pipeline} compact />
+      )}
 
       <p className={`fc-signal fc-tone-${signal.tone}`} title={signal.text}>
         <Icon name={signal.icon} size={13} />

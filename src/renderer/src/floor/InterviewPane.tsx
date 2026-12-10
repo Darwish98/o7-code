@@ -3,6 +3,7 @@ import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
 import { OptionPreview } from './OptionPreview'
 import { AssumptionList } from './AssumptionList'
 import { Pip } from '../components/Pip'
+import { Icon } from '../components/Icon'
 import { guessesOf, type AssumptionChange, type InterviewOption, type InterviewState, type PackageFile, type SectionState } from '../../../shared/interview'
 
 type Phase = 'intro' | 'chat' | 'preview'
@@ -282,17 +283,23 @@ export function InterviewPane({
               ))}
             </div>
           )}
-          <textarea
-            className="iv-input"
-            rows={3}
-            placeholder={ended ? 'This interview has ended.' : 'Your answer… (Ctrl+Enter to send)'}
-            value={draft}
-            disabled={!canAnswer}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void send(draft)
-            }}
-          />
+          <div className={`iv-compose${canAnswer ? '' : ' iv-compose-off'}`}>
+            <textarea
+              className="iv-input"
+              rows={2}
+              aria-label="Your answer"
+              placeholder={ended ? 'This interview has ended.' : options.length ? 'Or say it in your own words…' : 'Your answer…'}
+              value={draft}
+              disabled={!canAnswer}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void send(draft)
+              }}
+            />
+            <button type="button" className="btn btn-primary btn-sm iv-send" disabled={!canAnswer || !draft.trim()} onClick={() => void send(draft)} title="Send (Ctrl+Enter)">
+              <Icon name="arrow" size={13} /> Send
+            </button>
+          </div>
         </div>
 
         <div className="iv-plan" aria-label="Plan so far">
@@ -355,11 +362,6 @@ export function InterviewPane({
         {!ended && (
           <button type="button" className="btn" disabled={pending || !st?.turns} onClick={() => void enough()} title="The interviewer fills every remaining gap and marks what it assumed.">
             Enough, fill in the rest
-          </button>
-        )}
-        {!ended && (
-          <button type="button" className="btn btn-primary" disabled={pending || !draft.trim()} onClick={() => void send(draft)}>
-            Send
           </button>
         )}
         {(st?.buildable || ended) && (

@@ -11,6 +11,7 @@ import {
   type NodeChange,
   type ReactFlowInstance
 } from '@xyflow/react'
+import { ask } from '../components/Confirm'
 import '@xyflow/react/dist/style.css'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX } from 'react'
 import type { FlowSummary } from '../../../preload'
@@ -167,7 +168,7 @@ export function BlueprintEditor({ active }: { active: boolean }): JSX.Element {
 
   const removeFlow = useCallback(
     async (f: FlowSummary) => {
-      if (!window.confirm(`Delete the flow "${f.name}"? The file ${f.slug}.flow.json is removed from the repo.`)) return
+      if (!(await ask({ title: `Delete the flow "${f.name}"?`, body: `The file ${f.slug}.flow.json is removed from the repo.`, ok: 'Delete', danger: true }))) return
       await window.agentShip.deleteFlow(projectId, f.slug)
       await refreshFlows(projectId)
     },

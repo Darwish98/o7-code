@@ -274,7 +274,8 @@ export function settleKey(a: string): string {
 /** The assumptions that are still the interviewer's guesses. */
 export function guessesOf(assumptions: readonly string[], settled: readonly string[] = []): string[] {
   const mine = new Set(settled)
-  return assumptions.filter((a) => !mine.has(settleKey(a)))
+  // "✓": the interviewer wrote down that the person picked or confirmed it.
+  return assumptions.filter((a) => !/^\s*✓/.test(a) && !mine.has(settleKey(a)))
 }
 
 export type AssumptionChange =
@@ -387,6 +388,57 @@ const assumptionKey = (line: string): string => {
   return /^(A\d+)\b/.exec(plain)?.[1] ?? plain.toLowerCase()
 }
 
+/** "(chosen)" or "(chosen; a detail)": an agent's way of saying the person picked it. The "✓" says that instead. */
+const CHOSEN = /\s*\((?:chosen|picked|your choice|you chose)\s*(?:[;:,–—-]\s*([^()]*?))?\s*\)/gi
+
+/** Settled words compared loosely: a detail added in brackets, emphasis or end punctuation is not a different choice. */
+const loose = (s: string): string =>
+  s
+    .replace(/\([^()]*\)/g, ' ')
+    .replace(/[*_`"“”]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[.;:,]+$/, '')
+    .toLowerCase()
+const alike = (a: string, b: string): boolean => {
+  const x = loose(a)
+  const y = loose(b)
+  if (!x || !y) return false
+  return x === y || (Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x)))
+}
+
+/** A choice from a question ("Filter: **several tags combined**", or the question then the pick) that picked this knob's option. */
+function pickedKnob(choice: string, knob: Knob): boolean {
+  const picks = [...choice.matchAll(/\*\*(.+?)\*\*/g)]
+  const label = picks.at(-1)?.[1]
+  if (!label || !alike(label, knob.value)) return false
+  const named = /^([^:*]{1,60}):\s*\*\*/.exec(choice)
+  return !named || alike(named[1], knob.name)
+}
+
+/**
+ * An assumption line with "✓" when the person settled it: they ticked it (by its id and the option in use, however
+ * the planner worded it since), picked that option when asked, or an agent wrote that they chose it.
+ */
+export function markSettled(line: string, settled: readonly string[], choices: readonly string[] = []): string {
+  const m = /^(\s*[-*]\s+)(✓\s*)?([\s\S]*)$/.exec(line)
+  if (!m) return line
+  let said = false
+  const text = m[3].replace(CHOSEN, (_: string, more: string | undefined) => {
+    said = true
+    return more?.trim() ? ` (${more.trim()})` : ''
+  })
+  if (!text.trim()) return line
+  let mine = Boolean(m[2]) || said
+  if (!mine) {
+    const knob = assumptionKnob(text)
+    mine = knob
+      ? settled.some((k) => k.startsWith(`${knob.id}=`) && alike(k.slice(knob.id.length + 1), knob.value)) || choices.some((c) => pickedKnob(c, knob))
+      : settled.includes(settleKey(text))
+  }
+  return `${m[1]}${mine ? '✓ ' : ''}${text}`
+}
+
 export function compilePackage(
   sections: readonly SectionState[],
   assumptions: readonly string[],
@@ -394,7 +446,6 @@ export function compilePackage(
   choices: readonly string[] = [],
   settled: readonly string[] = []
 ): { files: PackageFile[]; warnings: string[] } {
-  const yours = new Set(settled)
   const files: PackageFile[] = []
   const warnings: string[] = []
   for (const doc of PLAN_TEMPLATE) {
@@ -406,12 +457,16 @@ export function compilePackage(
     for (const s of mine) {
       let body = withoutOwnHeading(s.content, s.title)
       if (doc.id === 'overview' && s.id === 'assumptions') {
-        // Only the assumptions the section does not already list (an agent may write the list into it too).
+        // "✓": the person settled it. The plan map reads the same mark on a knob. An agent may write the list into
+        // the section itself, so its lines are marked too, and only what it does not list is added.
+        body = body
+          .split('\n')
+          .map((l) => markSettled(l, settled, choices))
+          .join('\n')
         const said = new Set(body.split('\n').map((l) => assumptionKey(l.replace(/^\s*[-*]\s*/, ''))))
-        // "✓": the person settled it. The plan map reads the same mark on a knob.
         const list = assumptions
           .filter((a) => !said.has(assumptionKey(a)))
-          .map((a) => `- ${yours.has(settleKey(a)) ? '✓ ' : ''}${a}`)
+          .map((a) => markSettled(`- ${a}`, settled, choices))
           .join('\n')
         body = [body, list].filter(Boolean).join('\n\n')
       }

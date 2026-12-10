@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { pollWhileVisible } from '../lib/poll'
 import type { BranchInfo, FlowSummary, GitState } from '../../../preload'
 import { deriveFloor, sessionActivity, type BranchLite, type FloorModel, type SessionLite } from '../../../shared/floor'
 import type { World } from '../hooks/useAgentWorld'
@@ -75,10 +76,10 @@ export function useFloorData(active: boolean): FloorData {
       }
     }
     void all()
-    const timer = setInterval(() => void all(), POLL_MS)
+    const stop = pollWhileVisible(() => void all(), POLL_MS)
     return () => {
       cancelled = true
-      clearInterval(timer)
+      stop()
     }
   }, [active, roomKey, refreshRoom])
 

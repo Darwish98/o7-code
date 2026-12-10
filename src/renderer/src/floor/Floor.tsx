@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { pollWhileVisible } from '../lib/poll'
 import { LANES, type Lane, type WorkItem } from '../../../shared/floor'
 import { slugify } from '../../../shared/blueprint'
 import { isBuiltInFlow, LAND_FLOW, PATTERNS, PLAN_FLOW, PLAN_QA_FLOW, PLAN_TASK_FLOW } from '../../../shared/patterns'
@@ -25,6 +26,7 @@ import { PlanSetupDialog, type PlanSetupTarget } from './PlanSetupDialog'
 import { RemoveProjectDialog } from './RemoveProjectDialog'
 import { SetupCheck } from './SetupCheck'
 import { useFloorData } from './useFloorData'
+import { GoalBoard } from './GoalBoard'
 
 const LANE_META: Record<Lane, { title: string; blurb: string; empty: string }> = {
   needs: { title: 'Needs you', blurb: 'Blocked on a person, or failed', empty: 'All clear' },
@@ -58,6 +60,22 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
   const [removing, setRemoving] = useState<Room | null>(null)
 
   const [project, setProject] = useState<'all' | string>('all')
+  /** Your goals with their tasks (the default), or every card by stage. Remembered. */
+  const [view, setView] = useState<'goal' | 'stage'>(() => {
+    try {
+      return localStorage.getItem('agentship.boardView') === 'stage' ? 'stage' : 'goal'
+    } catch {
+      return 'goal'
+    }
+  })
+  const pickView = (v: 'goal' | 'stage'): void => {
+    setView(v)
+    try {
+      localStorage.setItem('agentship.boardView', v)
+    } catch {
+      /* not remembered, still switched */
+    }
+  }
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [dialog, setDialog] = useState<TaskDialogSpec | null>(null)
@@ -68,6 +86,8 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
   const [landingAll, setLandingAll] = useState<LandAllItem[] | null>(null)
   const [planSetup, setPlanSetup] = useState<PlanSetupTarget | null>(null)
   const [planMap, setPlanMap] = useState<string | null>(null)
+  /** The plan map opens with the app running, to look at what was built. */
+  const [planApp, setPlanApp] = useState(false)
   const [planDefaults, setPlanDefaults] = useState<{ base: string; test: string } | null>(null)
   // An empty project is asked what it should become, once per session.
   const offeredPlan = useRef(new Set<string>())
@@ -162,7 +182,14 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
         if (planned) return setPlanMap(planned[1])
         setSelectedId((cur) => (cur === id ? null : id))
       },
-      openPlan: (projectId) => setPlanMap(projectId),
+      openPlan: (projectId) => {
+        setPlanApp(false)
+        setPlanMap(projectId)
+      },
+      tryApp: (projectId) => {
+        setPlanApp(true)
+        setPlanMap(projectId)
+      },
       dismiss: (runId) => acknowledge(runId),
       editFlow: (item) => {
         const run = item.run
@@ -244,8 +271,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
         .then((list) => setPrs(new Map(list.map((p) => [`${p.projectId}:${p.branch}`, { url: p.url, number: p.number }]))))
         .catch(() => undefined)
     load()
-    const t = setInterval(load, 30_000)
-    return () => clearInterval(t)
+    return pollWhileVisible(load, 30_000)
   }, [active, landing])
 
   const register = async (room: Room): Promise<void> => {
@@ -328,14 +354,14 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
       } else if (e.key === 'n') {
         e.preventDefault()
         setNewTask(true)
-      } else if (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      } else if (view === 'stage' && (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         if (!order.length) return
         e.preventDefault()
         const at = order.findIndex((i) => i.id === selectedId)
         const step = e.key === 'j' || e.key === 'ArrowDown' ? 1 : -1
         const next = at < 0 ? (step > 0 ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, at + step))
         setSelectedId(order[next].id)
-      } else if (e.key === 'h' || e.key === 'l' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      } else if (view === 'stage' && (e.key === 'h' || e.key === 'l' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         // Jump to the same row of the neighbouring lane that has cards.
         const cur = order.find((i) => i.id === selectedId)
         const from = cur ? LANES.indexOf(cur.lane) : -1
@@ -353,7 +379,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, order, lanes, selectedId])
+  }, [active, order, lanes, selectedId, view])
 
   // --- derived numbers ---------------------------------------------------------
 
@@ -554,6 +580,18 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
               </button>
             </div>
           ) : (
+            <>
+            <div className="fl-view" role="group" aria-label="Board view">
+              <button type="button" className={view === 'goal' ? 'fl-view-on' : ''} aria-pressed={view === 'goal'} onClick={() => pickView('goal')} title="Your goals, each with its tasks and whether it is proven">
+                <Icon name="flag" size={13} /> By goal
+              </button>
+              <button type="button" className={view === 'stage' ? 'fl-view-on' : ''} aria-pressed={view === 'stage'} onClick={() => pickView('stage')} title="Every card by stage: needs you, running, ready to land, done">
+                <Icon name="board" size={13} /> By stage
+              </button>
+            </div>
+            {view === 'goal' ? (
+              <GoalBoard rooms={focusRoom ? [focusRoom] : railRooms} items={model.items} plans={plans} focused={Boolean(focusRoom)} query={query} actions={actions} />
+            ) : (
             <div className={`fl-lanes${selected ? ' fl-lanes-narrow' : ''}`}>
               {LANES.map((lane) => {
                 const meta = LANE_META[lane]
@@ -599,6 +637,8 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
                 )
               })}
             </div>
+            )}
+            </>
           )}
         </main>
 
@@ -640,7 +680,11 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
           projectName={roomById.get(planMap)?.name ?? 'Project'}
           run={planRunFor(planMap) ?? null}
           defaults={planDefaults}
-          onClose={() => setPlanMap(null)}
+          openApp={planApp}
+          onClose={() => {
+            setPlanMap(null)
+            setPlanApp(false)
+          }}
           onInterview={() => {
             setPlanSetup({ projectId: planMap, projectName: roomById.get(planMap)?.name ?? 'Project' })
             setPlanMap(null)

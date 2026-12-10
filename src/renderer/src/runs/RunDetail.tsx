@@ -102,7 +102,12 @@ export function RunDetail({ run, onSelectNode, inEditor, summarized }: Props): J
   // Waiting at a question gate: the builder asked something, and needs an answer, not an approval.
   const waitingAt = run.blueprint.nodes.find((n) => n.id === run.currentNodeId)
   const asking = waitingAt?.kind === 'gate' && Boolean(waitingAt.config.askOnly)
-  const steps = run.steps.filter((s) => !focus || s.nodeId === focus)
+  // A gate that stops only for a builder's question, and was asked none, did nothing: it is not a step to show.
+  const silent = (s: (typeof run.steps)[number]): boolean => {
+    const n = run.blueprint.nodes.find((x) => x.id === s.nodeId)
+    return n?.kind === 'gate' && n.config.askOnly === true && s.state === 'passed'
+  }
+  const steps = run.steps.filter((s) => (!focus || s.nodeId === focus) && !silent(s))
 
   return (
     <div className="rd">

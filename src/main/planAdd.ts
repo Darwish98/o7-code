@@ -35,6 +35,7 @@ const prompt = (task: string, plan: string): string =>
     ...PLAN_ITEM_FORMAT.split('\n').map((l) => `    ${l}`),
     '  Its Needs line names only the tasks it really builds on, ticked or not. If open tasks after it should wait for it,',
     '  add its number to their Needs lines. Never make tasks wait for each other in a loop.',
+    '  Its Covers line names the ONE goal it serves (a must-have M… or a signature moment D…), or says none.',
     '- If it changes what the product is (a new must-have, screen or rule), say so in a sentence in OVERVIEW.md or DESIGN.md.',
     '- If the request names a screenshot file, keep that exact path in the task text, so whoever builds it can look at it.',
     '',

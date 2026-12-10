@@ -102,11 +102,6 @@
     color 0.12s ease;
 }
 
-.rail-theme {
-  margin-top: auto;
-  padding: 9px 2px;
-}
-
 .rail-btn:hover {
   color: var(--text);
   background: var(--surface-alt);

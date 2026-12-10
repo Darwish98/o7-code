@@ -300,6 +300,10 @@ export interface NewTaskExtras {
   size?: string
   /** Marks it as a fix from this try-out. Goes on the kind and size line, so it needs one of them. */
   polishRound?: number
+  /** The goals it delivers (M1 …, D1 …), written on its Covers line. */
+  covers?: readonly string[]
+  /** The assumptions it depends on (A1 …), written on its Rests on line. */
+  restsOn?: readonly string[]
 }
 
 export function addTask(text: string, title: string, doneWhen: string, needs: readonly string[], extras: NewTaskExtras = {}): { text: string; id: string } {
@@ -310,6 +314,10 @@ export function addTask(text: string, title: string, doneWhen: string, needs: re
   const item = [`- [ ] ${id}. **${oneLine(title).replace(/[.:]+$/, '')}.**${oneLine(extras.detail) ? ` ${oneLine(extras.detail)}` : ''}`]
   if (doneWhen.trim()) item.push(`${DETAIL_INDENT}Done when: ${oneLine(doneWhen)}`)
   if (oneLine(extras.inApp)) item.push(`${DETAIL_INDENT}In the app: ${oneLine(extras.inApp)}`)
+  const covers = (extras.covers ?? []).filter((c) => /^[MD]\d{1,3}$/.test(c))
+  if (covers.length) item.push(`${DETAIL_INDENT}Covers: ${covers.join(', ')}`)
+  const rests = (extras.restsOn ?? []).filter((c) => /^A\d{1,3}$/.test(c))
+  if (rests.length) item.push(`${DETAIL_INDENT}Rests on: ${rests.join(', ')}`)
   const labels = [extras.kind && `Kind: ${oneLine(extras.kind)}`, extras.size && `Size: ${oneLine(extras.size)}`, extras.polishRound && (extras.kind || extras.size) && `From: try-out ${extras.polishRound}`].filter(Boolean)
   if (labels.length) item.push(`${DETAIL_INDENT}${labels.join(' · ')}`)
   item.push(`${DETAIL_INDENT}Needs: ${needs.length ? needs.join(', ') : 'none'}`)

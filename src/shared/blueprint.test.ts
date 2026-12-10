@@ -235,8 +235,8 @@ describe('run planning helpers', () => {
       expect(write.config.access).toBe('edit')
       expect(write.config.prompt).toContain('{{idea}}')
       // For a genuinely new project: the actionable list, and the fuller
-      // record behind it, generically named (not this project's own
-      // PLATFORM_PLAN/FLOOR_DESIGN, which are agent-ship's own names).
+      // record behind it, generically named (not agent-ship's own
+      // planning file names).
       expect(write.config.prompt).toContain(PLAN_FILE)
       expect(write.config.prompt).toContain(OVERVIEW_FILE)
       expect(write.config.prompt).toContain(DESIGN_FILE)

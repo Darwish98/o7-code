@@ -15,8 +15,7 @@
 //           the creative director's concepts (the recommended one is picked), the planner's pass, then
 //           the run at Balanced quality with trying out and polish. --limit sets the work limit.
 //           --quality fast|balanced|best, --test "<command>" (default npm test), --work <folder> to choose
-//           where it happens, --json <file> for a machine-readable summary (what scripts/bench.mjs reads).
-//           For comparing with one Claude session: scripts/bench.mjs.
+//           where it happens, --json <file> for a machine-readable summary.
 //   chain   three tasks that each need the one before: built in one session unless
 //           AGENT_SHIP_GROUP_TASKS=0, to compare the two
 //   fail    an existing repo: a task that cannot pass blocks its dependent, the rest land
@@ -645,6 +644,27 @@ try {
     }
   }
   await watch()
+  // Fixes the try-out suggests wait for the person: as a person who wants it good, take every one, up to two rounds.
+  for (let round = 0; JOURNEY === 'idea' && round < 2 && state.qa?.status === 'review' && state.qa.suggested?.length; round++) {
+    console.log(`--- the try-out suggests:\n${state.qa.suggested.map((f) => `  ${f.title}${f.goal ? ` (${f.goal})` : ''}: ${f.doneWhen}`).join('\n')}`)
+    const picked = await evalJs(`window.agentShip.reviewFixes(${JSON.stringify(state.projectId)}, ${JSON.stringify(state.qa.suggested.map((_, i) => i))})`)
+    check(picked?.ok, `the suggested fixes join the plan${picked?.ok ? '' : `: ${picked?.error}`}`)
+    if (!picked?.ok) break
+    await sleep(3000)
+    await watch()
+  }
+  if (JOURNEY === 'idea') {
+    // What the goal board is for: what the builders guessed, what each goal's check saw, and how fixes went.
+    const builds = await evalJs(`window.agentShip.listRuns().then(l => l.filter(r => r.events[0]?.flowSlug === '__plantask__').map(r => ({ runId: r.runId, builds: r.events.filter(e => e.type === 'node.started' && e.nodeId === 'build').length, reviews: r.events.filter(e => e.type === 'gate.result' && e.nodeId === 'review').map(e => e.pass) })))`)
+    const attempts = Object.fromEntries(builds.map((b) => [b.runId, b]))
+    summary.guesses = state.tasks.map((t) => ({ id: t.id, title: t.title, guesses: t.guesses ?? [] }))
+    summary.attempts = state.tasks.map((t) => ({ id: t.id, title: t.title, status: t.status, tries: t.tries ?? 1, ...(attempts[t.runId] ?? {}) }))
+    const all = state.tasks.flatMap((t) => t.guesses ?? [])
+    console.log(`--- guesses: ${all.length} from ${state.tasks.filter((t) => t.guesses?.length).length} of ${state.tasks.length} tasks`)
+    for (const t of state.tasks) for (const g of t.guesses ?? []) console.log(`  task ${t.id}: ${g.decision}: ${g.chosen} | ${g.others.join(' | ')}`)
+    console.log(`--- goal checks:\n${Object.entries(state.qa?.checks ?? {}).map(([id, c]) => `  ${id} ${c.verdict}: ${c.saw}`).join('\n') || '  none'}`)
+    console.log(`--- builds per task:\n${summary.attempts.map((a) => `  ${a.id} ${a.title}: ${a.status}, ${a.builds ?? '?'} build pass(es), review ${JSON.stringify(a.reviews ?? [])}, tries ${a.tries}`).join('\n')}`)
+  }
   // Tests that fail on GitHub: nothing merges, and the person is told.
   if (JOURNEY === 'failpr') {
     if (state.status === 'running') await waitFor(async () => (await planState()).status !== 'running', 240000)
@@ -786,7 +806,7 @@ try {
       seconds: Math.round((Date.now() - summary.startedAt) / 1000),
       failures,
       status: st?.status ?? null,
-      tasks: (st?.tasks ?? []).map((t) => ({ id: t.id, title: t.title, status: t.status, costUsd: t.costUsd, tokens: t.tokens, model: t.model, reason: t.reason })),
+      tasks: (st?.tasks ?? []).map((t) => ({ id: t.id, title: t.title, status: t.status, costUsd: t.costUsd, tokens: t.tokens, model: t.model, reason: t.reason, tries: t.tries, guesses: t.guesses ?? [] })),
       qa: st?.qa ?? null,
       planUsd: st ? st.tasks.reduce((s, t) => s + t.costUsd, 0) + (st.qa?.spentUsd ?? 0) : 0,
       usageWaits: waits.length

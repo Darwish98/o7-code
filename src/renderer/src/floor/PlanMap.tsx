@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { CheckGoals } from './GoalBoard'
+import { ask } from '../components/Confirm'
+import { DEFAULT_MODE, MODE_META, modeSettings, parseMode, RUN_MODES, type RunMode } from '../../../shared/mode'
 import { addTask, analyzeGraph, applyNeeds, editTask, normalizePlan, parsePlan, removeTask, type PlanTask, type TaskEdit } from '../../../shared/planGraph'
 import { defaultAfterBuild, landedOf, lookRounds, parseAfterBuild, SHIP_SCORE, spentOf, statusLine, tokensOf, type AfterBuild, type LandVia, type PlanRunState, type TaskRun, type TaskStatus } from '../../../shared/planRun'
 import { estimateLine, estimatePlan, limitTooLow, suggestedLimit, typicalTaskUsd } from '../../../shared/estimate'
 import { askedFor, blastRadius, parseKnobs, setKnob, type Knob } from '../../../shared/knobs'
+import { goalOf, mixedNote } from '../../../shared/goals'
 import { parseQuality, type Quality } from '../../../shared/router'
 import { formatUsd } from '../../../shared/runs'
 import { Icon, type IconName } from '../components/Icon'
@@ -78,7 +82,8 @@ export function PlanMap({
   onClose,
   onInterview,
   onOpenRun,
-  onStartOver
+  onStartOver,
+  openApp = false
 }: {
   projectId: string
   projectName: string
@@ -89,6 +94,8 @@ export function PlanMap({
   onOpenRun: (key: string) => void
   /** The plan was started over: whatever is shown of its old run is gone. */
   onStartOver: () => void
+  /** Open with the project's app already running next to the plan. */
+  openApp?: boolean
 }): JSX.Element {
   const [text, setText] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
@@ -103,7 +110,9 @@ export function PlanMap({
   const [raise, setRaise] = useState('')
   const [parallel, setParallel] = useState(2)
   const [quality, setQuality] = useState<Quality>(run?.quality ?? 'balanced')
-  const [afterBuild, setAfterBuild] = useState<AfterBuild>(run?.afterBuild ?? defaultAfterBuild(run?.quality ?? 'balanced'))
+  /** How much the person hands over, remembered per project. Its presets fill the settings below, which can still be changed. */
+  const [mode, setModeState] = useState<RunMode>(() => run?.mode ?? parseMode(localStorage.getItem(`agentship.mode.${projectId}`)) ?? DEFAULT_MODE)
+  const [afterBuild, setAfterBuild] = useState<AfterBuild>(run?.afterBuild ?? (run ? defaultAfterBuild(run.quality ?? 'balanced') : modeSettings(mode).afterBuild))
   const [access, setAccess] = useState<{ ok: boolean; code?: string; reason?: string } | null>(null)
   const [repoName, setRepoName] = useState(projectName.replace(/[^A-Za-z0-9._-]+/g, '-'))
   const asked = useRef(false)
@@ -113,7 +122,16 @@ export function PlanMap({
   const [trial, setTrial] = useState<{ knob: string; value: string } | null>(null)
   const [flipping, setFlipping] = useState('')
   /** The project's own app, running next to the plan. */
-  const [showApp, setShowApp] = useState(false)
+  const [showApp, setShowApp] = useState(openApp)
+  /** Check each goal as soon as its own tasks land. Off unless chosen: each check uses a look. */
+  const [checkGoals, setCheckGoals] = useState(run?.checkGoals ?? (run ? false : modeSettings(mode).checkGoals))
+  const setMode = (m: RunMode): void => {
+    setModeState(m)
+    localStorage.setItem(`agentship.mode.${projectId}`, m)
+    const s = modeSettings(m)
+    setAfterBuild(s.afterBuild)
+    setCheckGoals(s.checkGoals)
+  }
   /** The tasks that built the part of the app being pointed at. */
   const [pointed, setPointed] = useState<string[]>([])
   const onPointed = useCallback((ids: string[]) => setPointed((p) => (p.join() === ids.join() ? p : ids)), [])
@@ -274,7 +292,7 @@ export function PlanMap({
 
   /** Every task back to not done and any old run forgotten: the plan builds again from task 1. */
   async function startOver(): Promise<void> {
-    if (!window.confirm('Start this plan over? Every task is unticked and the old run’s progress is dropped, so it builds again from task 1. The code already in the project stays.')) return
+    if (!(await ask({ title: 'Start this plan over?', body: 'Every task is unticked and the old run is dropped, so it builds again from task 1. The code already in the project stays.', ok: 'Start over', danger: true }))) return
     setBusy(true)
     setError('')
     await window.agentShip.startOverPlan(projectId)
@@ -288,7 +306,7 @@ export function PlanMap({
     if (!defaults) return
     setBusy(true)
     setError('')
-    const r = await window.agentShip.startPlanRun({ projectId, base: defaults.base, test: test.trim(), landVia: via, parallel, limitUsd: Number(limit) || 0, quality, afterBuild })
+    const r = await window.agentShip.startPlanRun({ projectId, base: defaults.base, test: test.trim(), landVia: via, parallel, limitUsd: Number(limit) || 0, quality, afterBuild, checkGoals, mode })
     setBusy(false)
     if (!r.ok) setError(r.error)
   }
@@ -303,7 +321,9 @@ export function PlanMap({
   }
 
   // What this plan will probably cost at the chosen quality, before anything is approved.
-  const estimate = useMemo(() => estimatePlan(tasks, quality, run, afterBuild), [tasks, quality, run, afterBuild])
+  // Goals with their own row, and the foundation's goals together: about one check each.
+  const checked = useMemo(() => new Set(tasks.filter((t) => !t.done).map((t) => goalOf(t)).filter((s) => s !== 'other' && !s.startsWith('D'))).size, [tasks])
+  const estimate = useMemo(() => estimatePlan(tasks, quality, run, afterBuild, checkGoals ? { goals: checked, fix: mode === 'hands-off' } : undefined), [tasks, quality, run, afterBuild, checkGoals, checked, mode])
   // The limit offered is what this plan needs to finish and be tried out, not one figure for every plan.
   const limit = typedLimit || String(suggestedLimit(estimate) || 10)
   const tooLow = limitTooLow(estimate, Number(limit) || 0)
@@ -318,7 +338,7 @@ export function PlanMap({
     : run
       ? statusLine(run)
       : tasks.length
-        ? `${tasks.length} task${tasks.length === 1 ? '' : 's'}. Nothing runs until you approve.`
+        ? [`${tasks.length} task${tasks.length === 1 ? '' : 's'}. Nothing runs until you approve.`, mixedNote(tasks)].filter(Boolean).join(' ')
         : 'No tasks yet.'
   const blockedByAccess = via === 'pr' && !run && !access?.ok
 
@@ -375,7 +395,7 @@ export function PlanMap({
         <PipBadge state={pip.state} tone={pip.tone} size={44} />
         <div className="pm-title">
           <h2>{projectName}</h2>
-          <p className={`pm-status${graph.cycle ? ' pm-status-bad' : ''}`} role="status">
+          <p className={`pm-status${graph.cycle ? ' pm-status-bad' : ''}`} role="status" title={line}>
             {line}
           </p>
         </div>
@@ -388,6 +408,7 @@ export function PlanMap({
         <button type="button" className={`btn btn-ghost${showApp ? ' pm-app-on' : ''}`} aria-pressed={showApp} title="Run your app here, and point at any part of it to see why it is there" onClick={() => setShowApp((v) => !v)}>
           <Icon name="eye" size={14} /> Try it
         </button>
+        {!live && <CheckGoals run={run} projectId={projectId} onError={setError} size="md" />}
         {!live && (run || tasks.some((t) => t.done)) && (
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void startOver()} title="Untick every task and drop the old run, so the plan builds again from task 1">
             <Icon name="retry" size={14} /> Start over
@@ -399,6 +420,18 @@ export function PlanMap({
         </button>
       </header>
 
+      {(!run || run.status === 'finished') && open.length > 0 && (
+        <div className="pm-mode">
+          <div className="pm-seg" role="group" aria-label="How much you hand over">
+            {RUN_MODES.map((m) => (
+              <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? 'pm-seg-on' : ''} title={MODE_META[m].line} onClick={() => setMode(m)}>
+                {MODE_META[m].label}
+              </button>
+            ))}
+          </div>
+          <span className="pm-mode-line">{MODE_META[mode].line}</span>
+        </div>
+      )}
       {(!run || run.status === 'finished') && open.length > 0 && (
         <div className="pm-settings">
           <div className="pm-seg" role="group" aria-label="Where finished work lands">
@@ -437,6 +470,10 @@ export function PlanMap({
                 </option>
               ))}
             </select>
+          </label>
+          <label className="pm-check" title="An agent uses the app to check each goal in your words as soon as its tasks have landed, not only at the end. Each check uses some of your usage, so it is off unless you turn it on.">
+            <input type="checkbox" checked={checkGoals} onChange={(e) => setCheckGoals(e.target.checked)} />
+            Check each goal as it lands
           </label>
           <label title="What the work would cost at API prices. On a Pro or Max plan you are not charged this: it caps how much work the run does, and the work uses your plan's allowance.">
             Work limit ($, API prices)
@@ -489,9 +526,16 @@ export function PlanMap({
           tried={Object.fromEntries((preview?.changes ?? []).map((c) => [c.id, c.to]))}
           busy={Boolean(flipping)}
           onTry={(knob, value) => {
-            if (live) return setError('Stop the plan first: a decision can only change while nothing is building.')
             setError('')
-            setTrial(knobs.find((k) => k.id === knob)?.value === value ? null : { knob, value })
+            const k = knobs.find((x) => x.id === knob)
+            // The option already in use, on a guess: the person confirms it. Free, the plan does not change, so a run may go on.
+            if (k?.value === value) {
+              setTrial(null)
+              if (!k.settled) void window.agentShip.keepKnob(projectId, knob).then((r) => (r.ok ? loadDocs() : setError(r.error)))
+              return
+            }
+            if (live) return setError('Stop the plan first: a decision can only change while nothing is building.')
+            setTrial({ knob, value })
           }}
         />
       )}
@@ -655,6 +699,11 @@ export function PlanMap({
                   </p>
                 )}
                 <div className="pm-side-actions">
+                  {currentRun.waitsForYou && (
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => void window.agentShip.approveLanding(projectId, currentRun.key)} title="It was built and reviewed: merge it into the project">
+                      <Icon name="check" size={13} /> Land it
+                    </button>
+                  )}
                   {(currentRun.status === 'failed' || currentRun.status === 'attention') && (
                     <button type="button" className="btn btn-primary btn-sm" onClick={() => void window.agentShip.retryPlanTask(projectId, currentRun.key)}>
                       <Icon name="retry" size={13} /> Try again
@@ -691,16 +740,35 @@ export function PlanMap({
   )
 }
 
-/** A row of the plan's knobs: each decision it rests on, with its options. Choosing one shows what it would touch. */
+/**
+ * The decisions the plan rests on. Guesses show with their options, since they wait for the person; the ones the
+ * person already made fold into one button, so a long list does not push the plan off the screen.
+ */
 function KnobStrip({ knobs, tried, busy, onTry }: { knobs: Knob[]; tried: Record<string, string>; busy: boolean; onTry: (knob: string, value: string) => void }): JSX.Element {
+  const [all, setAll] = useState(false)
   const guessed = knobs.filter((k) => !k.settled).length
+  const mine = knobs.length - guessed
+  // One being tried stays open, so the person sees what they picked.
+  const shown = knobs.filter((k) => all || !k.settled || k.id in tried)
   return (
     <div className="pm-knobs" role="group" aria-label="Decisions this plan rests on">
-      <span className="pm-knobs-label" title="A tick is your choice; the rest were guessed for you. Flip one to see what it would change, before anything is written.">
+      <span className="pm-knobs-label" title="A tick is your choice; the rest were guessed for you. Click a guess's highlighted option to keep it, or another to see what it would change.">
         <Icon name="layers" size={13} /> Decisions
         {guessed > 0 && <span className="pm-knobs-guessed">{guessed} guessed</span>}
       </span>
-      {knobs.map((k) => (
+      {mine > 0 && (
+        <button
+          type="button"
+          className="pm-knobs-mine"
+          aria-expanded={all}
+          onClick={() => setAll((v) => !v)}
+          title={all ? 'Fold the decisions you made' : knobs.filter((k) => k.settled).map((k) => `${k.name}: ${k.value}`).join('\n')}
+        >
+          <Icon name="check" size={11} strokeWidth={3} /> {mine} yours
+          <Icon name="chevron" size={11} className={all ? 'pm-knobs-open' : ''} />
+        </button>
+      )}
+      {shown.map((k) => (
         <span key={k.id} className={`pm-knob${k.settled ? ' pm-knob-mine' : ''}`}>
           <span className="pm-knob-name" title={`${k.id}: ${k.settled ? 'your choice' : 'guessed for you'}`}>
             {k.settled ? <Icon name="check" size={11} strokeWidth={3} /> : <span className="pm-knob-q">?</span>}
@@ -712,7 +780,7 @@ function KnobStrip({ knobs, tried, busy, onTry }: { knobs: Knob[]; tried: Record
               const trying = tried[k.id] === o
               const on = k.id in tried ? trying : k.value === o
               return (
-                <button key={o} type="button" disabled={busy} aria-pressed={on} className={`${on ? 'pm-seg-on' : ''}${trying ? ' pm-seg-try' : ''}`} onClick={() => onTry(k.id, o)}>
+                <button key={o} type="button" disabled={busy} aria-pressed={on} title={o} className={`${on ? 'pm-seg-on' : ''}${trying ? ' pm-seg-try' : ''}`} onClick={() => onTry(k.id, o)}>
                   {o}
                 </button>
               )

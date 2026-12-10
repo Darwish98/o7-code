@@ -194,7 +194,7 @@ export function listSessions(limit = 60): SessionSummary[] {
   const root = projectsDir()
   if (!fs.existsSync(root)) return []
 
-  const files: string[] = []
+  const files: { file: string; mtimeMs: number; size: number }[] = []
   for (const dir of fs.readdirSync(root)) {
     const dirPath = path.join(root, dir)
     let entries: string[]
@@ -205,17 +205,37 @@ export function listSessions(limit = 60): SessionSummary[] {
       continue
     }
     for (const entry of entries) {
-      if (entry.endsWith('.jsonl')) files.push(path.join(dirPath, entry))
+      if (!entry.endsWith('.jsonl')) continue
+      const file = path.join(dirPath, entry)
+      try {
+        const st = fs.statSync(file)
+        files.push({ file, mtimeMs: st.mtimeMs, size: st.size })
+      } catch {
+        // Removed between the listing and now.
+      }
     }
   }
 
+  // Newest first, and only as many as are shown: reading every transcript every few seconds held the whole app up
+  // (hundreds of files, over a second of reading on the main process each time).
+  files.sort((a, b) => b.mtimeMs - a.mtimeMs)
   const sessions: SessionSummary[] = []
-  for (const file of files) {
-    const summary = summarizeFile(file)
+  for (const f of files) {
+    if (sessions.length >= limit) break
+    const summary = cachedSummary(f)
     if (summary && !summary.isSidechain) sessions.push(summary)
   }
+  return sessions
+}
 
-  return sessions.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
+/** A transcript's summary, read again only when the file changed. */
+const summaries = new Map<string, { mtimeMs: number; size: number; summary: SessionSummary | null }>()
+function cachedSummary(f: { file: string; mtimeMs: number; size: number }): SessionSummary | null {
+  const known = summaries.get(f.file)
+  if (known && known.mtimeMs === f.mtimeMs && known.size === f.size) return known.summary
+  const summary = summarizeFile(f.file)
+  summaries.set(f.file, { mtimeMs: f.mtimeMs, size: f.size, summary })
+  return summary
 }
 
 const transcriptPaths = new Map<string, string>()
@@ -243,11 +263,25 @@ export function findTranscript(sessionId: string): string | null {
  * transcript is tens of MB, and the view keeps the latest steps anyway (its
  * plan and files are read from that same window, so very old ones drop off).
  */
+/** The last view read, kept while its transcript has not changed: Live asks every second or two. */
+let lastMind: { file: string; size: number; mtimeMs: number; maxBytes: number; view: MindView } | null = null
+
 export function readMind(sessionId: string, maxBytes = 2 * 1024 * 1024): MindView {
   const file = findTranscript(sessionId)
   if (!file) return parseMind([], sessionId)
   try {
-    const size = fs.statSync(file).size
+    const st = fs.statSync(file)
+    if (lastMind && lastMind.file === file && lastMind.size === st.size && lastMind.mtimeMs === st.mtimeMs && lastMind.maxBytes === maxBytes) return lastMind.view
+    const view = { ...readMindFrom(file, st.size, sessionId, maxBytes), rev: `${st.size}:${st.mtimeMs}` }
+    lastMind = { file, size: st.size, mtimeMs: st.mtimeMs, maxBytes, view }
+    return view
+  } catch {
+    return parseMind([], sessionId)
+  }
+}
+
+function readMindFrom(file: string, size: number, sessionId: string, maxBytes: number): MindView {
+  try {
     const from = Math.max(0, size - maxBytes)
     const fd = fs.openSync(file, 'r')
     try {

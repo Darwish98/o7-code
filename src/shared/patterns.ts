@@ -492,7 +492,7 @@ const AUTOPILOT: Blueprint = {
     {
       // Free unless the builder ended with QUESTION: then the run waits for a person, and the
       // answer goes back to the same builder session. Its cap is how many questions one run may ask.
-      id: 'ask', kind: 'gate', label: 'Question for you?', position: at(1.5), budget: { maxRetries: 6 },
+      id: 'ask', kind: 'gate', label: 'If the builder asks', position: at(1.5), budget: { maxRetries: 6 },
       config: { check: 'human', askOnly: true, command: '', instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
     },
     {
@@ -592,6 +592,13 @@ const TASK_BUILD_SYSTEM = [
   'where it lives, how to use or extend it, and what you verified and how (what you saw in the browser, too). Later',
   'tasks are told exactly this. If you fixed a mistake this project could make again, add one rule to',
   'planning/LESSONS.md.',
+  '',
+  'Decisions the plan left open: when you had to decide something a person will notice in the product (what it does,',
+  'what it shows, how it behaves; not code structure or naming) and planning/OVERVIEW.md, planning/DIRECTION.md and',
+  'your task do not settle it, build on your best choice and add one line per decision after your handoff, at most',
+  'three: `GUESS: <the decision, in product words>: <what you built> | <a real alternative> | <another>`. For example',
+  '`GUESS: Shared lists are: read-only | editable by anyone with the link`. A decision the Assumptions in OVERVIEW.md',
+  'already settle is not a guess. No open decisions: no GUESS lines. A guess never stops you.',
   '',
   'If you cannot go on without a decision only a person can make, stop cleanly and end your reply with one line',
   'that starts `QUESTION:`; do not tick the task. The answer comes back to this same session.',
@@ -708,7 +715,7 @@ export function buildTaskBlueprint(o: TaskBuildOptions = {}): Blueprint {
       trigger(),
       build,
       {
-        id: 'ask', kind: 'gate', label: 'Question for you?', position: at(1.5), budget: { maxRetries: 6 },
+        id: 'ask', kind: 'gate', label: 'If the builder asks', position: at(1.5), budget: { maxRetries: 6 },
         config: { check: 'human', askOnly: true, command: '', instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
       },
       {
@@ -766,6 +773,15 @@ const QA_PROMPT = [
   'moments, then finish. Each task is small enough for one agent in one session and concrete (name the screen, file',
   'or behaviour), with a "doneWhen" a test can check and an "inApp" saying what a person will see. Give each a kind',
   '(polish, ui, feature, integration, or mechanical for a rote fix) and a size (S or M: anything bigger is two tasks).',
+  'Give each task the goal it fixes in "goal": a must-have (M1, M2 …) or a signature moment (D1 …), or "none".',
+  '',
+  "Then check each goal in the person's own words: the must-haves in planning/OVERVIEW.md are M1, M2 … in their",
+  'order, the signature moments in planning/DIRECTION.md are D1, D2 … Leave out any marked (dropped). For each, in',
+  '"goals": "pass" only when you did it in the running app and it held, exactly as written; "fail" when it did not;',
+  '"unsure" when you could not try it. "saw" is one plain sentence of what you saw, for the person.',
+  'A goal holds only where the whole product must work: if "Done when" in OVERVIEW.md names a phone width, keyboard',
+  'alone, reduced motion or the like, try each goal there too, and fail it if it breaks there, saying where in "saw".',
+  '{{focus}}',
   '',
   'Reply only with the JSON the schema asks for. "summary" is three sentences at most, for the person who asked for',
   'this product: how it is now, and what the next round would change.'
@@ -792,13 +808,27 @@ const QA_SCHEMA = JSON.stringify({
           doneWhen: { type: 'string' },
           inApp: { type: 'string' },
           kind: { type: 'string', enum: ['polish', 'ui', 'feature', 'integration', 'mechanical'] },
-          size: { type: 'string', enum: ['S', 'M'] }
+          size: { type: 'string', enum: ['S', 'M'] },
+          goal: { type: 'string' }
         },
-        required: ['title', 'detail', 'doneWhen', 'inApp', 'kind', 'size']
+        required: ['title', 'detail', 'doneWhen', 'inApp', 'kind', 'size', 'goal']
+      }
+    },
+    goals: {
+      type: 'array',
+      maxItems: 40,
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          verdict: { type: 'string', enum: ['pass', 'fail', 'unsure'] },
+          saw: { type: 'string' }
+        },
+        required: ['id', 'verdict', 'saw']
       }
     }
   },
-  required: ['verdict', 'scores', 'summary', 'tasks']
+  required: ['verdict', 'scores', 'summary', 'tasks', 'goals']
 })
 
 /** What a look at the product may run: the app itself, never anything that changes the project. */
@@ -824,7 +854,8 @@ export function buildQaBlueprint(o: { quality?: Quality; maxTasks: number }): Bl
     inputs: [
       { name: 'plan', label: 'Plan file', required: true },
       { name: 'previous', label: 'Earlier looks', required: false },
-      { name: 'maxTasks', label: 'Most tasks', required: true }
+      { name: 'maxTasks', label: 'Most tasks', required: true },
+      { name: 'focus', label: 'One goal only', required: false }
     ],
     nodes: [trigger(), look],
     edges: [edge('start', 'qa', 'control')]

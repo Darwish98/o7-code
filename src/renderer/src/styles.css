@@ -231,6 +231,36 @@ body,
   background: var(--surface-alt);
 }
 
+.btn-danger {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: #fff;
+}
+
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+/* ask(): the app's own confirmation, in place of the browser's. */
+.ask {
+  z-index: 300;
+}
+
+.ask-box {
+  width: 380px;
+}
+
+.ask-box h3 {
+  margin-bottom: 6px;
+}
+
+.ask-body {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
 .btn-sm {
   padding: 4px 9px;
   font-size: 11.5px;
@@ -357,9 +387,6 @@ body,
 /* Working is shown in place - a slow breath plus a pulse ring radiating off
    the sprite - rather than by pacing the room, so a busy crew doesn't read
    as a screensaver. */
-.agent-node.is-live .agent-sprite {
-  animation: agent-breathe 3.4s ease-in-out infinite;
-}
 
 @keyframes agent-pulse-ring {
   0% {
@@ -403,16 +430,6 @@ body,
   align-items: center;
   gap: 1px;
   margin-top: 2px;
-}
-
-.role-chip {
-  font-family: var(--font-mono);
-  font-size: 7.5px;
-  font-weight: 800;
-  text-transform: uppercase;
-  color: #fff;
-  padding: 0 4px;
-  border-radius: 4px;
 }
 
 .modal {

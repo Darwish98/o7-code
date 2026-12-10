@@ -244,7 +244,11 @@ const api = {
   /** One small, cheap call: which tasks depend on which. Falls back to file order. */
   inferPlanNeeds: (projectId: string, text: string): Promise<{ needs: Record<string, string[]>; inferred: boolean; costUsd: number } | null> => ipcRenderer.invoke('plan:infer', { projectId, text }),
   listPlanRuns: (): Promise<PlanRunState[]> => ipcRenderer.invoke('planRun:list'),
-  startPlanRun: (a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number; quality?: 'fast' | 'balanced' | 'best'; afterBuild?: 'off' | 'suggest' | 'auto' }): Promise<{ ok: true; state: PlanRunState } | { ok: false; error: string }> => ipcRenderer.invoke('planRun:start', a),
+  startPlanRun: (a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number; quality?: 'fast' | 'balanced' | 'best'; afterBuild?: 'off' | 'suggest' | 'auto'; checkGoals?: boolean; mode?: 'hands-off' | 'guided' | 'hands-on' }): Promise<{ ok: true; state: PlanRunState } | { ok: false; error: string }> => ipcRenderer.invoke('planRun:start', a),
+  /** Every goal checked now, in the running app: one look, for a run that is not building. */
+  checkGoalsNow: (projectId: string): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke('plan:checkGoalsNow', projectId),
+  /** Hands-on: land a task that was built and reviewed. */
+  approveLanding: (projectId: string, key: string): Promise<boolean> => ipcRenderer.invoke('planRun:approveLanding', { projectId, key }),
   reviewFixes: (projectId: string, picks: number[]): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('planRun:reviewFixes', { projectId, picks }),
   stopPlanRun: (projectId: string): Promise<void> => ipcRenderer.invoke('planRun:stop', projectId),
   resumePlanRun: (projectId: string, limitUsd?: number): Promise<void> => ipcRenderer.invoke('planRun:resume', projectId, limitUsd),
@@ -256,7 +260,20 @@ const api = {
     ipcRenderer.invoke('plan:addTask', { projectId, task, shot }),
   /** The documents a plan rests on: OVERVIEW (its knobs and must-haves) and DIRECTION (its signature moments). */
   readPlanDocs: (projectId: string): Promise<{ overview: string; direction: string } | null> => ipcRenderer.invoke('plan:docs', projectId),
+  /** Drops a goal: struck through in the plan documents, and its own tasks that have not started leave the plan. */
+  dropGoal: (projectId: string, goal: string): Promise<{ ok: true; removed: string[] } | { ok: false; error: string }> => ipcRenderer.invoke('plan:dropGoal', { projectId, goal }),
+  /** A built taste goal, looked at: kept as it is, or what should change (a fix task for that goal). */
+  /** Settles a builder's guess: its own choice keeps it (free), another adds one small fix task for its goal. */
+  settleGuess: (projectId: string, key: string, index: number, choice: string): Promise<{ ok: true; knob: string; added?: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('plan:settleGuess', { projectId, key, index, choice }),
+  judgeGoal: (projectId: string, goal: string, keep: boolean, words?: string): Promise<{ ok: true; added?: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('plan:judgeGoal', { projectId, goal, keep, words }),
+  /** Something new the person wants: the last must-have, with a task from a planner that delivers it. Uses one planner turn. */
+  addGoal: (projectId: string, text: string): Promise<{ ok: true; goal: string; id: string; title: string; summary: string; costUsd: number } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('plan:addGoal', { projectId, text }),
   /** Sets a knob to another of its options; a planner makes the plan match. */
+  /** Confirms a guessed decision as it is: marked as the person's, free, and the plan does not change. */
+  keepKnob: (projectId: string, knob: string): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke('plan:keepKnob', { projectId, knob }),
   flipKnob: (projectId: string, knob: string, value: string): Promise<{ ok: true; changes: { id: string; name: string; from: string; to: string }[]; added: string; changed: string[]; summary: string; costUsd: number } | { ok: false; error: string }> =>
     ipcRenderer.invoke('plan:flipKnob', { projectId, knob, value }),
   /** Runs the project's own app here, with X-ray, and says where it is served. */
@@ -275,6 +292,12 @@ const api = {
     const listener = (_e: unknown, a: { projectId: string; reason: string }): void => cb(a)
     ipcRenderer.on('preview-exit', listener)
     return () => ipcRenderer.removeListener('preview-exit', listener)
+  },
+  /** What an app that is still starting says it is doing, line by line. */
+  onPreviewProgress: (cb: (a: { projectId: string; line: string }) => void): (() => void) => {
+    const listener = (_e: unknown, a: { projectId: string; line: string }): void => cb(a)
+    ipcRenderer.on('preview-progress', listener)
+    return () => ipcRenderer.removeListener('preview-progress', listener)
   },
   /** Which plan tasks wrote these lines of a file: null for a line no task wrote. */
   xrayLines: (projectId: string, file: string, lines: number[]): Promise<Record<number, string[] | null>> => ipcRenderer.invoke('xray:lines', { projectId, file, lines }),

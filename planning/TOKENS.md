@@ -1,6 +1,6 @@
 # Token saving: rules and measurements
 
-Research: [`reports/Claude Code agent token saving.md`](../reports/Claude%20Code%20agent%20token%20saving.md).
+Research: [`research/token-saving.md`](research/token-saving.md), with its notes in [`research/token-saving-notes/`](research/token-saving-notes/).
 No independent source reports cost per finished task for any of these techniques under Claude Code,
 so the rule here is: measure on our own runs.
 

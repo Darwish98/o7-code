@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parsePlan } from './planGraph'
-import { canContinue, chainFrom, groupSize, handoffFor, hitUsageLimit, polishLabel, initialRun, kindOf, landedOf, nextToLand, overallStatus, qaVerdict, readyToStart, retryTask, settle, statusLine, syncPlan, wantsQa, type PlanRunState, type TaskStatus } from './planRun'
+import { recordChecks, canContinue, chainFrom, groupSize, handoffFor, hitUsageLimit, polishLabel, initialRun, kindOf, landedOf, nextToLand, overallStatus, qaVerdict, readyToStart, retryTask, settle, statusLine, syncPlan, wantsQa, type PlanRunState, type TaskStatus } from './planRun'
 
 const TEXT = `- [ ] 1. **Scaffold.**
       Needs: none
@@ -345,5 +345,34 @@ describe('what a group and a polish task cost to think about', () => {
     expect(polishLabel('polish', 'M')).toEqual({ kind: 'polish', size: 'M' })
     expect(polishLabel(undefined, undefined)).toEqual({ kind: 'polish', size: 'S' })
     expect(polishLabel('mechanical', 'S')).toEqual({ kind: 'mechanical', size: 'S' })
+  })
+})
+
+describe('checking each goal', () => {
+  const qa = { round: 1, maxRounds: 2, status: 'done' as const, spentUsd: 1, tokens: 10 }
+  it('keeps each goal\'s latest check, with what had landed when it was made', () => {
+    const one = recordChecks(qa, { M1: { verdict: 'fail', saw: 'No filter' } }, ['a'])
+    expect(one).toMatchObject({ checks: { M1: { verdict: 'fail' } }, checkedLanded: { M1: ['a'] } })
+    const two = recordChecks(one, { M1: { verdict: 'pass', saw: 'Filters' }, M2: { verdict: 'unsure', saw: '' } }, ['a', 'b'])
+    expect(two.checks).toEqual({ M1: { verdict: 'pass', saw: 'Filters' }, M2: { verdict: 'unsure', saw: '' } })
+    expect(two.checkedLanded).toEqual({ M1: ['a', 'b'], M2: ['a', 'b'] })
+    expect(two.spentUsd).toBe(1)
+  })
+
+  it('changes nothing when the look checked no goal', () => {
+    expect(recordChecks(qa, {}, ['a'])).toBe(qa)
+  })
+
+  it('keeps how each look came out, by its run', () => {
+    const one = recordChecks(qa, { M1: { verdict: 'pass', saw: '' }, M2: { verdict: 'fail', saw: '' }, M3: { verdict: 'unsure', saw: '' } }, [], 'r1', 5)
+    expect(one.looks).toEqual([{ runId: 'r1', at: 5, total: 3, pass: 1, fail: 1 }])
+    const two = recordChecks(one, { M2: { verdict: 'pass', saw: '' } }, [], 'r2', 6)
+    expect(two.looks?.map((l) => [l.runId, l.pass, l.total])).toEqual([['r1', 1, 3], ['r2', 1, 1]])
+    expect(recordChecks(qa, { M1: { verdict: 'pass', saw: '' } }, []).looks).toBeUndefined()
+  })
+
+  it('is off unless asked for', () => {
+    expect(start().checkGoals).toBeUndefined()
+    expect(initialRun(tasks, { ...OPTS, checkGoals: true }, 1).checkGoals).toBe(true)
   })
 })

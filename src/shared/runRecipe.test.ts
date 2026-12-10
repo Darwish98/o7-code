@@ -53,6 +53,16 @@ describe('how to start an app, from its files', () => {
     expect(pageServer(project({ 'package.json': assets }))).toBeNull()
   })
 
+  it('runs a Rust app built with Trunk by Trunk, even when a package.json beside it runs its tests', () => {
+    // As a real Leptos project had it: Playwright in package.json, its dev script opening a browser.
+    const tests = JSON.stringify({ devDependencies: { '@playwright/test': '1' }, scripts: { dev: 'trunk serve --open' } })
+    const app = { 'Cargo.toml': '[package]', 'Trunk.toml': '[build]', 'index.html': '<link data-trunk rel="rust" />', 'package.json': tests }
+    expect(detectRecipe(project(app))).toEqual({ name: 'Rust (Trunk)', command: 'trunk serve --address 127.0.0.1 --port {port}' })
+    expect(detectRecipe(project({ 'Cargo.toml': '[package]', 'index.html': '<link data-trunk rel="rust" />' }))!.name).toBe('Rust (Trunk)')
+    // A Rust server is still run by cargo.
+    expect(detectRecipe(project({ 'Cargo.toml': '[dependencies] axum = "0.8"' }))!.command).toBe('cargo run')
+  })
+
   it("uses the project's own Python when it has a virtual environment", () => {
     expect(detectRecipe(project({ 'manage.py': '', '.venv/Scripts/python.exe': '' }), true)!.command).toBe('.venv\\Scripts\\python.exe manage.py runserver 127.0.0.1:{port}')
     expect(detectRecipe(project({ 'manage.py': '', '.venv/bin/python': '' }), false)!.command).toBe('.venv/bin/python manage.py runserver 127.0.0.1:{port}')

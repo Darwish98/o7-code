@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { failureOf, previewBlocker, startHint, startPreview, stopLeftoverPreviews, stopPreview } from './preview'
+import { failureOf, previewBlocker, progressLine, startHint, startPreview, stopLeftoverPreviews, stopPreview } from './preview'
 
 // A small Vite app whose packages are this repository's own, linked in one by one, so the preview runs
 // a real dev server without installing anything.
@@ -177,4 +177,14 @@ describe('the live preview', () => {
     expect(startHint('npm run dev', "Error: Cannot find module './routes'")).toBeNull()
     expect(startHint('cargo run', 'error: linker `cc` not found')).toBeNull()
   }, 90_000)
+})
+
+describe('what a starting app says it is doing', () => {
+  it('shows the last real line, without colour codes, timestamps or log levels', () => {
+    const said = '\x1b[32m2026-12-10T10:00:01.123Z  INFO\x1b[0m starting build\r\n   Compiling leptos v0.7.2\n\n'
+    expect(progressLine(said)).toBe('Compiling leptos v0.7.2')
+    expect(progressLine('2026-12-10T10:00:02Z INFO ✅ success\n')).toBe('✅ success')
+    expect(progressLine('-----\n')).toBe('')
+    expect(progressLine('x'.repeat(200))).toHaveLength(90)
+  })
 })

@@ -125,6 +125,10 @@ export function pageServer(f: ProjectFiles, windows = false): RunRecipe | null {
 export function detectRecipe(f: ProjectFiles, windows = false): RunRecipe | null {
   const server = pageServer(f, windows)
   if (server) return server
+  // A Rust app compiled to WebAssembly by Trunk (Leptos, Yew and the like). A package.json beside it only runs its
+  // tests, so it is not a Node app, and its packages need not be installed to see it.
+  if (f.has('Cargo.toml') && (f.has('Trunk.toml') || /\bdata-trunk\b/.test(f.read('index.html') ?? '')))
+    return { name: 'Rust (Trunk)', command: 'trunk serve --address 127.0.0.1 --port {port}' }
   const pkg = json(f.read('package.json'))
   if (pkg) {
     const deps = { ...pkg.dependencies, ...pkg.devDependencies }

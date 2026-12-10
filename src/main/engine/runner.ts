@@ -2,7 +2,7 @@
 // a dollar ceiling, loops a failing gate back to its repair node a bounded
 // number of times, and leaves the result as a git branch.
 //
-// Scope, on purpose (see PLATFORM_PLAN.md, Phase 2): a single path through
+// Scope, on purpose: a single path through
 // agent and gate nodes. No parallel branches and no merge node.
 // `unrunnableReasons` rejects anything outside that up front. A run that was
 // interrupted (the app closed) can be resumed from its event log.

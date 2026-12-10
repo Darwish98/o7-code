@@ -1,6 +1,6 @@
 // The Live tab's reading of a Claude Code transcript: what the agent said,
 // planned, did and touched, in order. Pure (transcript lines in, a view out) so
-// the rules can be tested without a session. See planning/VISION.md §4.
+// the rules can be tested without a session.
 //
 // Honest by construction: Claude Code often stores a thinking block without
 // its text, so a thought with no text is shown as "thought, not recorded",
@@ -41,6 +41,8 @@ export interface MindFile {
 export interface MindView {
   sessionId: string
   found: boolean
+  /** Which state of the transcript this was read from: the same rev is the same view. */
+  rev?: string
   steps: MindStep[]
   /** The agent's own latest todo list, if it keeps one. */
   todos: MindTodo[]

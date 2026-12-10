@@ -2,6 +2,7 @@
 // builds independent tasks in parallel, and lands finished ones one at a time.
 // The rules live in shared/planRun.ts; this owns the side effects: engine runs,
 // GitHub, and remembering where things stand across a restart.
+import { guessesIn, mergeGuesses, withoutGuesses, type Guess } from '../shared/guesses'
 import fs from 'node:fs'
 import path from 'node:path'
 import { commitPaths } from './projectSetup'
@@ -35,7 +36,10 @@ import {
   wantsQa,
   afterBuildOf,
   pickFixes,
+  QA_MIN_USD,
+  recordChecks,
   type AfterBuild,
+  type GoalCheck,
   type SuggestedFix,
   type LandVia,
   type ModelPick,
@@ -44,6 +48,9 @@ import {
   type TaskRun
 } from '../shared/planRun'
 import { startCostUsd } from '../shared/estimate'
+import { goalsOf, goalToCheck } from '../shared/goals'
+import { answersFromPicks, FIX_LOOP_MAX, fixesUntilPass, holdsLanding, type RunMode } from '../shared/mode'
+import { DIRECTION_FILE, OVERVIEW_FILE } from '../shared/planTemplate'
 import { describeRoute, learnFloor, parseQuality, route, type Quality, type TaskKind } from '../shared/router'
 import { ROUNDS } from '../../config/limits'
 
@@ -90,6 +97,8 @@ export interface PlanRunnerDeps {
   buildersOutUntil?: () => number | null
   /** How a builder's model is shown on its card: the router's pick by default; the app says which company's model really runs. */
   modelLabel?: (pick: Pick<ModelPick, 'model' | 'effort'>) => string
+  /** Hands-off: a task finished with guesses still open, for the proxy to answer from the person's picks. */
+  onGuesses?: (projectId: string, key: string) => void
 }
 
 export interface StartPlan {
@@ -104,6 +113,10 @@ export interface StartPlan {
   quality?: Quality
   /** What happens once every task has landed. Absent: auto, as runs did before the choice existed. */
   afterBuild?: AfterBuild
+  /** Check each goal as soon as its own tasks land. */
+  checkGoals?: boolean
+  /** How much the person hands over: Hands-off, Guided or Hands-on. */
+  mode?: RunMode
 }
 
 /** A pull request whose merged result passed, whose next step depends on GitHub. */
@@ -184,6 +197,74 @@ export class PlanRunner {
     return this.runs.get(projectId) ?? null
   }
 
+  /** Records how the person settled one of a task's guesses. The build is never waiting on it. */
+  answerGuess(projectId: string, key: string, index: number, answer: Pick<Guess, 'answer' | 'choice' | 'knob' | 'by' | 'cite'>): boolean {
+    const run = this.runs.get(projectId)
+    const task = run?.tasks.find((t) => t.key === key)
+    const guess = task?.guesses?.[index]
+    if (!run || !task || !guess || guess.answer) return false
+    this.put(this.patch(run, key, { guesses: task.guesses!.map((g, i) => (i === index ? { ...g, ...answer } : g)) }))
+    return true
+  }
+
+  /** What answering guesses from the person's picks cost: it counts toward the run's limit. */
+  addAnswerSpend(projectId: string, usd: number, tokens: number): void {
+    const run = this.runs.get(projectId)
+    if (!run || (!usd && !tokens)) return
+    this.put({ ...run, answers: { spentUsd: (run.answers?.spentUsd ?? 0) + usd, tokens: (run.answers?.tokens ?? 0) + tokens } })
+  }
+
+  /** Hands-on: the person lands a task that was built and reviewed. */
+  async approveLanding(projectId: string, key: string): Promise<boolean> {
+    const run = this.runs.get(projectId)
+    const task = run?.tasks.find((t) => t.key === key)
+    if (!run || !task || task.status !== 'landing') return false
+    this.put(this.patch(run, key, { landOk: true, waitsForYou: false, reason: undefined }))
+    await this.pump(projectId)
+    return true
+  }
+
+  /**
+   * The person asks for every goal to be checked now, in the running app, against their words: one look that only
+   * checks, for a run that is not building (finished, stopped, out of money). Costs at most CHECK_NOW_USD.
+   */
+  async checkGoalsNow(projectId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    const run = this.runs.get(projectId)
+    const project = this.deps.project(projectId)
+    if (!run || !project) return { ok: false, error: 'This project has no plan run.' }
+    if (run.status === 'running' || run.status === 'blocked') return { ok: false, error: 'The plan is still building: its goals are checked as it goes, or at the end.' }
+    if (run.goalLook || run.qa?.status === 'running') return { ok: false, error: 'A check is already running.' }
+    const read = (rel: string): string => {
+      try {
+        return fs.readFileSync(path.join(project.path, rel), 'utf8')
+      } catch {
+        return ''
+      }
+    }
+    const goals = goalsOf(read(OVERVIEW_FILE), read(DIRECTION_FILE))
+      .filter((g) => !g.dropped)
+      .map((g) => g.id)
+    if (!goals.length) return { ok: false, error: 'The plan documents list no goals to check.' }
+    if (!this.deps.engine.hasRoom()) return { ok: false, error: 'Agent Ship is busy with other runs: try again in a moment.' }
+    const r = await this.deps.engine.start({
+      projectId: project.id,
+      projectName: project.name,
+      projectPath: project.path,
+      flowSlug: PLAN_QA_FLOW,
+      blueprint: buildQaBlueprint({ quality: run.quality, maxTasks: 0 }),
+      limitUsd: CHECK_NOW_USD,
+      inputs: {
+        plan: run.planFile,
+        previous: '',
+        maxTasks: '0',
+        focus: `This look only checks goals: every goal in the plan documents (${goals.join(', ')}). Put each one in "goals", and give no tasks. For a signature moment (D…), say what you saw: the person judges it.`
+      }
+    })
+    if (!r.ok) return { ok: false, error: r.error === ENGINE_FULL ? 'Agent Ship is busy with other runs: try again in a moment.' : r.error }
+    this.put({ ...this.runs.get(projectId)!, goalLook: { goal: goals[0], runId: r.runId, also: goals.slice(1), manual: true } })
+    return { ok: true }
+  }
+
   async start(o: StartPlan): Promise<{ ok: true; state: PlanRunState } | { ok: false; error: string }> {
     const project = this.deps.project(o.projectId)
     if (!project) return { ok: false, error: 'Unknown project.' }
@@ -246,9 +327,12 @@ export class PlanRunner {
     const building = run.tasks.flatMap((t) => (t.status === 'running' && t.runId ? [t.runId] : []))
     const ending = run.tasks.flatMap((t) => (t.status === 'landing' && t.landRunId ? [t.landRunId] : []))
     if (run.qa?.status === 'running' && run.qa.runId) ending.push(run.qa.runId)
+    if (run.goalLook) ending.push(run.goalLook.runId)
     this.put({
       ...run,
       status: 'stopped',
+      // A one-goal look cut short is taken again once the run continues.
+      ...(run.goalLook ? { goalLook: undefined, goalLooked: { ...run.goalLooked, ...Object.fromEntries([run.goalLook.goal, ...(run.goalLook.also ?? [])].map((g) => [g, ''])) } } : {}),
       // A look that was cut short is taken again on Continue.
       ...(run.qa?.status === 'running' ? { qa: { ...run.qa, status: 'idle' as const, runId: undefined, round: Math.max(0, run.qa.round - 1) } } : {}),
       tasks: run.tasks.map((t) => (t.status === 'landing' && t.landRunId ? { ...t, landRunId: undefined } : t))
@@ -337,6 +421,8 @@ export class PlanRunner {
   onEvent(e: RunEvent): void {
     const look = this.findLook(e.runId)
     if (look) return this.onLookEvent(look, e)
+    const goalLook = this.findGoalLook(e.runId)
+    if (goalLook) return this.onGoalLookEvent(goalLook, e)
     const hit = this.findRun(e.runId)
     if (!hit) return
     const { run, task, role } = hit
@@ -345,7 +431,19 @@ export class PlanRunner {
       const tokens = e.tokens ?? 0
       const summary = e.type === 'node.finished' && e.nodeId === 'build' && role === 'build' && e.status === 'passed' ? e.summary : undefined
       const review = e.type === 'gate.result' && e.nodeId === 'review' && role === 'build' ? e.detail : undefined
-      if (usd || tokens || summary || review) this.put(this.patch(run, task.key, { costUsd: task.costUsd + usd, tokens: task.tokens + tokens, ...(summary ? { summary: summary.slice(-500) } : {}), ...(review ? { review } : {}) }))
+      // The builder's guesses ride on its last message: kept apart, so later tasks are told only the handoff.
+      const guesses = summary ? guessesIn(summary) : []
+      const said = summary ? withoutGuesses(summary).slice(-500) : ''
+      if (usd || tokens || summary || review)
+        this.put(
+          this.patch(run, task.key, {
+            costUsd: task.costUsd + usd,
+            tokens: task.tokens + tokens,
+            ...(said ? { summary: said } : {}),
+            ...(guesses.length || task.guesses ? { guesses: mergeGuesses(task.guesses, guesses) } : {}),
+            ...(review ? { review } : {})
+          })
+        )
       return
     }
     if (e.type !== 'run.finished') return
@@ -364,6 +462,8 @@ export class PlanRunner {
       run = this.learn(run, task, events)
       if (branch) this.put(this.patch(run, task.key, { status: 'landing', branch, reason: undefined }))
       else this.put(this.patch(run, task.key, { status: 'failed', reason: 'It finished without leaving a branch.' }))
+      // Hands-off: what the builder guessed goes to the proxy, which answers what the person's picks decide.
+      if (branch && answersFromPicks(run) && this.runs.get(run.projectId)?.tasks.find((t) => t.key === task.key)?.guesses?.some((g) => !g.answer)) this.deps.onGuesses?.(run.projectId, task.key)
     } else if (e.status === 'interrupted' && e.reason?.includes(RAN_OUT_OF_TIME)) {
       this.carryOn(run, task, e)
     } else if (e.status === 'interrupted') {
@@ -488,9 +588,17 @@ export class PlanRunner {
     this.runs.set(projectId, run)
 
     const landing = run.status === 'running' ? nextToLand(run) : null
-    if (landing) await this.startLanding(project, run, landing)
+    // Hands-on: a finished task waits for the person to land it.
+    if (landing && holdsLanding(run) && !landing.landOk) {
+      if (!landing.waitsForYou) this.put(this.patch(run, landing.key, { waitsForYou: true, reason: 'Built and reviewed. Land it when you have looked.' }))
+    } else if (landing) await this.startLanding(project, run, landing)
     run = this.runs.get(projectId)!
-    if (run.status === 'running' && wantsQa(run) && outUntil === null) {
+    // A goal whose tasks just landed is checked first; the look at the whole result waits for it.
+    if (run.status === 'running' && run.checkGoals && !run.goalLook && run.qa?.status !== 'running' && outUntil === null) {
+      await this.startGoalLook(project, run, tasks)
+      run = this.runs.get(projectId)!
+    }
+    if (run.status === 'running' && wantsQa(run) && !run.goalLook && outUntil === null) {
       await this.startLook(project, run)
       run = this.runs.get(projectId)!
     }
@@ -528,12 +636,107 @@ export class PlanRunner {
       flowSlug: PLAN_QA_FLOW,
       blueprint: buildQaBlueprint({ quality: run.quality, maxTasks: QA_MAX_TASKS }),
       limitUsd: left,
-      inputs: { plan: run.planFile, previous, maxTasks: String(QA_MAX_TASKS) }
+      inputs: { plan: run.planFile, previous, maxTasks: String(QA_MAX_TASKS), focus: '' }
     })
     run = this.runs.get(project.id)!
     if (r.ok) this.put({ ...run, qa: { ...run.qa!, round: run.qa!.round + 1, runId: r.runId, status: 'running' } })
     else if (r.error === ENGINE_FULL) this.later(project.id, RETRY_START_MS)
     else this.put({ ...run, qa: { ...run.qa!, status: 'failed', maxRounds: run.qa!.round }, note: `Could not try the result: ${r.error}` })
+  }
+
+  /**
+   * With "check each goal as it lands" on: the first goal whose own tasks have all landed, and that has not been
+   * checked since, is looked at on its own. The look only checks; fixes still come from the look at the end.
+   */
+  private async startGoalLook(project: PlanProject, run: PlanRunState, tasks: readonly PlanTask[]): Promise<void> {
+    const read = (rel: string): string => {
+      try {
+        return fs.readFileSync(path.join(project.path, rel), 'utf8')
+      } catch {
+        return ''
+      }
+    }
+    const left = run.limitUsd > 0 ? run.limitUsd - spentOf(run) : undefined
+    if (left !== undefined && left < QA_MIN_USD) return
+    const next = goalToCheck(goalsOf(read(OVERVIEW_FILE), read(DIRECTION_FILE)), tasks, run)
+    if (!next) return
+    if (!this.deps.engine.hasRoom()) return this.later(project.id, RETRY_START_MS)
+    const all = [next.goal, ...(next.also ?? [])]
+    // Hands-off: a goal that fails gets one fix, built with the plan, and is checked again once it lands.
+    const fixable = fixesUntilPass(run) ? all.filter((g) => (run.fixTries?.[g] ?? 0) < FIX_LOOP_MAX) : []
+    const maxTasks = Math.min(fixable.length, QA_MAX_TASKS)
+    const tasksWord = maxTasks
+      ? `For each of ${fixable.join(', ')} that fails, give one task that fixes it, with "goal" set to it; give no other tasks.`
+      : 'Give no tasks.'
+    const focus =
+      all.length === 1
+        ? `This look is about one goal only: ${next.goal}, whose tasks have just landed. Check that goal and no other, and put only it in "goals". ${tasksWord}`
+        : `This look is about the goals the foundation delivers, which has just landed: ${all.join(', ')}. Check those goals and no other, and put only them in "goals". ${tasksWord}`
+    const looked = { ...run.goalLooked, ...Object.fromEntries(all.map((g) => [g, next.sig])) }
+    const r = await this.deps.engine.start({
+      projectId: project.id,
+      projectName: project.name,
+      projectPath: project.path,
+      flowSlug: PLAN_QA_FLOW,
+      blueprint: buildQaBlueprint({ quality: run.quality, maxTasks }),
+      // Several goals in one look get twice one goal's share: still less than a look for each.
+      limitUsd: Math.min(left ?? Infinity, GOAL_LOOK_USD * (all.length > 1 ? 2 : 1)),
+      inputs: {
+        plan: run.planFile,
+        previous: '',
+        maxTasks: String(maxTasks),
+        focus
+      }
+    })
+    run = this.runs.get(project.id)!
+    if (r.ok) this.put({ ...run, goalLook: { goal: next.goal, runId: r.runId, ...(next.also ? { also: next.also } : {}) }, goalLooked: looked })
+    else if (r.error === ENGINE_FULL) this.later(project.id, RETRY_START_MS)
+    // Could not start: not tried again until another of its tasks lands.
+    else this.put({ ...run, goalLooked: looked })
+  }
+
+  private findGoalLook(runId: string): PlanRunState | null {
+    for (const run of this.runs.values()) if (run.goalLook?.runId === runId) return run
+    return null
+  }
+
+  private onGoalLookEvent(run: PlanRunState, e: RunEvent): void {
+    const qa = run.qa ?? { round: 0, maxRounds: 0, status: 'idle' as const, spentUsd: 0, tokens: 0 }
+    if (e.type === 'node.finished' || e.type === 'gate.result') {
+      if (e.costUsd || e.tokens) this.put({ ...run, qa: { ...qa, spentUsd: qa.spentUsd + (e.costUsd ?? 0), tokens: qa.tokens + (e.tokens ?? 0) } })
+      return
+    }
+    if (e.type !== 'run.finished') return
+    const look = run.goalLook!
+    const goals = [look.goal, ...(look.also ?? [])]
+    const answer = e.status === 'passed' ? lookAnswer(this.deps.readEvents(e.runId)) : null
+    const mine = Object.fromEntries(goals.filter((g) => answer?.checks[g]).map((g) => [g, answer!.checks[g]]))
+    const landed = run.tasks.filter((t) => t.status === 'landed').map((t) => t.key)
+    const next: PlanRunState = { ...run, goalLook: undefined, qa: recordChecks(qa, mine, landed, e.runId) }
+    // Asked for by the person: it only checks. Nothing more is built or started.
+    if (look.manual) {
+      this.put(next.status === 'running' ? next : { ...next, note: e.status === 'passed' ? undefined : `Checking the goals did not finish: ${e.reason}` })
+      return
+    }
+    // Hands-off: each goal that failed gets one fix (a few at most per goal), built with the plan; it is checked again once that lands.
+    const fixes = fixesUntilPass(run)
+      ? (answer?.tasks ?? []).filter((t, i, all) => t.goal && goals.includes(t.goal) && mine[t.goal]?.verdict === 'fail' && (run.fixTries?.[t.goal] ?? 0) < FIX_LOOP_MAX && all.findIndex((x) => x.goal === t.goal) === i)
+      : []
+    if (!fixes.length) {
+      this.put(next)
+      if (run.status !== 'stopped') void this.pump(run.projectId)
+      return
+    }
+    const fixTries = { ...run.fixTries }
+    for (const f of fixes) fixTries[f.goal!] = (fixTries[f.goal!] ?? 0) + 1
+    this.put({ ...next, fixTries, status: next.status === 'finished' ? 'running' : next.status })
+    const project = this.deps.project(run.projectId)
+    if (!project) return
+    void this.addFixes(project, this.runs.get(run.projectId)!, fixes, `Fix ${fixes.map((f) => f.goal).join(', ')}: its check failed`).then((error) => {
+      const now = this.runs.get(run.projectId)!
+      if (error) return this.put({ ...now, note: error })
+      if (now.status !== 'stopped') void this.pump(run.projectId)
+    })
   }
 
   private findLook(runId: string): PlanRunState | null {
@@ -561,6 +764,9 @@ export class PlanRunner {
       // One look that went wrong is not worth more money: the product stands as built.
       return this.put({ ...run, qa: { ...run.qa!, status: 'failed', runId: undefined, maxRounds: run.qa!.round }, note: `Trying the result out did not finish: ${e.reason}` })
     }
+    // Each goal it checked, against the person's own words, with what had landed by then.
+    run = { ...run, qa: recordChecks(run.qa!, answer.checks, run.tasks.filter((t) => t.status === 'landed').map((t) => t.key), e.runId) }
+    this.runs.set(projectId, run)
     const verdict = qaVerdict(answer.scores, answer.verdict, answer.tasks.length)
     const fixes = answer.tasks.slice(0, QA_MAX_TASKS)
     const scored = { runId: undefined, verdict, scores: answer.scores, summary: answer.summary }
@@ -612,7 +818,7 @@ export class PlanRunner {
     let prev: string | null = null
     // In a chain, so one round's polish is built in order and each sees the last.
     for (const t of fixes) {
-      const added = addTask(text, t.title, t.doneWhen, prev ? [prev] : [], { detail: t.detail, inApp: t.inApp, ...polishLabel(t.kind, t.size), polishRound: run.qa?.round || 1 })
+      const added = addTask(text, t.title, t.doneWhen, prev ? [prev] : [], { detail: t.detail, inApp: t.inApp, ...polishLabel(t.kind, t.size), polishRound: run.qa?.round || 1, covers: t.goal ? [t.goal] : [] })
       text = added.text
       prev = added.id
     }
@@ -842,8 +1048,17 @@ interface LookAnswer {
   verdict: 'ship' | 'polish'
   scores: QaScores
   summary: string
-  tasks: { title: string; detail: string; doneWhen: string; inApp: string; kind: string; size: string }[]
+  tasks: { title: string; detail: string; doneWhen: string; inApp: string; kind: string; size: string; goal?: string }[]
+  /** Each goal it checked against the person's own words. */
+  checks: Record<string, GoalCheck>
 }
+
+const GOAL_ID = /^[MD]\d{1,3}$/
+
+/** The most one look at a single goal may spend. */
+const GOAL_LOOK_USD = 2
+/** The most one check of every goal, asked for by the person, may cost. */
+const CHECK_NOW_USD = 3
 
 const score = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) ? Math.max(1, Math.min(10, Math.round(x))) : 0)
 const text = (x: unknown): string => (typeof x === 'string' ? x.trim() : '')
@@ -858,11 +1073,21 @@ export function lookAnswer(events: readonly RunEvent[]): LookAnswer | null {
   } catch {
     return null
   }
-  const o = raw as { verdict?: unknown; scores?: Record<string, unknown>; summary?: unknown; tasks?: unknown }
+  const o = raw as { verdict?: unknown; scores?: Record<string, unknown>; summary?: unknown; tasks?: unknown; goals?: unknown }
   const scores = { works: score(o.scores?.works), looks: score(o.scores?.looks), feels: score(o.scores?.feels) }
   if (!scores.works || !scores.looks || !scores.feels) return null
   const tasks = (Array.isArray(o.tasks) ? o.tasks : [])
-    .map((t: Record<string, unknown>) => ({ title: text(t?.title), detail: text(t?.detail), doneWhen: text(t?.doneWhen), inApp: text(t?.inApp), kind: text(t?.kind), size: text(t?.size) }))
+    .map((t: Record<string, unknown>) => {
+      const goal = text(t?.goal).toUpperCase()
+      return { title: text(t?.title), detail: text(t?.detail), doneWhen: text(t?.doneWhen), inApp: text(t?.inApp), kind: text(t?.kind), size: text(t?.size), ...(GOAL_ID.test(goal) ? { goal } : {}) }
+    })
     .filter((t) => t.title && t.doneWhen)
-  return { verdict: o.verdict === 'ship' ? 'ship' : 'polish', scores, summary: text(o.summary), tasks }
+  const checks: Record<string, GoalCheck> = {}
+  for (const g of Array.isArray(o.goals) ? o.goals.slice(0, 40) : []) {
+    const id = text((g as Record<string, unknown>)?.id).toUpperCase()
+    const verdict = (g as Record<string, unknown>)?.verdict
+    if (!GOAL_ID.test(id) || (verdict !== 'pass' && verdict !== 'fail' && verdict !== 'unsure')) continue
+    checks[id] = { verdict, saw: text((g as Record<string, unknown>)?.saw).slice(0, 300) }
+  }
+  return { verdict: o.verdict === 'ship' ? 'ship' : 'polish', scores, summary: text(o.summary), tasks, checks }
 }
