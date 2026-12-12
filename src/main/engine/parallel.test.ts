@@ -198,7 +198,7 @@ describe('parallel copies', () => {
     await engine.whenDone(r.runId)
     expect(foldRun(events)!.status).toBe('passed')
 
-    const reviews = fake.reqs.filter((q) => q.prompt.startsWith('REVIEW')).map((q) => q.prompt)
+    const reviews = fake.reqs.filter((q) => q.prompt.startsWith('REVIEW')).map((q) => q.prompt.split('\n')[0])
     expect(reviews.sort()).toEqual(['REVIEW: MINE-1', 'REVIEW: MINE-2', 'REVIEW: MINE-3'])
   })
 

@@ -22,5 +22,4 @@ Your reply says what you verified and how, in one or two sentences, for example:
 limiting; `npm test` runs 42 tests, all pass, including `login.test.ts › returns 429 after 5 tries`."
 
 If you could not verify something (no browser, no network, a service that is not running), do not
-tick the box. Say exactly what is unverified, and use the `ask-when-stuck` skill if a person must
-decide.
+tick the box. Say exactly what is unverified.

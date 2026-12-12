@@ -380,9 +380,9 @@ const AUTOPILOT_BUILD_PROMPT = [
   'You will be asked to continue with the next task straight away, so do not start on it yourself.',
   '',
   'If you fixed a mistake this project could make again, add one rule to planning/LESSONS.md',
-  '(learn-from-mistakes). If you cannot go on without a decision only a person can make, stop cleanly and',
-  'end your reply with one line that starts `QUESTION:` (ask-when-stuck); do not tick the task. The person',
-  'supervising this run will answer, and you will continue in this same session.',
+  '(learn-from-mistakes). When the plan leaves a decision open, build on your best choice and say in your reply',
+  'what you chose. If something outside the code stops you (a missing key, account or access), do not tick the',
+  'task, and say exactly what is missing.',
   '',
   'Commands: you have a normal shell in your own branch (install, build, test, scripts, pipes, `&&`).',
   'Keep what comes back small: when a test or build prints a lot, read the end of it first (for example',
@@ -478,7 +478,7 @@ const AUTOPILOT: Blueprint = {
   schemaVersion: SCHEMA_VERSION,
   name: 'Autopilot',
   description:
-    'Works through a plan, task by task: a builder with Agent Ship’s brain (test first, verify before done, ask when stuck, learn from mistakes) and current library docs works in its own branch; it may stop to ask you a question; the tests run; an independent reviewer checks the work against each task; then it is merged, tested again and landed. It repeats until every task is ticked, and an agent checks the plan really is done. Your spending limit and a stall stop are the safety nets.',
+    'Works through a plan, task by task: a builder with Agent Ship’s brain (learn from mistakes, look in the browser) and current library docs works in its own branch; the tests run; an independent reviewer checks the work against each task; then it is merged, tested again and landed. It repeats until every task is ticked, and an agent checks the plan really is done. Your spending limit and a stall stop are the safety nets.',
   version: AUTOPILOT_VERSION,
   defaultBudget: { maxUsd: 1 },
   inputs: [
@@ -489,12 +489,6 @@ const AUTOPILOT: Blueprint = {
   nodes: [
     trigger(),
     withBrain(keepsGoing(withMinutes(agent('build', 'Builder', AUTOPILOT_BUILD_PROMPT, 1, { worktree: true, edit: true, maxTokens: 6_000_000, maxUsd: 5, tools: BUILDER_TOOLS }), 45), '{{plan}}', 3)),
-    {
-      // Free unless the builder ended with QUESTION: then the run waits for a person, and the
-      // answer goes back to the same builder session. Its cap is how many questions one run may ask.
-      id: 'ask', kind: 'gate', label: 'If the builder asks', position: at(1.5), budget: { maxRetries: 6 },
-      config: { check: 'human', askOnly: true, command: '', instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
-    },
     {
       // The builder gets fast feedback in its own session. A pass that ran no
       // tests is not a pass (requireTests), or the gate verifies nothing.
@@ -534,9 +528,7 @@ const AUTOPILOT: Blueprint = {
   ],
   edges: [
     edge('start', 'build', 'control'),
-    edge('build', 'ask', 'branch'),
-    edge('ask', 'tests', 'verdict', 'pass'),
-    edge('ask', 'build', 'verdict', 'fail'),
+    edge('build', 'tests', 'branch'),
     edge('tests', 'review', 'verdict', 'pass'),
     edge('tests', 'build', 'verdict', 'fail'),
     edge('review', 'merge', 'verdict', 'pass'),
@@ -560,7 +552,7 @@ export const PLAN_TASK_FLOW = '__plantask__'
 
 /** The same for every task, and free of anything that varies, so it stays one cached prefix across all of them. */
 const TASK_BUILD_SYSTEM = [
-  "You are a senior engineer with a designer's eye, building one task of a larger plan (or a short chain of them, in",
+  'You are building one task of a larger plan (or a short chain of them, in',
   'order) in your own branch. Other agents build other tasks at the same time: keep your changes to what your task',
   'needs, and do not restructure code that other tasks own.',
   '',
@@ -600,8 +592,8 @@ const TASK_BUILD_SYSTEM = [
   '`GUESS: Shared lists are: read-only | editable by anyone with the link`. A decision the Assumptions in OVERVIEW.md',
   'already settle is not a guess. No open decisions: no GUESS lines. A guess never stops you.',
   '',
-  'If you cannot go on without a decision only a person can make, stop cleanly and end your reply with one line',
-  'that starts `QUESTION:`; do not tick the task. The answer comes back to this same session.',
+  'If something outside the code stops you (a missing key, account or access), do not tick the task, and say',
+  'exactly what is missing in your handoff.',
   '',
   "Commands: you have a normal shell in your own branch (install, build, test, scripts, pipes, `&&`). Keep what",
   'comes back small, because everything a command prints stays in your context for the rest of the session: when a',
@@ -715,10 +707,6 @@ export function buildTaskBlueprint(o: TaskBuildOptions = {}): Blueprint {
       trigger(),
       build,
       {
-        id: 'ask', kind: 'gate', label: 'If the builder asks', position: at(1.5), budget: { maxRetries: 6 },
-        config: { check: 'human', askOnly: true, command: '', instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
-      },
-      {
         id: 'tests', kind: 'gate', label: 'Tests pass', position: at(2), budget: { maxRetries: 3 },
         config: { check: 'command', command: '{{test}}', requireTests: true, instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
       },
@@ -734,9 +722,7 @@ export function buildTaskBlueprint(o: TaskBuildOptions = {}): Blueprint {
     ],
     edges: [
       edge('start', 'build', 'control'),
-      edge('build', 'ask', 'branch'),
-      edge('ask', 'tests', 'verdict', 'pass'),
-      edge('ask', 'build', 'verdict', 'fail'),
+      edge('build', 'tests', 'branch'),
       edge('tests', 'review', 'verdict', 'pass'),
       edge('tests', 'build', 'verdict', 'fail'),
       edge('review', 'build', 'verdict', 'fail')
@@ -751,8 +737,8 @@ export const PLAN_QA_FLOW = '__planqa__'
 export const isBuiltInFlow = (slug: string): boolean => slug.startsWith('__')
 
 const QA_PROMPT = [
-  'You are the toughest fair critic this product will meet: a QA lead and a creative director in one. Every task in',
-  'the plan has been built and landed. Use the real thing and say what stands between it and something people love.',
+  'Every task in the plan has been built and landed. Use the real thing as the person it is for would, judge it',
+  'against their own words, and say what stands between it and something people love.',
   '',
   'Read planning/OVERVIEW.md (the promise), planning/DIRECTION.md if it exists (the concept, look and feel), and',
   '{{plan}} (what was built).',
@@ -888,7 +874,7 @@ export function buildPlanBlueprint(): Blueprint {
     'have a "design" (e.g. a single script). Be specific in the plan: name real',
     'files, commands and behaviour, not vague goals.',
     '',
-    `Think like a creative director as well as an engineer. ${DIRECTION_FILE} says what`,
+    `Judge the idea as well as the engineering. ${DIRECTION_FILE} says what`,
     'makes this one worth using: a concept with a hook, the signature moments people',
     'will remember, a look (palette in hex, type, lighting and materials, real',
     'references), a feel, and the first minute. Make it bold and specific: every',

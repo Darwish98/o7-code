@@ -6,6 +6,7 @@
 // agent and gate nodes. No parallel branches and no merge node.
 // `unrunnableReasons` rejects anything outside that up front. A run that was
 // interrupted (the app closed) can be resumed from its event log.
+import { meterLine } from './meter'
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -484,12 +485,14 @@ export class RunEngine {
       // Context7 only while docs lookups are on (Settings, Privacy).
       const mcp = allowedMcp(node.config.mcp ?? [], privacy())
 
+      // The step sees its own limits: a budget it cannot see cuts work short at random.
+      const minutes = node.budget?.maxMinutes ?? DEFAULT_AGENT_MINUTES
       const callAgent = async (callPrompt: string, callResume: boolean, cap: number): Promise<StepResult> => {
         reserved += cap
         try {
           return await this.deps.adapter.run({
             role: node.config.route?.role,
-            prompt: callPrompt,
+            prompt: `${callPrompt}\n\n${meterLine({ usd: cap, minutes, startedAt: this.now() })}`,
             cwd: stepCwd,
             sessionId,
             resume: callResume,

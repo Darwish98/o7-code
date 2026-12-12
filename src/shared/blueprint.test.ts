@@ -261,7 +261,7 @@ describe('run planning helpers', () => {
     const flow = bp.edges.map((e) => `${e.from}->${e.to}${e.condition === 'always' ? '' : `:${e.condition}`}`)
     expect(flow).toEqual(
       expect.arrayContaining([
-        'build->ask', 'ask->tests:pass', 'ask->build:fail', 'tests->review:pass', 'tests->build:fail',
+        'build->tests', 'tests->review:pass', 'tests->build:fail',
         'review->merge:pass', 'review->build:fail', 'merge->verify',
         'verify->land:pass', 'verify->build:fail', 'land->progress', 'progress->plancheck:pass',
         'progress->build:fail', 'plancheck->build:fail'
@@ -274,8 +274,9 @@ describe('run planning helpers', () => {
     expect(review.kind === 'gate' && review.config.check === 'agent' && review.config.repairOnFail).toBe(true)
     // It reads; it never changes anything.
     expect(review.kind === 'gate' && review.config.agentTools.every((t) => /^Bash\((git (diff|log|show|status)\*|ls\*|pwd|(cat|head|tail|grep|rg|wc|where|which) \*)\)$/.test(t))).toBe(true)
-    const ask = bp.nodes.find((n) => n.id === 'ask')!
-    expect(ask.kind === 'gate' && ask.config.check === 'human' && ask.config.askOnly).toBe(true)
+    // No question step: the builder decides, says what it chose, and reports what blocks it.
+    expect(bp.nodes.some((n) => n.id === 'ask')).toBe(false)
+    expect(bp.edges.filter((e) => e.to === 'tests').map((e) => e.from)).toContain('build')
     for (const id of ['tests', 'verify']) {
       const g = bp.nodes.find((n) => n.id === id)!
       expect(g.kind === 'gate' && g.config.requireTests).toBe(true)
@@ -286,11 +287,12 @@ describe('run planning helpers', () => {
     expect(build.kind === 'agent' && build.config.prompt).toMatch(/Declare every\s+package you import\s+in\s+package\.json/)
     // A long session with the means to run the project, not one small step with its hands tied.
     expect(build.kind === 'agent' && build.config.prompt).toMatch(/FIRST task that is not ticked yet/)
-    // v8: the brain, current docs, a few tasks per session so the reviewer sees them often, and the way to ask.
+    // v8: the brain, current docs, a few tasks per session so the reviewer sees them often, and what to do when blocked.
     expect(build.kind === 'agent' && build.config.brain).toBe(true)
     expect(build.kind === 'agent' && build.config.mcp).toEqual(['docs'])
     expect(build.kind === 'agent' && build.config.maxRounds).toBe(3)
-    expect(build.kind === 'agent' && build.config.prompt).toMatch(/QUESTION:/)
+    expect(build.kind === 'agent' && build.config.prompt).not.toMatch(/QUESTION:/)
+    expect(build.kind === 'agent' && build.config.prompt).toMatch(/say exactly what is missing/)
     expect(build.kind === 'agent' && build.config.prompt).toMatch(/npm view/)
     // A normal shell: a list of allowed commands only denied ordinary work (the adapter denies what must never run).
     expect(build.kind === 'agent' && build.config.tools).toEqual(['Bash'])

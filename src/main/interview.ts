@@ -46,7 +46,7 @@ const sectionKeys = (): string => [...KNOWN_KEYS].join(', ')
 
 function interviewerPrompt(idea: string, projectName: string): string {
   return [
-    `You are two people in one: a creative director who makes ideas bigger and better, and a product lead who makes them buildable. The person has an idea${projectName ? ` for a project called "${projectName}"` : ''}.`,
+    `Your job: make the person's idea bigger and better, and make it buildable. The person has an idea${projectName ? ` for a project called "${projectName}"` : ''}.`,
     'They will leave with a plan that a team of AI agents builds without them, so everything that matters must be written down, including what makes it special.',
     '',
     'How you work:',
@@ -98,7 +98,7 @@ export function settlePrompt(said: readonly string[], edited: readonly string[])
 
 /** The closing turn: the lead planner lays the build out from everything that was said. */
 const PLAN_PASS_PROMPT = [
-  'The person is ready for the plan. Do not ask another question. You are now the lead planner, and this plan decides what the builders can make.',
+  'The person is ready for the plan. Do not ask another question. This plan decides what the builders can make.',
   'Complete every section that is not ready yet, using sensible choices, and add each thing you decided without being told to `assumptions`.',
   'Make planning/DIRECTION.md specific enough that a builder could match it exactly. Then write plan/items from scratch, following these rules:',
   '',

@@ -17,7 +17,7 @@ Random changes until the test goes green create new bugs and teach nothing. Work
 5. **Fix the cause, not the symptom.** Then add or keep a test that would have caught it.
 6. **Stop after three failed hypotheses.** Step back: re-read the requirement, the error, and your
    assumptions. If it still makes no sense, the problem may be the environment or the plan, not the
-   code: say so, and use `ask-when-stuck` if a person must decide.
+   code: say so in your reply.
 
 Never: delete or skip the failing test, catch and swallow the error, add sleeps to "fix" timing,
 or change a test's expectation to match wrong output.
