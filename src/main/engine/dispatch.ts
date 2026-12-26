@@ -1,8 +1,8 @@
 // Which company does a step: the one the person chose for its job in Settings, Models (Claude by default).
 // A step that resumes a session goes back to the company that started it, whatever the settings say now: a
 // Codex thread cannot be carried on by Claude Code, nor the other way round.
-import type { ProviderId } from '../../shared/providers'
-import { providerFor, type ModelSettings } from '../../shared/providers'
+import type { ProviderId } from '../../shared/models/providers'
+import { providerFor, type ModelSettings } from '../../shared/models/providers'
 import type { AgentAdapter, StepRequest, StepResult } from './adapter'
 
 export interface Owned extends AgentAdapter {

@@ -3,7 +3,7 @@
 // be rebuilt from it after a crash.
 import fs from 'node:fs'
 import path from 'node:path'
-import { foldRun, isActive, type RunEvent } from '../../shared/runs'
+import { foldRun, isActive, type RunEvent } from '../../shared/flows/runs'
 
 const RUN_ID = /^[0-9a-f-]{36}$/
 

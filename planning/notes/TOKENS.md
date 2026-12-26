@@ -93,7 +93,7 @@ Found by reading the first real web run (ADR-002) against the code, not by a new
 | The usage check and the dependency call each saved a session and showed on the board as an agent. | `--no-session-persistence`, and the hook bridge stays silent for them. Measured: the usage check costs about $0.0007 and leaves no transcript. | `ephemeral`, `adapter.ts`, `hooks/bridge.js` |
 | The renderer added up a week of transcripts every minute for the old usage estimate. | Removed: the live meters replaced it. | `useAgentWorld.ts` |
 
-The plan map now shows what a plan will probably cost before it is approved (`src/shared/estimate.ts`): the
+The plan map now shows what a plan will probably cost before it is approved (`src/shared/plan/estimate.ts`): the
 router's choice for each task, priced from the web run, as a range, corrected by what the project's own
 landed tasks cost. On the two tasks of that run it gives $2.2 to $5.8 against $3.56 spent.
 

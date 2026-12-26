@@ -1,4 +1,4 @@
-// Which model, at which effort, each step gets. src/shared/router.ts applies these tables (and climbs on retries,
+// Which model, at which effort, each step gets. src/shared/models/router.ts applies these tables (and climbs on retries,
 // starts from what a project learned, steps routine work down near a limit); the numbers live here.
 //
 // Each table gives [model tier, effort] for the three qualities a person picks: Fast, Balanced, Best. Tiers are
@@ -6,7 +6,7 @@
 //
 // The principle: the strongest model where one decision shapes everything after it (the concept, the plan, the
 // first version, judging the result), a cheaper one where the work is well specified and checked afterwards.
-import type { Effort, ModelTier, Quality, Role, TaskKind } from '../src/shared/router'
+import type { Effort, ModelTier, Quality, Role, TaskKind } from '../src/shared/models/router'
 
 type Pick = readonly [ModelTier, Effort]
 type Table = Readonly<Record<Quality, Pick>>

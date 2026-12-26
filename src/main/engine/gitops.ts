@@ -492,3 +492,6 @@ export function detectTestCommand(repo: string): { command: string; source: stri
   if (has('pytest.ini') || has('pyproject.toml')) return { command: 'pytest', source: 'pytest / pyproject.toml' }
   return { command: '', source: '' }
 }
+
+/** Conservative on purpose: these end up in git commands and run labels. */
+export const BRANCH_NAME = /^[A-Za-z0-9._/@#+-]{1,200}$/

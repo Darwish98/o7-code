@@ -15,11 +15,11 @@ import { ask } from '../components/Confirm'
 import '@xyflow/react/dist/style.css'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX } from 'react'
 import type { FlowSummary } from '../../../preload'
-import { hasErrors, makeNode, newId, NODE_KINDS, slugify, unrunnableReasons, validateBlueprint } from '../../../shared/blueprint'
-import { formatUsd, isActive } from '../../../shared/runs'
-import type { Blueprint, BlueprintEdge, BlueprintNode, NodeKind } from '../../../shared/schema'
+import { hasErrors, makeNode, newId, NODE_KINDS, slugify, unrunnableReasons, validateBlueprint } from '../../../shared/flows/blueprint'
+import { formatUsd, isActive } from '../../../shared/flows/runs'
+import type { Blueprint, BlueprintEdge, BlueprintNode, NodeKind } from '../../../shared/flows/schema'
 import { Icon } from '../components/Icon'
-import { useWorld } from '../hooks/world'
+import { useWorld } from '../lib/world'
 import { useCurrentTheme } from '../lib/theme'
 import { useNav } from '../nav'
 import { RunDetail, SpendMeter, STATUS_LABEL } from '../runs/RunDetail'
@@ -78,7 +78,7 @@ export function BlueprintEditor({ active }: { active: boolean }): JSX.Element {
     setProjectId((cur) => (projects.some((p) => p.id === cur) ? cur : (projects[0]?.id ?? '')))
   }, [projects])
 
-  // Everything the Floor shows is offered here too. Folders that were only
+  // Everything the Board shows is offered here too. Folders that were only
   // discovered from Claude sessions are added to Agent Ship when picked.
   const options = useMemo(() => {
     const norm = (s: string): string => s.replace(/[\\/]+/g, '/').toLowerCase()
@@ -175,7 +175,7 @@ export function BlueprintEditor({ active }: { active: boolean }): JSX.Element {
     [projectId, refreshFlows]
   )
 
-  // Asked to open a particular flow (and node) from the Floor.
+  // Asked to open a particular flow (and node) from the Board.
   const { focus, clearFocus } = nav
   useEffect(() => {
     if (!focus) return
@@ -293,7 +293,7 @@ export function BlueprintEditor({ active }: { active: boolean }): JSX.Element {
   }, [active, bp, doc, deleteSelection])
 
   // --- graph -----------------------------------------------------------------
-  // Same rule the Floor learned the hard way: React Flow hides any node it has
+  // Same rule the Board learned the hard way: React Flow hides any node it has
   // not measured, and only remembers a measurement if the app keeps it. So the
   // graph is derived from the blueprint, but `measured` is carried across.
 

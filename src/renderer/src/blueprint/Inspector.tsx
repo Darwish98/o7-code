@@ -1,6 +1,6 @@
 import type { JSX, ReactNode } from 'react'
-import { budgetCeiling, BUILTIN_VARS, usdCeiling } from '../../../shared/blueprint'
-import type { Blueprint, BlueprintEdge, BlueprintNode, Budget } from '../../../shared/schema'
+import { budgetCeiling, BUILTIN_VARS, usdCeiling } from '../../../shared/flows/blueprint'
+import type { Blueprint, BlueprintEdge, BlueprintNode, Budget } from '../../../shared/flows/schema'
 import { CLAUDE } from '../../../../config/models'
 
 interface Props {

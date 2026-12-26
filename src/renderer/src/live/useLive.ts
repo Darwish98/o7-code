@@ -1,6 +1,6 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import { pollWhileVisible } from '../lib/poll'
-import type { ControlAction, MindView, SessionControlState } from '../../../shared/mind'
+import type { ControlAction, MindView, SessionControlState } from '../../../shared/live/mind'
 
 const POLL_MS = 1_500
 

@@ -259,7 +259,7 @@ if (!FROM_EMPTY && !RESUME) {
   if (JOURNEY === 'baseline') {
     // The playbook exactly as it ships, saved the way the app saves one.
     const bundle = path.join(tmp, 'patterns.cjs')
-    execFileSync(process.execPath, [path.join(root, 'node_modules', 'esbuild', 'bin', 'esbuild'), path.join(root, 'src', 'shared', 'patterns.ts'), '--bundle', '--platform=node', '--format=cjs', '--loader:.md=text', '--loader:.md=text', `--outfile=${bundle}`, '--log-level=error'])
+    execFileSync(process.execPath, [path.join(root, 'node_modules', 'esbuild', 'bin', 'esbuild'), path.join(root, 'src', 'shared', 'flows', 'patterns.ts'), '--bundle', '--platform=node', '--format=cjs', '--loader:.md=text', `--outfile=${bundle}`, '--log-level=error'])
     const { PATTERNS, fromPattern } = createRequire(import.meta.url)(bundle)
     fs.mkdirSync(path.join(project, '.agentship', 'flows'), { recursive: true })
     fs.writeFileSync(path.join(project, '.agentship', 'flows', 'autopilot.flow.json'), JSON.stringify(fromPattern(PATTERNS[4]), null, 2))

@@ -30,7 +30,7 @@ edits never duplicate a task.
 One run per task lets independent tasks build in parallel in their own worktrees, and isolates
 failure: a failed task blocks only its dependents. Landing is a separate, serialized step because
 the engine's landing refuses to move a base branch that changed under it. Scheduling rules are pure
-(`shared/planRun.ts`); side effects live in `main/planRunner.ts`.
+(`shared/plan/planRun.ts`); side effects live in `main/plan/planRunner.ts`.
 
 Dropped: the per-task and final agent "is the plan done?" check. The independent review of each
 task already covers it, and the check cost tokens on every run.

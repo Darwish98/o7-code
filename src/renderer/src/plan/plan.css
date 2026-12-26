@@ -1,0 +1,1661 @@
+/* The plan: the building, its choices, its settings and cost. */
+
+.ps-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.ps-tab {
+  flex: 1 1 0;
+  padding: 7px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ps-tab:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ps-tab-on {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.pm {
+  position: fixed;
+  /* The rail stays beside every screen, so moving between them is one click. */
+  inset: 0 0 0 var(--rail-w);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.pm-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.pm-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pm-title h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.pm-status {
+  margin: 2px 0 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-status-bad {
+  font-weight: 600;
+  color: var(--bad-ink);
+  white-space: normal;
+}
+
+.pm-spend {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pm-spend small {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.pm-settings {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 14px;
+  padding: 9px 18px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.pm-settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.pm-settings input,
+.pm-settings select,
+.pm-access input {
+  height: 28px;
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+}
+
+.pm-short {
+  width: 70px;
+}
+
+/* The limit is used up: a higher one, then Continue, side by side in the header. */
+.pm-raise {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pm-raise label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.pm-raise input {
+  height: 30px;
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+}
+
+.pm-seg {
+  display: inline-flex;
+  padding: 2px;
+  background: var(--sunken);
+  border-radius: 8px;
+}
+
+.pm-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+
+.pm-seg .pm-seg-on {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.pm-access {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+  border: 1px solid var(--needs-border);
+  border-radius: 8px;
+}
+
+.pm-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-bottom: 6px;
+  font-size: 11.5px;
+  color: var(--ok-ink);
+}
+
+.pm-note {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 7px 18px;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border);
+}
+
+.pm-note-bad {
+  color: var(--bad-ink);
+  background: var(--bad-soft);
+}
+
+.pm-body {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 0;
+}
+
+.pm-canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+}
+
+.pm-tone-idle { --tone: var(--idle); --tone-ink: var(--text-muted); }
+
+.pm-tone-run { --tone: var(--run); --tone-ink: var(--run-ink); }
+
+.pm-tone-ok { --tone: var(--ok); --tone-ink: var(--ok-ink); }
+
+.pm-tone-bad { --tone: var(--bad); --tone-ink: var(--bad-ink); }
+
+.pm-tone-needs { --tone: var(--needs); --tone-ink: var(--needs-ink); }
+
+.pm-side h3 em {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.pm-add {
+  position: sticky;
+  left: 20px;
+  bottom: 16px;
+  margin: 0 0 16px 20px;
+}
+
+.pm-side {
+  flex: 0 0 300px;
+  overflow: auto;
+  padding: 14px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+}
+
+.pm-side h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.pm-side p {
+  margin: 0 0 10px;
+}
+
+.pm-side-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--tone-ink);
+}
+
+.pm-side-cost {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.pm-side-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pm-needs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.pm-needs legend {
+  padding: 0;
+  margin-bottom: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.pm-needs-none {
+  color: var(--text-faint);
+}
+
+.pm-need {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 8px;
+  overflow: hidden;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+}
+
+.pm-need-on {
+  font-weight: 600;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: var(--accent-soft-border);
+}
+
+.pm-delete {
+  color: var(--bad-ink);
+}
+
+.pm-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 60px 20px;
+  text-align: center;
+}
+
+.pm-empty h3 {
+  margin: 8px 0 0;
+  font-size: 15px;
+}
+
+.pm-empty p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.pm-empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* New task: the project's own playbooks, one choice among the cards above. */
+
+/* The plan's likely cost, said before anything is approved. */
+.pm-estimate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-end;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  background: var(--surface-alt);
+  border-radius: 7px;
+}
+
+.pm-estimate-low {
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+}
+
+.pm-mode {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 18px 0;
+}
+
+.pm-mode-line {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pm-seg .pm-seg-try {
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+  box-shadow: none;
+}
+
+.pm-flip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 18px;
+  font-size: 12.5px;
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+  border-bottom: 1px solid var(--border);
+}
+
+.pm-flip-text {
+  flex: 1 1 auto;
+}
+
+.pm-flip-busy {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pm-why {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pm-why p {
+  margin: 0;
+  display: flex;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.pm-why-words {
+  color: var(--text);
+}
+
+.pm-why-none {
+  color: var(--needs-ink);
+}
+
+.pm-why-rests {
+  flex-wrap: wrap;
+}
+
+.pm-why-chip {
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--sunken);
+  border-radius: 999px;
+}
+
+.pm-app-on {
+  color: var(--accent);
+}
+
+/* Trying the result out found fixes (Suggest): scores, a ticked list, two answers. */
+.pm-fixes {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 18px 11px;
+  background: var(--needs-soft);
+  border-bottom: 1px solid var(--border);
+}
+
+.pm-fixes-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--needs-ink);
+  font-size: 13px;
+}
+
+.pm-fixes-head svg {
+  flex: none;
+}
+
+.pm-score {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.pm-score b {
+  font-weight: 750;
+}
+
+.pm-score-ok { color: var(--ok-ink); background: var(--ok-soft); }
+
+.pm-score-mid { color: var(--needs-ink); background: var(--surface); }
+
+.pm-score-low { color: var(--bad-ink); background: var(--bad-soft, var(--surface)); }
+
+.pm-fixes-said {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-fixes-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pm-fixes-list label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 340px;
+  padding: 5px 10px 5px 8px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.pm-fixes-list label:has(input:checked) {
+  border-color: var(--needs);
+}
+
+.pm-fixes-list input {
+  flex: none;
+  accent-color: var(--needs);
+}
+
+.pm-fixes-list span {
+  flex: none;
+  white-space: nowrap;
+}
+
+.pm-fixes-list small {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-weight: 400;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-fixes-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pm-fixes-next,
+.pm-fixes-err {
+  flex: 1 1 auto;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pm-fixes-err {
+  color: var(--bad-ink);
+}
+
+.pm-settings label.pm-check {
+  flex-direction: row;
+  align-items: center;
+  align-self: flex-end;
+  gap: 6px;
+  height: 28px;
+  white-space: nowrap;
+}
+
+.pm-settings label.pm-check input {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+}
+
+.jr {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jr-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 13px 0 6px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-faint);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background 0.18s var(--ease-out),
+    color 0.18s var(--ease-out),
+    transform 0.2s var(--ease-ui);
+}
+
+.jr-step:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.jr-step:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.jr-step:disabled {
+  cursor: default;
+}
+
+.jr-n {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 50%;
+  background: var(--surface-alt);
+}
+
+.jr-done {
+  color: var(--text-muted);
+}
+
+.jr-done .jr-n {
+  color: var(--ok-ink);
+  background: var(--ok-soft);
+}
+
+.jr-now {
+  color: var(--on-accent);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+}
+
+.jr-now:hover:not(:disabled) {
+  color: var(--on-accent);
+  background: var(--accent-solid-hover);
+}
+
+.jr-now .jr-n {
+  color: var(--accent-solid);
+  background: var(--on-accent);
+}
+
+.jr-live .jr-n {
+  animation: jr-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes jr-pulse {
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--run) 35%, transparent);
+  }
+}
+
+.jr-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.jr-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.jr-dot-done {
+  background: var(--ok);
+}
+
+.jr-dot-now {
+  background: var(--accent-solid);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.jr-dot-now.jr-live {
+  background: var(--run);
+  animation: jr-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jr-step,
+  .ur-fill,
+  .fl-top .fl-search {
+    transition: none;
+  }
+  .ur-pop,
+  .jr-live .jr-n,
+  .jr-dot-now.jr-live {
+    animation: none;
+  }
+}
+
+.ps {
+  position: fixed;
+  /* The rail stays beside every screen, so moving between them is one click. */
+  inset: 0 0 0 var(--rail-w);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  animation: screen-in 0.28s var(--ease-out);
+}
+
+.ps-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.ps-head h2 {
+  margin: 0 auto 0 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.ps-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 36px 28px 28px;
+  box-sizing: border-box;
+}
+
+.ps-body-wide {
+  max-width: 1280px;
+  padding-top: 20px;
+}
+
+.ps-body .ps-tabs {
+  display: inline-flex;
+  gap: 2px;
+  margin-bottom: 28px;
+  padding: 3px;
+  background: var(--sunken);
+  border-radius: 10px;
+}
+
+.ps-body .ps-tab {
+  flex: 0 0 auto;
+  padding: 7px 14px;
+  font-size: 12.5px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+}
+
+.ps-body .ps-tab-on {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.ps-body .modal-field textarea {
+  font-size: 14px;
+}
+
+/* The chat and the plan side by side, filling the screen. */
+.ps-body-wide .iv {
+  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+  gap: 24px;
+}
+
+.ps-body-wide .iv-log,
+.ps-body-wide .iv-plan {
+  max-height: calc(100vh - 230px);
+}
+
+.ps-body-wide .iv-msg {
+  font-size: 14.5px;
+  padding: 11px 15px;
+  border-radius: 14px;
+}
+
+.ps-body-wide .iv-options-visual {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+}
+
+.ps-body-wide .iv-option {
+  padding: 12px 14px;
+  font-size: 13.5px;
+  border-radius: 14px;
+  transition:
+    border-color 0.15s var(--ease-out),
+    transform 0.22s var(--ease-ui),
+    box-shadow 0.22s var(--ease-out);
+}
+
+.ps-body-wide .iv-option-visual {
+  padding: 12px;
+}
+
+.ps-body-wide .iv-option:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.ps-body-wide .iv-option-text small {
+  font-size: 12.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ps,
+  .ps-body-wide .iv-option {
+    animation: none;
+    transition: none;
+  }
+  .ps-body-wide .iv-option:hover {
+    transform: none;
+  }
+}
+
+.pm-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--surface-alt);
+  border-radius: 999px;
+}
+
+.pm-cost-low {
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+}
+
+.pm-head .jr {
+  flex: 0 1 auto;
+}
+
+/* The plan's order, in words, over its columns. */
+.pm-why-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.ps-body-wide:has(.ivr-head) {
+  max-width: 900px;
+}
+
+.pm-route-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 4px;
+  padding: 6px 20px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  background: var(--bg);
+}
+
+.stk {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 720px;
+  padding: 18px 20px 8px;
+}
+
+.stk-beams {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.stk-beam {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 2;
+  stroke-dasharray: 5 5;
+  stroke-linecap: round;
+  animation: stk-flow 0.9s linear infinite;
+}
+
+.stk-beam-up {
+  stroke: var(--accent);
+  animation-direction: reverse;
+}
+
+@keyframes stk-flow {
+  to {
+    stroke-dashoffset: -10;
+  }
+}
+
+.stk-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) minmax(140px, 200px);
+  align-items: end;
+  gap: 14px;
+}
+
+.stk-row + .stk-row {
+  margin-top: 6px;
+}
+
+/* The floor's number, and how many agents build it at once. */
+.stk-level {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding-bottom: 14px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: default;
+}
+
+.stk-level b {
+  font-size: 22px;
+  line-height: 1;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.stk-level > span {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.stk-crew {
+  display: inline-flex;
+}
+
+.stk-crew i {
+  width: 9px;
+  height: 9px;
+  margin-right: -3px;
+  border: 1.5px solid var(--bg);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.stk-floor-done .stk-level b {
+  color: var(--ok);
+}
+
+.stk-floor-run .stk-level b {
+  color: var(--run);
+}
+
+/* A floor: its tasks stand on a slab, the slab on the floors below. */
+.stk-blocks {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 16px 20px;
+  padding: 24px 22px 18px 14px;
+  border-radius: 10px 10px 0 0;
+  background: linear-gradient(to top, color-mix(in srgb, var(--surface-alt) 55%, transparent), transparent 85%);
+}
+
+.stk-blocks-wrap {
+  flex-wrap: wrap;
+}
+
+.stk-blocks-empty {
+  align-self: center;
+  padding: 8px 18px;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.stk-slab {
+  position: absolute;
+  left: 0;
+  right: 10px;
+  bottom: 0;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  pointer-events: none;
+}
+
+.stk-slab::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  bottom: 100%;
+  height: 8px;
+  background: color-mix(in srgb, var(--surface-alt) 60%, transparent);
+  transform: skewX(-50deg);
+  transform-origin: bottom left;
+}
+
+.stk-floor-done .stk-slab {
+  background: color-mix(in srgb, var(--ok) 35%, var(--surface-alt));
+  border-color: color-mix(in srgb, var(--ok) 50%, transparent);
+}
+
+.stk-floor-run .stk-slab {
+  background: color-mix(in srgb, var(--run) 25%, var(--surface-alt));
+}
+
+/* A task: a block with a top and a side, so the building has depth and the words stay upright. */
+.stk-block {
+  --face: var(--surface);
+  --edge: var(--border-strong);
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  flex: 0 1 152px;
+  min-width: 100px;
+  min-height: 62px;
+  margin: 8px 8px 0 0;
+  padding: 8px 10px 9px;
+  font-family: inherit;
+  text-align: left;
+  color: var(--text);
+  background: var(--face);
+  border: 1.5px solid var(--edge);
+  border-radius: 4px;
+  cursor: pointer;
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s var(--ease-out),
+    box-shadow 0.18s ease;
+}
+
+.stk-block::before,
+.stk-block::after {
+  content: '';
+  position: absolute;
+  background: var(--edge);
+  pointer-events: none;
+}
+
+/* The top face. */
+.stk-block::before {
+  left: -1.5px;
+  right: -1.5px;
+  bottom: 100%;
+  height: 8px;
+  opacity: 0.55;
+  transform: skewX(-45deg);
+  transform-origin: bottom left;
+  border-radius: 2px 2px 0 0;
+}
+
+/* The side face. */
+.stk-block::after {
+  top: -1.5px;
+  bottom: -1.5px;
+  left: 100%;
+  width: 8px;
+  opacity: 0.85;
+  transform: skewY(-45deg);
+  transform-origin: top left;
+}
+
+.stk-block:hover,
+.stk-block:focus-visible {
+  transform: translateY(-3px);
+  outline: none;
+  box-shadow: 0 10px 18px -10px rgb(0 0 0 / 45%);
+}
+
+.stk-block-on {
+  box-shadow:
+    0 0 0 3px var(--bg),
+    0 0 0 5px var(--text);
+}
+
+.stk-tone-ok {
+  --face: var(--ok-soft);
+  --edge: var(--ok);
+}
+
+.stk-tone-run {
+  --face: var(--run-soft);
+  --edge: var(--run);
+}
+
+.stk-tone-bad {
+  --face: var(--bad-soft);
+  --edge: var(--bad);
+}
+
+.stk-tone-needs {
+  --face: var(--needs-soft);
+  --edge: var(--needs);
+}
+
+.stk-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.stk-id {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.stk-tone-ok .stk-id {
+  background: var(--ok);
+  color: var(--on-fill);
+}
+
+.stk-tone-bad .stk-id {
+  background: var(--bad);
+  color: var(--on-fill);
+}
+
+.stk-tone-needs .stk-id {
+  background: var(--needs);
+  color: var(--on-fill);
+}
+
+.stk-tone-run .stk-id {
+  background: var(--run);
+  color: var(--on-fill);
+}
+
+/* Which goals the task builds: a dot in each goal's colour. */
+.stk-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.stk-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.stk-fix {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 700;
+  font-style: normal;
+  color: var(--accent-ink);
+}
+
+.stk-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.stk-detail {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text-muted);
+}
+
+.stk-tone-bad .stk-detail {
+  color: var(--bad-ink);
+}
+
+.stk-tone-needs .stk-detail {
+  color: var(--needs-ink);
+}
+
+.stk-tone-run .stk-detail {
+  color: var(--run-ink);
+}
+
+/* The agent building it stands on top. */
+.stk-pip {
+  position: absolute;
+  top: -36px;
+  right: 8px;
+}
+
+/* What is lit while a task or a goal is pointed at. */
+.stk-tag {
+  position: absolute;
+  left: 8px;
+  bottom: -9px;
+  padding: 1px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface-alt);
+  border: 1px solid var(--border-strong);
+}
+
+.stk-tag-up {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.stk-self {
+  transform: translateY(-3px);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.stk-hit {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--needs) 55%, transparent);
+}
+
+.stk-off {
+  opacity: 0.28;
+}
+
+/* Goals: a flag on the floor that finishes each one. */
+.stk-flags {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-bottom: 14px;
+}
+
+.stk-flag {
+  --goal: var(--accent);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 8px 4px 4px;
+  font-family: inherit;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition:
+    opacity 0.18s ease,
+    background 0.12s ease;
+}
+
+.stk-flag:hover,
+.stk-flag:focus-visible,
+.stk-flag-on,
+.stk-flag[aria-pressed='true'] {
+  outline: none;
+  background: color-mix(in srgb, var(--goal) 14%, transparent);
+  border-color: color-mix(in srgb, var(--goal) 45%, transparent);
+}
+
+/* A pennant on a pole, in the goal's colour. */
+.stk-flag-mark {
+  position: relative;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--on-fill);
+  background: var(--goal);
+  clip-path: polygon(0 0, 100% 0, 78% 50%, 100% 100%, 0 100%);
+  border-left: 2px solid var(--text);
+}
+
+.stk-flag-planned .stk-flag-mark,
+.stk-flag-none .stk-flag-mark {
+  background: color-mix(in srgb, var(--goal) 45%, transparent);
+}
+
+.stk-flag-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.stk-flag-text strong {
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.stk-flag-text small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.stk-flag-done .stk-flag-text small {
+  color: var(--ok);
+}
+
+.stk-flag-bad .stk-flag-text small {
+  color: var(--bad-ink);
+}
+
+.stk-flag-needs .stk-flag-text small,
+.stk-flag-none .stk-flag-text small {
+  color: var(--needs-ink);
+}
+
+.stk-flag-building .stk-flag-text small {
+  color: var(--run-ink);
+}
+
+.stk-roof .stk-level {
+  color: var(--needs-ink);
+}
+
+.stk-roof .stk-blocks {
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+
+.stk-ground {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 0 98px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.stk-ground-line {
+  flex: 0 0 120px;
+  height: 6px;
+  background: repeating-linear-gradient(-45deg, var(--border-strong) 0 2px, transparent 2px 6px);
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stk-beam {
+    animation: none;
+  }
+
+  .stk-block,
+  .stk-block:hover {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* Choices: the decisions a plan rests on, as a deck of small cards under one slim bar. */
+.ch {
+  flex: 0 0 auto;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.ch-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 18px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ch-bar:hover {
+  color: var(--text);
+}
+
+.ch-title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ch-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+.ch-count-mine {
+  color: var(--ok-ink);
+  background: var(--ok-soft);
+}
+
+.ch-count-guess {
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+}
+
+.ch-hint {
+  flex: 1;
+  font-size: 11px;
+  color: var(--text-faint);
+  text-align: right;
+}
+
+.ch-chev {
+  transform: rotate(-90deg);
+  transition: transform 0.15s ease;
+}
+
+.ch-open .ch-chev {
+  transform: none;
+}
+
+.ch-deck {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  align-items: start;
+  gap: 8px;
+  max-height: 34vh;
+  overflow-y: auto;
+  padding: 2px 18px 12px;
+  animation: ch-in 0.18s ease-out;
+}
+
+@keyframes ch-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.ch-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  transition: border-color 0.12s, transform 0.12s;
+}
+
+.ch-card:hover {
+  border-color: var(--border-strong);
+}
+
+.ch-guess {
+  border-color: var(--needs-soft);
+  box-shadow: inset 3px 0 0 var(--needs-ink);
+}
+
+.ch-trying {
+  border-color: var(--needs-ink);
+}
+
+.ch-card-open {
+  grid-row: span 2;
+  border-color: var(--accent-soft-border);
+}
+
+.ch-face {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px 9px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.ch-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+}
+
+.ch-name svg {
+  color: var(--ok);
+}
+
+.ch-q {
+  font-weight: 800;
+  color: var(--needs-ink);
+}
+
+.ch-value {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ch-card-open .ch-value {
+  -webkit-line-clamp: unset;
+}
+
+.ch-trying .ch-value {
+  color: var(--needs-ink);
+}
+
+.ch-rests {
+  align-self: flex-start;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+
+.ch-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 6px 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+
+.ch-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 6px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.ch-opt:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.ch-opt-on {
+  color: var(--text);
+}
+
+.ch-dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  margin-top: 3px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+}
+
+.ch-opt-on .ch-dot {
+  border-color: var(--accent);
+  background: radial-gradient(circle, var(--accent) 0 3px, transparent 3.5px);
+}
+
+.ch-opt-text {
+  flex: 1;
+}
+
+.ch-keep {
+  flex: 0 0 auto;
+  padding: 0 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ch-deck {
+    animation: none;
+  }
+}

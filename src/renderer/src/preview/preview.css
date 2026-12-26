@@ -1,0 +1,434 @@
+/* Preview: the project's own app, with X-ray. */
+
+.ap {
+  flex: 0 0 46%;
+  display: flex;
+  flex-direction: column;
+  min-width: 320px;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+}
+
+.ap-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.ap-url {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.ap-on {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.ap-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.ap-wait,
+.ap-error {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 24px;
+  font-size: 13px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.ap-wait {
+  flex-direction: column;
+}
+
+.ap-wait-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ap-wait-secs {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.ap-wait-line {
+  max-width: min(520px, 90%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  background: var(--surface-alt);
+  border-radius: 6px;
+}
+
+.ap-wait-hint {
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.ap-error {
+  flex-direction: column;
+  gap: 10px;
+  color: var(--bad-ink);
+}
+
+.ap-error p {
+  margin: 0;
+  max-width: 46ch;
+}
+
+.ap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ap-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+/* What the app is made with, next to its address. */
+.ap-via {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* A part X-ray did not tag: its picture, how to find it, and what Change this will send. */
+.ap-found {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ap-card .ap-found p {
+  display: block;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.ap-found code {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-size: 11px;
+}
+
+.ap-shot {
+  flex: 0 0 auto;
+  max-width: 96px;
+  max-height: 64px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  object-fit: contain;
+  background: #fff;
+}
+
+.ap-card {
+  /* A fixed height: the app above never shrinks or jumps when the card has more to say. */
+  flex: 0 0 156px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+}
+
+.ap-card-picked {
+  background: var(--accent-soft);
+}
+
+.ap-card p {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ap-what code {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ap-what span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ap-unpick {
+  margin-left: auto;
+}
+
+.ap-hint {
+  color: var(--text-muted);
+}
+
+.ap-words {
+  color: var(--text);
+}
+
+.ap-orphan {
+  color: var(--needs-ink);
+}
+
+.ap-meta {
+  flex-wrap: wrap;
+}
+
+.ap-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--sunken);
+  border-radius: 999px;
+}
+
+.ap-change {
+  display: flex;
+  gap: 6px;
+}
+
+.ap-change input {
+  flex: 1 1 auto;
+  height: 28px;
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+
+.ap-systems {
+  /* One line that scrolls sideways: a new system never pushes the app down. */
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ap-systems-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ap-system {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--text);
+  background: var(--sunken);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ap-system small {
+  color: var(--text-muted);
+}
+
+.ap-system-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ap-details {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ap-details li > * {
+  display: block;
+  width: 100%;
+  padding: 1px 0;
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+}
+
+.ap-details button {
+  cursor: pointer;
+}
+
+.ap-details button:hover {
+  color: var(--accent);
+}
+
+.ap-details b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ap-error {
+  flex-direction: column;
+}
+
+.ap-error p {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  max-width: 46ch;
+  overflow-wrap: anywhere;
+}
+
+.ap-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  font-size: 11px;
+  color: #1d4ed8;
+  background: rgba(37, 99, 235, 0.1);
+  border-radius: 999px;
+}
+
+.ap-elsewhere {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ap-more {
+  color: var(--accent) !important;
+  cursor: pointer;
+}
+
+.ap-system {
+  flex: 0 0 auto;
+}
+
+/* A goal: its name, then what it means in one plain line. */
+.pv {
+  position: fixed;
+  /* The rail stays beside every screen, so moving between them is one click. */
+  inset: 0 0 0 var(--rail-w);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  animation: screen-in 0.28s var(--ease-out);
+}
+
+.pv-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.pv-body .ap {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-left: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pv {
+    animation: none;
+  }
+}
+
+/* Preview's sound: on by default, one click to mute. */
+.pv-sound-off {
+  color: var(--text-faint);
+}
+
+.pv-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+  margin-left: 2px;
+}
+
+.pv-eq i {
+  width: 2px;
+  height: 100%;
+  background: var(--ok);
+  border-radius: 1px;
+  transform-origin: bottom;
+  animation: pv-eq 0.9s ease-in-out infinite;
+}
+
+.pv-eq i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.pv-eq i:nth-child(3) {
+  animation-delay: 0.45s;
+}
+
+@keyframes pv-eq {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pv-eq i {
+    animation: none;
+  }
+}

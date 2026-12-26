@@ -18,14 +18,14 @@ back to something you picked.
 **What changes for you:** each task in a plan belongs to one of your goals, so the board can show
 every goal on its own row.
 
-1. **Planner rules** (`src/shared/planTemplate.ts`, `PLAN_RULES`):
+1. **Planner rules** (`src/shared/plan/planTemplate.ts`, `PLAN_RULES`):
    - Item 1 stays the first usable version. It may cover many goals, and it shows on the board as
      **Foundation**.
    - **Every later item covers exactly one goal** on its `Covers:` line: a must-have (M1, M2 …) or a
      signature moment (D1, D2 …). Chores cover none.
    - The rule about keeping plans small stays. A goal that item 1 already delivers in full needs no
      item of its own.
-2. **Which row a task belongs to** (`src/shared/planGraph.ts`, new `goalOf(task)`):
+2. **Which row a task belongs to** (`src/shared/plan/planGraph.ts`, new `goalOf(task)`):
    - one goal on its line goes to that goal's row;
    - several goals go to Foundation;
    - none goes to Other work.
@@ -39,14 +39,14 @@ every goal on its own row.
 **What changes for you:** the main view becomes your goals, with the task stages as columns. Today's
 board stays one click away.
 
-1. **Shared logic, no UI** (new `src/shared/goalBoard.ts`, `deriveGoalBoard(...)`). From the
+1. **Shared logic, no UI** (new `src/shared/plan/goalBoard.ts`, `deriveGoalBoard(...)`). From the
    must-haves, the signature moments, the plan tasks, today's Board items and the goal checks, it
    builds:
    - rows: Foundation, then M1 … and D1 … in plan order, then Other work;
    - in each row: its tasks placed by stage, plus the goal's proof state, open guesses and whether
      something needs you;
    - totals: "2 of 5 proven", "1 needs you".
-2. **Screen** (new `src/renderer/src/floor/GoalBoard.tsx`):
+2. **Screen** (new `src/renderer/src/board/GoalBoard.tsx`):
    - Columns: **Planned · Building · Ready to land · Landed · Proven**.
    - **Decision bar** on top: everything waiting on you across all goals (approvals, failures,
      guesses), each tagged with its goal. Answer it there, or open it.
@@ -74,7 +74,7 @@ board stays one click away.
 **What changes for you:** a goal goes green when a check of *your words* passes, not when its tasks
 are finished.
 
-1. **The try-out agent reports each goal** (`src/shared/patterns.ts`, `QA_PROMPT` and
+1. **The try-out agent reports each goal** (`src/shared/flows/patterns.ts`, `QA_PROMPT` and
    `QA_SCHEMA`):
    - It already walks through every must-have. Now it also returns, for each goal: pass, fail or
      unsure, plus one line saying what it saw.
@@ -163,7 +163,7 @@ untested. That needs one look at the finished TODO (about $1–2), compared with
 picks already decided them. The checks are the open half: none ran on TODO. That is why
 **Check my goals** came first: one look (up to $3) that checks every goal of a finished run, to
 compare with my own check above. If its verdicts disagree with mine, switch the default to Guided:
-it is one line (`DEFAULT_MODE` in `src/shared/mode.ts`).
+it is one line (`DEFAULT_MODE` in `src/shared/plan/mode.ts`).
 
 - **Mode, per project** (plan map, above the settings). It fills the settings below, which can still
   be changed, and is remembered per project.
@@ -171,7 +171,7 @@ it is one line (`DEFAULT_MODE` in `src/shared/mode.ts`).
     lands, and a failed check gets a fix until it passes, at most 3 fixes per goal. You judge taste.
   - **Guided:** guesses wait for you and fixes are suggested for you to pick.
   - **Hands-on:** as Guided, and each finished task waits for **Land it**.
-- **The proxy** (`src/main/proxy.ts`, prompt in `src/shared/proxy.ts`) reads OVERVIEW, DIRECTION
+- **The proxy** (`src/main/plan/proxy.ts`, prompt in `src/shared/plan/proxy.ts`) reads OVERVIEW, DIRECTION
   and DESIGN with read-only tools on a light model, at most $0.40 a task. It answers a guess only
   when a pick decides it, and it quotes that pick. An assumption without ✓ decides nothing, and so
   does taste. An answer without a quote is dropped. Each answer is settled as the person's own

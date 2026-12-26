@@ -1,0 +1,934 @@
+/* The planning interview: Describe, then Pick, with Pip. */
+
+.iv {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 14px;
+  margin-bottom: 10px;
+}
+
+.iv-chat,
+.iv-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.iv-log,
+.iv-plan {
+  max-height: 52vh;
+  overflow-y: auto;
+}
+
+.iv-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 240px;
+}
+
+.iv-msg {
+  max-width: 92%;
+  padding: 8px 11px;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.iv-agent {
+  align-self: flex-start;
+  background: var(--surface-alt);
+}
+
+.iv-user {
+  align-self: flex-end;
+  background: var(--accent-soft);
+  border-color: var(--accent-soft-border);
+}
+
+.iv-thinking {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-muted);
+}
+
+.iv-doing {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Each new line of what it is doing slides in, so a change is noticed without reading. */
+.iv-doing-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: iv-doing-in 260ms ease both;
+}
+
+.iv-doing-line::after {
+  content: '…';
+}
+
+.iv-doing small {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+@keyframes iv-doing-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iv-doing-line {
+    animation: none;
+  }
+}
+
+.iv-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.iv-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 7px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.iv-option:hover {
+  border-color: var(--accent);
+}
+
+.iv-rec {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.iv-detail {
+  flex-basis: 100%;
+  color: var(--text-muted);
+}
+
+/* The answer box: one framed field with its Send button inside, like the composer in Live. */
+.iv-send {
+  flex: 0 0 auto;
+}
+
+.iv-meter {
+  height: 6px;
+  background: var(--surface-alt);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.iv-meter-fill {
+  height: 100%;
+  background: var(--ok);
+  transition: width 0.3s;
+}
+
+.iv-meter-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.iv-doc h4 {
+  margin: 8px 0 4px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.iv-sec {
+  padding: 5px 8px;
+  margin-bottom: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.iv-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.iv-sec-title {
+  flex: 1 1 auto;
+  font-weight: 600;
+}
+
+.iv-sec-status {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.iv-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.iv-partial .iv-dot {
+  background: var(--warn);
+}
+
+.iv-ready .iv-dot {
+  background: var(--ok);
+}
+
+.iv-sec-body {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
+.iv-edit {
+  font-family: inherit;
+  font-size: 10px;
+  color: var(--accent);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.iv-editor textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.iv-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+/* Assumptions: each one guessed ("?") or settled by the person (a tick). */
+.iv-as-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.iv-as-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+  border-radius: 999px;
+}
+
+.iv-as-count.iv-as-none {
+  color: var(--ok-ink);
+  background: var(--ok-soft);
+}
+
+.iv-as-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.iv-as-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 5px 6px;
+  font-size: 12px;
+  border: 1px solid var(--needs-border);
+  border-radius: 7px;
+}
+
+.iv-as-row.iv-as-mine {
+  border-color: var(--border);
+}
+
+.iv-as-row.iv-as-staged {
+  background: var(--needs-soft);
+}
+
+.iv-as-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--needs-ink);
+  background: var(--needs-soft);
+  border-radius: 50%;
+}
+
+.iv-as-mine .iv-as-mark {
+  color: var(--surface);
+  background: var(--ok);
+}
+
+.iv-as-body {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.iv-as-name {
+  font-weight: 600;
+}
+
+.iv-as-seg button {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.iv-as-old {
+  color: var(--text-muted);
+}
+
+.iv-as-new {
+  font-weight: 600;
+}
+
+.iv-as-write {
+  display: flex;
+  flex-basis: 100%;
+  gap: 4px;
+}
+
+.iv-as-write input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.iv-as-acts {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+
+.iv-as-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+.iv-as-btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.iv-as-btn.iv-as-keep:hover:not(:disabled) {
+  color: var(--ok-ink);
+  border-color: var(--ok-border);
+}
+
+.iv-as-btn:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.iv-as-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.iv-warn {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-soft-border);
+  border-radius: 8px;
+}
+
+.iv-warn ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.iv-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.iv-files pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  background: var(--surface-alt);
+  border-radius: 8px;
+}
+
+@media (max-width: 900px) {
+  .iv {
+    grid-template-columns: 1fr;
+  }
+}
+
+.iv-options-visual {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+.iv-option-visual {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 8px;
+}
+
+.iv-option:focus-visible {
+  border-color: var(--accent);
+}
+
+.iv-option-rec {
+  border-color: var(--accent-soft-border);
+  background: var(--accent-soft);
+}
+
+.iv-option-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.iv-option-text em {
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+
+.iv-option-text small {
+  flex-basis: 100%;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.ivp {
+  display: block;
+  width: 100%;
+  margin-bottom: 7px;
+}
+
+.ivp-frame {
+  fill: var(--sunken);
+  stroke: var(--border-strong);
+}
+
+.ivp-block-0 {
+  fill: var(--border-strong);
+}
+
+.ivp-block-1 {
+  fill: var(--idle);
+}
+
+.ivp-block-2 {
+  fill: var(--surface);
+  stroke: var(--border-strong);
+}
+
+.ivp-label {
+  font-family: inherit;
+  font-size: 6.5px;
+  fill: var(--text);
+}
+
+.ivp-palette {
+  display: flex;
+  height: 44px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+
+.ivp-palette span {
+  flex: 1 1 0;
+}
+
+.ivp-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ivp-step {
+  position: relative;
+  padding: 3px 7px;
+  font-size: 10.5px;
+  color: var(--text);
+  background: var(--sunken);
+  border-radius: 5px;
+}
+
+.ivh-kicker {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--needs);
+}
+
+.ivh h2 {
+  margin: 0 0 12px;
+  font-size: 36px;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+}
+
+.ivh-lead {
+  margin: 0 0 26px;
+  max-width: 600px;
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.ivh-field {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.ivh-field textarea {
+  padding: 16px 18px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  resize: vertical;
+}
+
+.ivh-field textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.ivh-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 18px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.iv-plan-title {
+  margin: 0;
+  font-size: 14px;
+}
+
+.iv-open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.iv-open-chip {
+  padding: 3px 9px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.iv-open-chip:hover:not(:disabled) {
+  color: var(--text);
+  border-style: solid;
+}
+
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Every part not yet settled, in one fold: the interview asks about them. */
+.iv-left {
+  margin-top: 4px;
+  padding: 10px 12px;
+  background: var(--surface-alt);
+  border-radius: 10px;
+}
+
+.iv-left summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.iv-left summary::-webkit-details-marker {
+  display: none;
+}
+
+.iv-left summary span {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.iv-left .iv-open {
+  margin-top: 8px;
+}
+
+.iv-doc h4 {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12.5px;
+}
+
+.iv-doc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.iv-doc-head::-webkit-details-marker {
+  display: none;
+}
+
+.iv-doc-head span {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.iv-doc-chev {
+  color: var(--text-faint);
+  transform: rotate(-90deg);
+  transition: transform 0.2s var(--ease-ui);
+}
+
+.iv-doc[open] > .iv-doc-head .iv-doc-chev {
+  transform: none;
+}
+
+.ivr-head {
+  margin-bottom: 18px;
+}
+
+.ivr-head h2 {
+  margin: 0 0 8px;
+  font-size: 28px;
+  letter-spacing: -0.015em;
+}
+
+.ivr-head .ivh-lead {
+  margin-bottom: 0;
+}
+
+.ivr-files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 860px;
+}
+
+.ivr-file {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.ivr-file summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ivr-file summary::-webkit-details-marker {
+  display: none;
+}
+
+.ivr-file summary strong {
+  font-size: 14px;
+}
+
+.ivr-file summary code {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.ivr-file[open] > summary .iv-doc-chev {
+  transform: none;
+}
+
+.ivr-body {
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 2px 16px 16px 38px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
+.ivr-files + .modal-actions,
+.ivr-files ~ .modal-actions {
+  max-width: 860px;
+  margin-top: 14px;
+}
+
+.iv-seat {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.ipip {
+  --lv: 0;
+  flex: 0 0 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 2px;
+}
+
+.ipip-body {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 70px;
+  height: 64px;
+  transform: translateY(calc(var(--lv) * -5px)) scale(calc(1 + var(--lv) * 0.07));
+  transition: transform 0.09s linear;
+}
+
+.ipip-waves {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ipip-waves i {
+  position: absolute;
+  inset: 6px 8px;
+  border: 2px solid var(--spark);
+  border-radius: 999px;
+  opacity: 0;
+  animation: ipip-wave 1.6s var(--ease-out) infinite;
+}
+
+.ipip-waves i:nth-child(2) {
+  animation-delay: 0.8s;
+}
+
+@keyframes ipip-wave {
+  0% {
+    opacity: calc(0.15 + var(--lv) * 0.7);
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+.ipip-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  max-width: 92px;
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--text-muted);
+  animation: screen-in 0.25s var(--ease-out);
+}
+
+.ipip-listen .ipip-line {
+  color: var(--spark);
+}
+
+.ipip-write .ipip-line,
+.ipip-think .ipip-line {
+  color: var(--run-ink);
+}
+
+.ipip-dots {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.ipip-dots i {
+  width: 3px;
+  height: 3px;
+  background: currentColor;
+  border-radius: 50%;
+  animation: ipip-dot 1.2s ease-in-out infinite;
+}
+
+.ipip-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.ipip-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes ipip-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+/* The idea box, with its mic. */
+.ivh-box {
+  position: relative;
+  display: flex;
+}
+
+.ivh-mic {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ipip-body {
+    transform: none;
+  }
+
+  .ipip-waves i,
+  .ipip-dots i {
+    animation: none;
+  }
+}
+
+.ivh-box > input {
+  flex: 1 1 auto;
+  padding-right: 44px;
+}
+
+.ivh-box-line .ivh-mic {
+  top: 50%;
+  bottom: auto;
+  right: 6px;
+  transform: translateY(-50%);
+}
+
+/* The interview's boxes: the idea box is the big one, the answer box sits beside Pip. */
+.ivh-field .cmp-field,
+.ivh-field .cmp-field:focus {
+  padding: 16px 18px 6px;
+  resize: none;
+  font-size: 16px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.ivh-field .cmp {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  border-radius: 16px;
+}
+
+.iv-seat .cmp {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.iv-seat .cmp-field {
+  max-height: 160px;
+  padding: 10px 12px 2px;
+  font-size: 13.5px;
+}

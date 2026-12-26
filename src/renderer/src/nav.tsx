@@ -3,11 +3,11 @@ import { createContext, useContext } from 'react'
 export type Mode = 'floor' | 'live' | 'blueprint'
 
 /** What the rail asks the board to open, for the project in view (or one the person picks). */
-export type FloorCmdKind = 'plan' | 'preview' | 'build' | 'check' | 'board'
+export type BoardCmdKind = 'plan' | 'preview' | 'build' | 'check' | 'board'
 /** Which full screen the Board has open over itself, so the rail can light the right button. */
-export type FloorScreen = 'plan' | 'preview' | null
-export interface FloorCmd {
-  kind: FloorCmdKind
+export type BoardScreen = 'plan' | 'preview' | null
+export interface BoardCmd {
+  kind: BoardCmdKind
   nonce: number
 }
 
@@ -19,7 +19,7 @@ export interface FlowFocus {
   nonce: number
 }
 
-/** How the Floor, the Live tab and the Blueprint editor reach each other. */
+/** How the Board, the Live tab and the Blueprint editor reach each other. */
 export interface Nav {
   mode: Mode
   setMode: (m: Mode) => void
@@ -36,9 +36,9 @@ export interface Nav {
   liveFocus: { sessionId: string; nonce: number } | null
   clearLiveFocus: () => void
   /** Ask the board to open a project's plan, its app, or one of its views. */
-  sendFloor: (kind: FloorCmdKind) => void
-  floorCmd: FloorCmd | null
-  clearFloorCmd: () => void
+  sendBoard: (kind: BoardCmdKind) => void
+  boardCmd: BoardCmd | null
+  clearBoardCmd: () => void
 }
 
 export const NavContext = createContext<Nav | null>(null)

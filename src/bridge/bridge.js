@@ -27,7 +27,7 @@ const str = (v) => typeof v === 'string' && v.length > 0;
 /**
  * The parts of the app's answer the bridge passes on, and nothing else: a stop (continue: false), a Stop hook's
  * block (carry on, with the reason as the next instruction), a refusal of the call about to be made, or a note
- * (additionalContext). Mirrors src/main/control.ts. Null when nothing is left.
+ * (additionalContext). Mirrors src/main/live/control.ts. Null when nothing is left.
  */
 function safeOutput(out) {
   if (!out || typeof out !== 'object' || Array.isArray(out)) return null;

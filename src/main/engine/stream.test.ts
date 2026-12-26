@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { describeActivity, readStreamLine } from './adapter'
-import { blockedUntil, freshWindow, RESET_MARGIN_MS, usageFromEvent } from '../../shared/usageLimit'
+import { blockedUntil, freshWindow, RESET_MARGIN_MS, usageFromEvent } from '../../shared/models/usageLimit'
 
 // A real line from `claude -p --output-format stream-json --verbose`, 7 Nov 2026.
 const RATE = JSON.stringify({

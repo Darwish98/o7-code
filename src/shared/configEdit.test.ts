@@ -3,7 +3,7 @@ import { FIXED_MODELS, OPENAI } from '../../config/models'
 import { MONEY, PARALLEL } from '../../config/limits'
 import { ROLES } from '../../config/router'
 import { applyOverrides, checkOverrides, DEFAULTS, FIELDS, problemWith } from './configEdit'
-import { route } from './router'
+import { route } from './models/router'
 
 // applyOverrides changes config/ in place, as it does at start: put every value back after each test.
 afterEach(() => {

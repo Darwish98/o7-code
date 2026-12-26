@@ -1,7 +1,7 @@
-// What a plan is expected to cost before anything runs (src/shared/estimate.ts applies these). Measured from real
+// What a plan is expected to cost before anything runs (src/shared/plan/estimate.ts applies these). Measured from real
 // runs; a plan that has already landed tasks corrects them by its own spend. Change them when new models cost
 // differently, or when real runs say they are off.
-import type { Effort, ModelTier, TaskKind, TaskSize } from '../src/shared/router'
+import type { Effort, ModelTier, TaskKind, TaskSize } from '../src/shared/models/router'
 
 /** A task of each kind on Opus at high effort, medium size, in dollars at API prices (web run, 3 Nov 2026). */
 export const TASK_USD: Readonly<Record<TaskKind, number>> = { slice: 1.6, core: 1.4, integration: 1.4, ui: 1.4, polish: 1.4, feature: 1.2, mechanical: 0.5 }

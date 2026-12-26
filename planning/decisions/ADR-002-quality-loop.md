@@ -14,7 +14,7 @@ session would likely have done better: the pipeline traded quality for paralleli
 
 ## Decisions
 
-### 1. One router picks every agent's model and effort (`src/shared/router.ts`)
+### 1. One router picks every agent's model and effort (`src/shared/models/router.ts`)
 
 | Role | Fast | Balanced | Best |
 |---|---|---|---|

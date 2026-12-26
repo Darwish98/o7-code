@@ -1,7 +1,7 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import type { JSX } from 'react'
-import type { NodeRun } from '../../../shared/runs'
-import type { BlueprintNode } from '../../../shared/schema'
+import type { NodeRun } from '../../../shared/flows/runs'
+import type { BlueprintNode } from '../../../shared/flows/schema'
 import { Icon, type IconName } from '../components/Icon'
 
 export interface BpNodeData extends Record<string, unknown> {

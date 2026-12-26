@@ -2,7 +2,7 @@
 // first). Isolated: its own user-data dir, its own hook-server port, a
 // throwaway git repo, and a FAKE `claude` CLI so no tokens are spent.
 //
-// It drives the real UI through a whole run: launch a flow from the Floor,
+// It drives the real UI through a whole run: launch a flow from the Board,
 // watch its gate fail once and the builder repair it, then check the result is
 // a verified branch in a real git repo with the scratch worktree cleaned up.
 //
@@ -220,10 +220,12 @@ try {
     return false
   }
 
-  check(await waitFor(() => count('.fl-lanes'), 25000), 'the Floor renders')
+  // The Board opens on Goals; every check below reads the Tasks view, where each piece of work is a card in a lane.
+  check(await waitFor(() => clickText('.fl-view button', 'Tasks'), 25000), 'the Board renders, and switches to Tasks')
+  check(await waitFor(() => count('.fl-lanes'), 10000), 'the lanes show')
 
-  // --- 1. Floor under sustained event load --------------------------------------
-  console.log(`Floor soak: ${SOAK_S}s of events`)
+  // --- 1. Board under sustained event load --------------------------------------
+  console.log(`Board soak: ${SOAK_S}s of events`)
   let crashed = false
   let sawCards = 0
   let dropped = false
@@ -258,7 +260,7 @@ try {
   check(await evalJs(`(${crew0('ready')}?.textContent ?? '').includes('uncommitted file')`), 'its card says it left uncommitted files behind')
   check(
     (await evalJs(`[...(${crew0('ready')}?.querySelectorAll('.trk-seg') ?? [])].map(e => e.className.match(/trk-(passed|idle|running|skipped|failed)/)?.[1]).join()`)) === 'passed,idle,idle,idle',
-    'the pipeline reads Build done, then Test, Merge and Land waiting'
+    'the pipeline reads Build done, then Test, Merge and Ship waiting'
   )
   // Waiting on a person: the CLI says so, and the card says what for.
   setAgents('waiting', { waitingFor: 'permission prompt' })
@@ -267,34 +269,38 @@ try {
   // A status this build has never heard of is not trusted either way: it defers to
   // evidence. crew0 ran a tool moments ago, so it stays Running; the unit tests cover
   // the other half (an unknown status with stale hooks is NOT working).
+  // The minutes spent waiting above made its last tool call old: it runs one now, so the hooks are recent.
+  await postEvent({ sessionId: 'smoke-0', agentName: 'crew0', role: 'Dev', projectPath: project, project: 'demo-project', hookEvent: 'PreToolUse', toolName: 'Edit' })
   setAgents('somethingNew')
   check(await waitFor(() => inLane('running'), 40000), 'an unrecognised status defers to recent hook activity')
   setAgents('idle')
   check(await waitFor(() => inLane('ready'), 40000), 'and a recognised idle status settles it back to finished work')
   await shot('1b-idle-session')
 
-  // --- 2. A whole run, launched from the Floor ----------------------------------
-  console.log('Run a flow from the Floor')
+  // --- 2. A whole run, launched from the Board ----------------------------------
+  console.log('Run a flow from the Board')
   check(await clickText('.fl-proj-row .fl-proj', 'demo-project'), 'picked the project in the rail')
   check(await waitFor(() => clickText('button', 'New task')), 'opened New task')
   await evalJs(`(() => { const t = document.querySelector('.nt textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'from the playbook'); t.dispatchEvent(new Event('input', { bubbles: true })) })()`)
-  check(await waitFor(() => evalJs(`(() => { const s = document.querySelector('.nt-playbook select'); const o = s && [...s.options].find((x) => x.text.includes('E2E build')); if (!o) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); return true })()`)), 'picked the E2E build playbook in New task')
+  // The project's own playbooks sit under "more ways to do it".
+  await waitFor(() => evalJs(`(() => { const b = document.querySelector('.nt .nt-how-more'); if (!b) return false; if (b.getAttribute('aria-expanded') !== 'true') b.click(); return true })()`))
+  check(await waitFor(() => evalJs(`(() => { const s = document.querySelector('.nt-way-select select'); const o = s && [...s.options].find((x) => x.text.includes('E2E build')); if (!o) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); return true })()`)), 'picked the E2E build playbook in New task')
   check(await clickText('.nt .btn-primary', 'Review & run'), 'asked to review and run it')
   check(await waitFor(() => count('.rdlg')), 'the confirmation dialog opened')
-  const plan = await evalJs(`document.querySelector('.rdlg-plan')?.textContent ?? ''`)
-  check(/Builder.*can modify files.*own git branch/.test(plan), 'it says the builder edits, in its own branch')
-  check(/runs .*fixed\.txt/.test(plan), 'it names the gate command that will run on your machine')
-  check(/Spends at most \$/.test(plan) && /Merges nothing/.test(plan), 'it states a spending ceiling and that nothing is merged')
+  const plan = (await evalJs(`document.querySelector('.rdlg')?.innerText ?? ''`)).replace(/\s+/g, ' ')
+  check(/Builder edits a branch/.test(plan) && /Reviewer reads/.test(plan), 'it says the builder edits a branch, and the reviewer only reads')
+  check(/fixed\.txt/.test(plan), 'it names the gate command that will run on your machine')
+  check(/Stops at \$/.test(plan) && /checkout is untouched/.test(plan) && /you land the result yourself/.test(plan), 'it states a spending limit, and that nothing is merged')
   await evalJs(`(() => { const t = document.querySelector('.rdlg textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, 'add a file'); t.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await shot('2-dialog')
   check(await clickText('.rdlg .btn-primary', 'Start run'), 'started the run')
 
-  check(await waitFor(() => count('.fc-k-run'), 8000), 'a run card appeared on the Floor')
+  check(await waitFor(() => count('.fc-k-run'), 8000), 'a run card appeared on the Board')
   await shot('3-running')
 
-  // The branch shows up in "Ready to land" once the run passes, verified by its gate.
+  // The branch shows up in "Ready to ship" once the run passes, verified by its gate.
   const verified = await waitFor(() => count('.fc-lane-ready .fc-tone-ok'), 60000)
-  check(verified, 'the finished branch is in Ready to land, marked Verified')
+  check(verified, 'the finished branch is in Ready to ship, marked Verified')
   await shot('4-verified')
 
   const branches = git('branch', '--list', 'agentship/*')
@@ -325,7 +331,7 @@ try {
   const withStrip = await count('.fc .trk')
   check(cards > 0 && cards === withStrip, `every card carries a pipeline strip (${withStrip}/${cards})`)
   const stageText = await evalJs(`(document.querySelector('.fl-drawer .pp')?.innerText ?? '').replace(/\\s+/g, ' ')`)
-  check(/Build.*Test.*Merge.*Land/.test(stageText), 'the drawer shows the pipeline')
+  check(/Build.*Test.*Merge.*Ship/.test(stageText), 'the drawer shows the pipeline: Build, Test, Merge, Ship')
   check(await clickText('.fl-drawer .pl-stage', 'Test'), 'opened the Test stage')
   check(await waitFor(() => evalJs(`(document.querySelector('.fl-drawer .pp')?.innerText ?? '').includes('A gate passed')`)), 'the Test stage says what proved it')
   await evalJs(`document.querySelector('.fl-drawer .btn-primary')?.click()`)
@@ -339,8 +345,8 @@ try {
   await evalJs(`(() => { const i = document.querySelector('.rdlg input:not([type=checkbox])'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, ${JSON.stringify(testCmd)}); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await shot('5b-land-dialog')
   const mainBefore = git('rev-parse', 'main')
-  check(await clickText('.rdlg .btn-primary', 'Land it'), 'started landing')
-  check(await waitFor(() => count('.fc-k-branch.fc-lane-running'), 8000) || (await waitFor(() => git('rev-parse', 'main') !== mainBefore, 30000)), 'the branch card moved to Running while it landed')
+  check(await clickText('.rdlg .btn-primary', 'Ship it'), 'started shipping')
+  check(await waitFor(() => count('.fc-k-branch.fc-lane-running'), 8000) || (await waitFor(() => git('rev-parse', 'main') !== mainBefore, 30000)), 'the branch card moved to Building while it shipped')
   check(await waitFor(() => git('rev-parse', 'main') !== mainBefore, 45000), 'main moved')
   const landed = git('ls-tree', '-r', '--name-only', 'main')
   check(landed.includes('built.txt') && landed.includes('fixed.txt'), 'main now contains the branch’s work')
@@ -348,7 +354,7 @@ try {
   check(fs.existsSync(path.join(project, 'built.txt')), 'and the checked-out files updated with it')
   // The run reports "finished" a moment before its final cleanup removes the scratch copies.
   check(await waitFor(() => git('worktree', 'list').split('\n').length === 1, 8000), 'the scratch copies are gone')
-  check(await waitFor(() => evalJs(`[...document.querySelectorAll('.fc-lane-done')].some(e => e.textContent.includes('Landed'))`), 20000), 'the finished landing shows in Done as "Landed"')
+  check(await waitFor(() => evalJs(`[...document.querySelectorAll('.fc-lane-done')].some(e => e.textContent.includes('Shipped'))`), 20000), 'the finished ship shows in Shipped')
   await shot('5c-landed')
 
   // --- 2c. Commit & land a session's uncommitted work -------------------------------
@@ -356,7 +362,7 @@ try {
   const stripOf = (lane) =>
     evalJs(`[...(${crew0(lane)}?.querySelectorAll('.trk-seg') ?? [])].map(e => e.className.match(/trk-(passed|idle|running|skipped|failed|manual|awaiting)/)?.[1]).join()`)
   check(await waitFor(() => inLane('ready'), 60000), 'crew0 rests in Ready with the files it left uncommitted')
-  check(await evalJs(`(${crew0('ready')}?.textContent ?? '').includes('Commit & land')`), 'and its card has a Commit & land button (the step that was missing)')
+  check(await evalJs(`(${crew0('ready')}?.textContent ?? '').includes('Commit & ship')`), 'and its card has a Commit & ship button')
   await evalJs(`${crew0('ready')}?.querySelector('.btn-primary')?.click()`)
   check(await waitFor(() => count('.rdlg'), 8000), 'the dialog opened')
   await waitFor(() => count('.rdlg-plan'))
@@ -368,7 +374,7 @@ try {
   await shot('5d-commit-land')
   const tipBefore = git('rev-parse', 'main')
   const wip1 = fs.readFileSync(path.join(project, 'wip-1.txt'), 'utf8')
-  check(await clickText('.rdlg .btn-primary', 'Commit & land'), 'started')
+  check(await clickText('.rdlg .btn-primary', 'Commit & ship'), 'started')
   check(await waitFor(() => git('rev-parse', 'main') !== tipBefore, 60000), 'main moved')
   const onMain = git('ls-tree', '-r', '--name-only', 'main')
   check(onMain.includes('wip-1.txt') && onMain.includes('wip-2.txt'), 'main now contains what the session left uncommitted')
@@ -376,8 +382,9 @@ try {
   // The index is re-pointed a moment after main moves.
   check(await waitFor(() => !git('status', '--porcelain').split('\n').some((l) => l.includes('wip-')), 5000), 'git now sees them as committed')
   check(await waitFor(() => inLane('done'), 60000), 'crew0 rests in Done')
-  check((await stripOf('done')) === 'passed,passed,passed,passed', "and its card shows the real pipeline Agent Ship ran: built, tested, merged, landed")
-  check(await evalJs(`/landed by Agent Ship/i.test(${crew0('done')}?.textContent ?? '')`), 'labelled as landed by Agent Ship')
+  // The card can reach Done a moment before the shipping run is tied to it.
+  check(await waitFor(async () => (await stripOf('done')) === 'passed,passed,passed,passed', 15000), 'and its card shows the real pipeline Agent Ship ran: built, tested, merged, shipped')
+  check(await waitFor(() => evalJs(`/shipped by Agent Ship/i.test(${crew0('done')}?.textContent ?? '')`), 15000), 'labelled as shipped by Agent Ship')
   await shot('5e-committed-landed')
 
   // --- 2d. Work you commit yourself is not shown as nothing --------------------------
@@ -387,13 +394,15 @@ try {
   git('add', '-A')
   git('commit', '-q', '-m', 'committed by hand')
   check(await waitFor(() => inLane('done'), 60000), 'after you commit it yourself, it rests in Done')
-  check((await stripOf('done')) === 'passed,skipped,manual,manual', 'the pipeline says so: Build done, no test through Agent Ship, Merge and Land done BY HAND')
+  check((await stripOf('done')) === 'passed,skipped,manual,manual', 'the pipeline says so: Build done, no test through Agent Ship, Merge and Ship done BY HAND')
   check(await evalJs(`(${crew0('done')}?.querySelector('.trk-manual')?.title ?? '').includes('by hand')`), 'and the by-hand stages explain themselves')
   await shot('5f-by-hand')
 
   // --- 3. Blueprint editor ------------------------------------------------------
   console.log('Playbooks and the editor')
-  check(await clickText('.rail-btn', 'Playbooks'), 'switched to the Playbooks view')
+  check(await clickText('.rail-btn', 'Settings'), 'opened Settings')
+  check(await waitFor(() => clickText('.set-tab', 'Playbooks')), 'went to its Playbooks page')
+  check(await waitFor(() => clickText('.set-pb .btn', 'Open the playbook editor')), 'opened the playbooks')
   check(await waitFor(() => count('.pb')), 'library is shown')
   check(await waitFor(() => evalJs(`document.querySelectorAll('.pb-project select option').length >= 1`)), 'the project dropdown is not empty')
   // A folder that was only discovered from a session is offered, and registered when chosen.
@@ -426,10 +435,10 @@ try {
   fs.writeFileSync(file, JSON.stringify(theirs, null, 2))
   check(await waitFor(() => evalJs(`document.querySelector('.bp-flow-name')?.textContent === 'Changed by git'`), 8000), 'an outside edit to the open file was picked up, not overwritten')
 
-  // --- 4. Back to the Floor -----------------------------------------------------
+  // --- 4. Back to the Board -----------------------------------------------------
   check(await clickText('.rail-btn', 'Board'), 'switched back to the Board')
   await sleep(1000)
-  check((await count('.fl-lanes')) === 1 && (await count('.crash')) === 0, 'Floor intact after the round trip')
+  check((await count('.fl-lanes')) === 1 && (await count('.crash')) === 0, 'the Board is intact after the round trip')
   const logs = path.join(userData, 'logs', 'main.log')
   check(!fs.existsSync(logs) || !/ERROR/.test(fs.readFileSync(logs, 'utf8')), 'main-process log has no errors')
 } catch (err) {

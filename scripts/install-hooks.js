@@ -1,5 +1,5 @@
 // Installs the Agent Ship hooks into ~/.claude/settings.json (used by
-// `npm install` and by hand). This is the same logic as src/main/hooks.ts,
+// `npm install` and by hand). This is the same logic as src/main/live/hooks.ts,
 // which the app runs on launch; src/main/hooks.test.ts runs the same scenarios
 // against both so they cannot drift. Read the rules at the top of that file.
 const fs = require('fs');

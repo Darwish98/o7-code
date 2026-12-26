@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentAdapter, StepRequest, StepResult } from './adapter'
 import { UsageGate, waitingAdapter } from './usageGate'
-import type { UsageWait } from '../../shared/usageLimit'
+import type { UsageWait } from '../../shared/models/usageLimit'
 
 const result = (over: Partial<StepResult> = {}): StepResult => ({ ok: true, result: 'done', costUsd: 0.2, tokens: 100, sessionId: 's1', budgetExhausted: false, timedOut: false, cancelled: false, ...over })
 const LIMIT = "You've hit your session limit · resets 12:20pm (Europe/Stockholm)"

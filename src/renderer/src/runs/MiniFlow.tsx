@@ -1,8 +1,8 @@
 import type { JSX } from 'react'
-import { flowLevels } from '../../../shared/blueprint'
-import type { NodeRun, NodeState } from '../../../shared/runs'
-import type { Blueprint } from '../../../shared/schema'
-import { truncate } from '../lib/crew'
+import { flowLevels } from '../../../shared/flows/blueprint'
+import type { NodeRun, NodeState } from '../../../shared/flows/runs'
+import type { Blueprint } from '../../../shared/flows/schema'
+import { truncate } from '../lib/agentColor'
 
 interface Props {
   blueprint: Blueprint

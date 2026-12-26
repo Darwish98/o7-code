@@ -2,7 +2,7 @@
 // stopped, so a person can leave a plan running overnight. One gate for the whole app: once one
 // call learns the account is out, no other call is started into the same wall.
 import crypto from 'node:crypto'
-import { blockedUntil, usageLimitReset, type UsageWait } from '../../shared/usageLimit'
+import { blockedUntil, usageLimitReset, type UsageWait } from '../../shared/models/usageLimit'
 import type { AgentAdapter, StepRequest, StepResult } from './adapter'
 
 /** Waits in steps this long, so a reset learned later (a later time, say) is noticed. */

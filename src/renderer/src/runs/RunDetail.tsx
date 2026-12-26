@@ -1,8 +1,8 @@
 import { useState, type JSX } from 'react'
-import { parseGateOutput } from '../../../shared/gateParse'
-import { isBuiltInFlow } from '../../../shared/patterns'
-import { formatUsd, isActive, isResumable, type NodeState, type RunStatus, type RunView } from '../../../shared/runs'
-import { formatAgo, formatTokens } from '../lib/crew'
+import { parseGateOutput } from '../../../shared/flows/gateParse'
+import { isBuiltInFlow } from '../../../shared/flows/patterns'
+import { formatUsd, isActive, isResumable, type NodeState, type RunStatus, type RunView } from '../../../shared/flows/runs'
+import { formatAgo, formatTokens } from '../lib/agentColor'
 import { useNav } from '../nav'
 import { MiniFlow } from './MiniFlow'
 import { useRuns } from './RunsProvider'
@@ -84,7 +84,7 @@ interface Props {
 }
 
 /** One run, in full: where it is, what each step did and cost, and the
- *  actions that make sense right now. Used by the Floor's drawer and by the
+ *  actions that make sense right now. Used by the Board's drawer and by the
  *  editor, so both show the same truth. */
 export function RunDetail({ run, onSelectNode, inEditor, summarized }: Props): JSX.Element {
   const { cancel, decide, acknowledge, acknowledged } = useRuns()

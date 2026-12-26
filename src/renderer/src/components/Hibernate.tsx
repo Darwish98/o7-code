@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type JSX } from 'react'
-import type { UsageWait } from '../../../shared/usageLimit'
-import { isActive } from '../../../shared/runs'
+import type { UsageWait } from '../../../shared/models/usageLimit'
+import { isActive } from '../../../shared/flows/runs'
 import { useRuns } from '../runs/RunsProvider'
 import { Pip } from './Pip'
 

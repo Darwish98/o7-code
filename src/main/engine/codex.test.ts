@@ -2,10 +2,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { DEFAULT_MODEL_SETTINGS, parseModelSettings, providerFor, type ModelSettings } from '../../shared/providers'
+import { DEFAULT_MODEL_SETTINGS, parseModelSettings, providerFor, type ModelSettings } from '../../shared/models/providers'
 import type { AgentAdapter, StepRequest, StepResult } from './adapter'
 import { buildCodexArgs, CodexAdapter, codexEffort, codexMcpArgs, codexSkillsIndex, codexTokens, usageSince, codexPrice, codexCost, CODEX_PRICE, looseNulls, readCodexLine, strictSchema } from './codex'
-import { mcpConfigJson } from '../../shared/brain'
+import { mcpConfigJson } from '../../shared/toolkit'
 import { DispatchAdapter } from './dispatch'
 
 // A stand-in for `codex exec --json`, speaking the event stream OpenAI documents: thread.started with a

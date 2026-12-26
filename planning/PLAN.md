@@ -68,10 +68,10 @@ where it landed). Items in build order; the first two are done.
 
 - [x] 3. **L1. The Live tab: inside the agent's mind, and the wheel** (VISION.md §4). Every
   agent at work (ad-hoc sessions and the engine's own steps) in one list; one up close as a
-  live stream read from its transcript (`src/shared/mind.ts`): what it was asked, what it
+  live stream read from its transcript (`src/shared/live/mind.ts`): what it was asked, what it
   says, every tool call with its target and result, edits with +/− lines, thoughts where the
   transcript kept the words, its own todo list, the files it touched. Controls through the
-  hook that already runs on every tool call (`src/main/control.ts`, `hooks/bridge.js`):
+  hook that already runs on every tool call (`src/main/live/control.ts`, `hooks/bridge.js`):
   **send a note** (delivered after its current step), **pause** (the next tool call is held;
   allow it and pause again, refuse it with a reason, or resume), **stop** (ends its turn,
   session kept). A held pause stops the agent after 9 minutes rather than releasing it.
@@ -211,19 +211,19 @@ file: the actionable list), `planning/OVERVIEW.md` (the why),
 `planning/DESIGN.md` (the mechanism), `planning/notes/`. Item A is done.
 
 A. ~~**One planning folder.**~~ Done: `PLAN.md` moved under `planning/`
-   (`PLAN_FILE`, `src/shared/patterns.ts`); a root `PLAN.md` from before is
-   still found (`findPlan`, `src/main/plan.ts`) but never written.
+   (`PLAN_FILE`, `src/shared/flows/patterns.ts`); a root `PLAN.md` from before is
+   still found (`findPlan`, `src/main/plan/planFile.ts`) but never written.
 
-B. ~~**A shared plan template.**~~ Done: `src/shared/planTemplate.ts` holds
+B. ~~**A shared plan template.**~~ Done: `src/shared/plan/planTemplate.ts` holds
    the three documents (OVERVIEW, DESIGN, PLAN), their sections with a hint and
    a required flag, and the plan-item format (title, why, **Done when**). The
    "Write a plan" prompt is built from it, "Paste a plan" has a "Start from the
    template" button, and Autopilot's builder and plan-check read each item's
    "Done when" line. Section ids are what the interview will track per turn.
 
-C. ~~**Interview engine.**~~ Done: `src/main/interview.ts` (`InterviewManager`:
+C. ~~**Interview engine.**~~ Done: `src/main/plan/interview.ts` (`InterviewManager`:
    one resumed Claude session per interview, read-only, `sonnet`, $0.30 a turn
-   and $1.50 an interview, 14 questions at most) over `src/shared/interview.ts`
+   and $1.50 an interview, 14 questions at most) over `src/shared/plan/interview.ts`
    (turn schema, validation, merge, readiness, `compilePackage`). Every turn
    returns `{ message, options, sections, assumptions }`; a malformed turn is
    rejected and the answer can be re-sent; "buildable" is computed from the
@@ -391,7 +391,7 @@ plugin or MCP server that sends work to the board); 5, 10 and 14 moved up as T6,
 and T8; 11 and 12 are done (T1); 13 moved up as T3.
 
 1. **A multi-branch Merge.** Today's Merge node lands one branch at a time.
-   When a `join: all` fan-out keeps several passing branches (`src/shared/blueprint.ts`'s
+   When a `join: all` fan-out keeps several passing branches (`src/shared/flows/blueprint.ts`'s
    `parallelSection`, `src/main/engine/runner.ts`'s `section()`), there is no
    node that merges more than one of them into a base in sequence. Add that -
    most naturally as a Merge variant (or a new node kind) that takes a list of
@@ -430,7 +430,7 @@ and T8; 11 and 12 are done (T1); 13 moved up as T3.
    accumulate. Surface it in the run confirmation dialog next to the existing
    worst-case ceiling.
 
-6. **More shipped patterns.** `src/shared/patterns.ts` has Supervisor,
+6. **More shipped patterns.** `src/shared/flows/patterns.ts` has Supervisor,
    Pipeline, Best-of-N Tournament, Autopilot. Add Debate (two agents argue
    opposite positions, a judge decides), Red-team/Blue-team, Map-reduce over
    a list of files, and a Bug-triage swarm - each a real, runnable, tested

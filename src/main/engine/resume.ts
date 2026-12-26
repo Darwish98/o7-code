@@ -1,8 +1,8 @@
 // Rebuilds the walker's state from a run's event log, so an interrupted run can
 // continue where it stopped instead of starting over. Pure: no git, no disk.
-import { repairFeedback } from '../../shared/gateParse'
-import { foldRun, isResumable, type RunEvent } from '../../shared/runs'
-import type { Blueprint, BlueprintNode } from '../../shared/schema'
+import { repairFeedback } from '../../shared/flows/gateParse'
+import { foldRun, isResumable, type RunEvent } from '../../shared/flows/runs'
+import type { Blueprint, BlueprintNode } from '../../shared/flows/schema'
 import { TIME } from '../../../config/limits'
 
 /** How long an interrupted run keeps its scratch worktree before the sweep reclaims it. */

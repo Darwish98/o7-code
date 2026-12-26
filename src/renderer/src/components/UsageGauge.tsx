@@ -1,6 +1,7 @@
 import { openSignIn } from './SignIn'
 import { useEffect, useRef, useState, type JSX } from 'react'
-import { type CodexUsage, type PlanUsage, type UsageWindow } from '../../../shared/usageLimit'
+import { type CodexUsage, type PlanUsage, type UsageWindow } from '../../../shared/models/usageLimit'
+import { providerFor, type ModelSettings } from '../../../shared/models/providers'
 
 /** A value from the main process, read now, again every minute, and whenever it says it changed. */
 function useLive<T>(read: () => Promise<T | null>, on: (cb: (v: T | null) => void) => () => void): T | null {
@@ -172,12 +173,67 @@ function UsageDetail({ spentToday }: { spentToday?: string }): JSX.Element {
   )
 }
 
+/** Sent on window when the Models settings are saved, so the rail can follow at once. */
+export const MODELS_CHANGED = 'agentship:models-changed'
+
+type Who = 'anthropic' | 'openai'
+
+/** The company doing the builds (the bulk of the work), kept current. */
+function useBuilder(): Who {
+  const [who, setWho] = useState<Who>('anthropic')
+  useEffect(() => {
+    const pick = (s: ModelSettings | null | undefined): void => {
+      if (!s) return
+      const p = providerFor(s, 'build')
+      setWho(p === 'openai' ? 'openai' : 'anthropic')
+    }
+    const read = (): void => void window.agentShip.getModels().then(pick)
+    const onChange = (e: Event): void => pick((e as CustomEvent<ModelSettings>).detail)
+    read()
+    window.addEventListener(MODELS_CHANGED, onChange)
+    window.addEventListener('focus', read)
+    return () => {
+      window.removeEventListener(MODELS_CHANGED, onChange)
+      window.removeEventListener('focus', read)
+    }
+  }, [])
+  return who
+}
+
+/** What is left of the tightest window read since it last started over, or null when none is known. */
+function tightest(windows: (UsageWindow | undefined)[], now: number): number | null {
+  const live = windows.filter((w): w is UsageWindow => Boolean(w && w.resetsAt > now))
+  return live.length ? Math.max(0, Math.min(...live.map((w) => 1 - w.used))) : null
+}
+
+const toneOf = (left: number | null): string => (left === null ? 'none' : left <= 0.05 ? 'low' : left > 0.4 ? 'ok' : left > 0.15 ? 'warn' : 'low')
+
+/** One company's ring: what is left in its tightest window, with its mark beneath. */
+function MiniRing({ who, left, lead }: { who: Who; left: number | null; lead: boolean }): JSX.Element {
+  const R = 11
+  const C = 2 * Math.PI * R
+  return (
+    <span className={`ur-one ur-${toneOf(left)}${lead ? ' ur-lead' : ''}`}>
+      <svg width="27" height="27" viewBox="0 0 27 27" aria-hidden="true">
+        <circle className="ur-track" cx="13.5" cy="13.5" r={R} />
+        {left !== null && <circle className="ur-fill" cx="13.5" cy="13.5" r={R} strokeDasharray={C} strokeDashoffset={C * (1 - left)} transform="rotate(-90 13.5 13.5)" />}
+        <text x="13.5" y="13.5" textAnchor="middle" dominantBaseline="central">
+          {left === null ? '–' : Math.round(left * 100)}
+        </text>
+      </svg>
+      <span className={`ur-who ur-who-${who}`}>{who === 'anthropic' ? 'Claude' : 'Codex'}</span>
+    </span>
+  )
+}
+
 /**
- * Usage, as one ring at the foot of the rail: the fullest of your plans' windows, so a glance says whether
- * there is room for more work. A click opens every window, and today's spend.
+ * Usage at the foot of the rail: a ring per company, each what is left in its tightest window, so a glance
+ * says whether there is room for more work with either. The company doing the builds comes first and bright.
+ * A click opens every window, and today's spend.
  */
 export function UsageRing({ spentToday }: { spentToday?: string }): JSX.Element {
   const { claude, codex, now } = useUsage()
+  const builder = useBuilder()
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -196,30 +252,28 @@ export function UsageRing({ spentToday }: { spentToday?: string }): JSX.Element 
     }
   }, [open])
   // Only windows read since they last started over: an old reading says nothing about now.
-  const windows = [claude?.fiveHour, claude?.sevenDay, ...(codex?.windows ?? [])].filter((w): w is UsageWindow => Boolean(w && w.resetsAt > now))
-  const stale = !windows.length && Boolean(claude || codex)
-  const left = windows.length ? Math.max(0, Math.min(...windows.map((w) => 1 - w.used))) : null
-  const tone = left === null ? 'none' : left <= 0.05 ? 'low' : left > 0.4 ? 'ok' : left > 0.15 ? 'warn' : 'low'
-  const R = 13
-  const C = 2 * Math.PI * R
-  const label =
-    left === null
-      ? stale
-        ? 'Usage: your limits have started over since the last reading. It is read again on the next step.'
-        : 'Usage: not reported yet'
-      : `Usage: ${Math.round(left * 100)}% left in your tightest limit`
+  const left: Record<Who, number | null> = {
+    anthropic: tightest([claude?.fiveHour, claude?.sevenDay], now),
+    openai: tightest(codex?.windows ?? [], now)
+  }
+  // Codex shows once it has reported, or once it has a job; Claude always (it is where Agent Ship starts).
+  const shown: Who[] = (['anthropic', 'openai'] as Who[]).filter((w) => w === 'anthropic' || codex || builder === 'openai')
+  const order = [...shown].sort((a, b) => (a === builder ? -1 : b === builder ? 1 : 0))
+  const say = (w: Who): string => {
+    const name = w === 'anthropic' ? 'Claude' : 'Codex'
+    const l = left[w]
+    const known = w === 'anthropic' ? claude : codex
+    return `${name}: ${l === null ? (known ? 'started over since the last reading' : 'not reported yet') : `${Math.round(l * 100)}% left`}${w === builder ? ' (builds)' : ''}`
+  }
+  const label = `Usage. ${order.map(say).join('. ')}. Click for every limit.`
   return (
     <div className="ur" ref={box}>
-      <button type="button" className={`rail-btn ur-btn ur-${tone}${open ? ' rail-btn-on' : ''}`} aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((v) => !v)}>
-        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-          <circle className="ur-track" cx="16" cy="16" r={R} />
-          {left !== null && <circle className="ur-fill" cx="16" cy="16" r={R} strokeDasharray={C} strokeDashoffset={C * (1 - left)} transform="rotate(-90 16 16)" />}
-          <text x="16" y="16" textAnchor="middle" dominantBaseline="central">
-            {left === null ? '–' : Math.round(left * 100)}
-            {left !== null && <tspan className="ur-pct">%</tspan>}
-          </text>
-        </svg>
-        <span className="rail-label">{left === null ? 'Usage' : 'Left'}</span>
+      <button type="button" className={`rail-btn ur-btn${order.length > 1 ? ' ur-two' : ''}${open ? ' rail-btn-on' : ''}`} aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((v) => !v)}>
+        <span className="ur-rings">
+          {order.map((w) => (
+            <MiniRing key={w} who={w} left={left[w]} lead={order.length > 1 && w === builder} />
+          ))}
+        </span>
       </button>
       {open && (
         <div className="ur-pop" role="dialog" aria-label="Usage">

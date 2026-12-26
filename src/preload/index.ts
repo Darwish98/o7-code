@@ -1,16 +1,16 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { RunEvent } from '../shared/runs'
-import type { AssumptionChange, InterviewState, PackageFile } from '../shared/interview'
-import type { PlanRunState } from '../shared/planRun'
-import type { CodexUsage, PlanUsage, UsageWait } from '../shared/usageLimit'
-import type { ControlAction, MindView, SessionControlState } from '../shared/mind'
-import type { Blueprint } from '../shared/schema'
-import type { ModelSettings, ProviderId } from '../shared/providers'
+import type { RunEvent } from '../shared/flows/runs'
+import type { AssumptionChange, InterviewState, PackageFile } from '../shared/plan/interview'
+import type { PlanRunState } from '../shared/plan/planRun'
+import type { CodexUsage, PlanUsage, UsageWait } from '../shared/models/usageLimit'
+import type { ControlAction, MindView, SessionControlState } from '../shared/live/mind'
+import type { Blueprint } from '../shared/flows/schema'
+import type { ModelSettings, ProviderId } from '../shared/models/providers'
 import type { UpdateState } from '../shared/release'
 import type { Overrides } from '../shared/configEdit'
 import type { PrivacySettings } from '../shared/privacy'
 
-/** Signing in to Claude: whether the app needs it, and a sign-in under way (main/signin.ts). */
+/** Signing in to Claude: whether the app needs it, and a sign-in under way (main/accounts/signin.ts). */
 export interface SignInState {
   needed: boolean
   login: { phase: 'idle' | 'waiting' | 'done' | 'failed'; url: string | null; wantsCode: boolean; error: string }
@@ -145,7 +145,7 @@ const api = {
   addProject: (): Promise<Project[]> => ipcRenderer.invoke('shipyard:addProject'),
   /** Register a folder that is already a git repo (no dialog). */
   addProjectPath: (path: string): Promise<Project[]> => ipcRenderer.invoke('shipyard:addPath', path),
-  /** Folders removed from the Floor, so Claude-discovered ones do not come back. */
+  /** Folders removed from the Board, so Claude-discovered ones do not come back. */
   listHiddenProjects: (): Promise<string[]> => ipcRenderer.invoke('shipyard:hiddenProjects'),
   /** Hides a folder that was only discovered from Claude sessions (never registered). */
   hideProjectPath: (path: string): Promise<string[]> => ipcRenderer.invoke('shipyard:hideProjectPath', path),

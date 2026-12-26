@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type JSX, type ReactNode } from 'react'
 import type { StartRunResult } from '../../../preload'
-import { foldRun, isActive, type RunEvent, type RunView } from '../../../shared/runs'
+import { foldRun, isActive, type RunEvent, type RunView } from '../../../shared/flows/runs'
 
 interface RunsApi {
   /** Newest first. */

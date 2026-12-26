@@ -62,7 +62,7 @@ Then, per goal or on request:
 | Goal check (QA look) | 8 | — | $7.82 (≈$0.98 each) | the completion check |
 
 Other facts from the code:
-- **Builder system prompt: ~800 words** (`TASK_BUILD_SYSTEM`, src/shared/patterns.ts). The Autopilot build prompt is ~480 words and the QA prompt ~480.
+- **Builder system prompt: ~800 words** (`TASK_BUILD_SYSTEM`, src/shared/flows/patterns.ts). The Autopilot build prompt is ~480 words and the QA prompt ~480.
 - **Emphasis words: none** (no MUST, CRITICAL or IMPORTANT in the prompts or the 10 skills).
 - **Scripted reasoning: none.**
 - **Tools are already general.** Steps run Claude Code's own Bash, Read, Edit and browser tools. Narrowing via `--tools` applies only to read-only steps, and it saves ~21.8k tokens per step (measured by probe-tokens).
@@ -116,7 +116,7 @@ What is *not* hobbling, and should not be "fixed":
 | Hard spending limits (`--max-budget-usd`, the run limit, the stall stop) | Backstops on the person's money. Make them **visible**, don't remove them | adapter, planRunner |
 | Ask before spend (Check my goals, interview, more budget) | A user-facing approval, not model scaffolding | renderer |
 | One completion check per goal (QA look) plus the capped fix loop | This *is* Anthropic's "check finished work against clear criteria, limit retries" | planRunner, `FIX_LOOP_MAX=3` |
-| Proxy agent answering guesses | It enforces the person's picks (their words, quoted). It is a preference boundary, not a quality reviewer | src/main/proxy.ts |
+| Proxy agent answering guesses | It enforces the person's picks (their words, quoted). It is a preference boundary, not a quality reviewer | src/main/plan/proxy.ts |
 | Run event logs | Audit trail and our only telemetry | RunStore |
 | Structure for Sonnet, Haiku and Codex steps | Both sources agree weaker models still gain from scaffolding | router tiers |
 | Read-only narrowing via `--tools` | Enforces read-only and saves ~21.8k tokens a step | adapter |

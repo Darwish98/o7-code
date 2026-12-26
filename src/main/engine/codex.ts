@@ -8,7 +8,7 @@
 //   reading step, workspace-write (the step's own folder, no network) for an editing one. No network also
 //   means no `git push` and no `gh`, which Agent Ship alone may do. Money is counted from the tokens Codex
 //   reports, at OpenAI's rate for the model that runs; a step is stopped once it reports more than it may spend.
-// - The router's tiers are Claude's model names: each becomes a rung of OpenAI's own ladder (shared/ladder.ts),
+// - The router's tiers are Claude's model names: each becomes a rung of OpenAI's own ladder (shared/models/ladder.ts),
 //   from the models Codex offers this account, at the effort the step needs. A model the person named in
 //   settings runs every step instead.
 import { spawn } from 'node:child_process'
@@ -20,7 +20,7 @@ import { killTree } from './adapter'
 import { stopDescendants, treeEnv } from './strays'
 import { projectEnv } from './env'
 import { findOnPath, notInstalled } from './which'
-import { codexModelFor, type LadderModel } from '../../shared/ladder'
+import { codexModelFor, type LadderModel } from '../../shared/models/ladder'
 import { CLAUDE, OPENAI, type TokenPrice } from '../../../config/models'
 
 /** Codex's reasoning efforts, least first (config/models.ts). */

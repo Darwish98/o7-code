@@ -6,18 +6,18 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { usageFromEvent, type PlanUsage } from '../../shared/usageLimit'
+import { usageFromEvent, type PlanUsage } from '../../shared/models/usageLimit'
 import { projectEnv } from './env'
 import { stopDescendants, treeEnv } from './strays'
 import { findOnPath, notInstalled } from './which'
-import type { Role } from '../../shared/router'
+import type { Role } from '../../shared/models/router'
 
 export interface StepRequest {
   /** The job this step does (the router's role): which company does it, where the person chose one. */
   role?: Role
   prompt: string
   cwd: string
-  /** Chosen by the engine up front so the Floor can recognise the session. */
+  /** Chosen by the engine up front so the Board can recognise the session. */
   sessionId: string
   /** Continue an earlier session (a gate-fail repair loop) instead of starting one. */
   resume: boolean

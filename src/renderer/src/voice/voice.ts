@@ -387,8 +387,3 @@ export const voice = {
 export function useVoice(): VoiceSnapshot {
   return useSyncExternalStore(voice.subscribe, voice.get)
 }
-
-/** The words still settling into one box, while its mic is on. */
-export function useDraft(owner: string): string {
-  return useSyncExternalStore(voice.subscribe, () => (snap.owner === owner ? snap.draft : ''))
-}

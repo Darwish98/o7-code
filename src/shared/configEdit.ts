@@ -9,7 +9,7 @@ import { CLAUDE, EFFORTS, FIXED_MODELS, OPENAI } from '../../config/models'
 import { BUDGET, BUILD, REVIEW, ROLES } from '../../config/router'
 import * as EST from '../../config/estimate'
 import { MONEY, PARALLEL, QA, ROUNDS, TIME } from '../../config/limits'
-import { QUALITIES, TASK_KINDS, type Quality } from './router'
+import { QUALITIES, TASK_KINDS, type Quality } from './models/router'
 
 /** A route is "model|effort", for example "opus|high". */
 export type FieldValue = number | string

@@ -141,7 +141,7 @@ published rate for the model that runs (a model with no published rate is priced
 costs nothing extra, and the estimate still stops runaway work.
 
 The router picks a model per step for every company: its tiers are Claude's (Haiku, Sonnet, Opus), and
-`src/shared/ladder.ts` turns each into a rung of the other company's own ladder, from the models it offers the account
+`src/shared/models/ladder.ts` turns each into a rung of the other company's own ladder, from the models it offers the account
 today. On Codex (**Automatic**), routine work runs on Luna and judgement (the plan, the first version, heavy review, QA)
 on the frontier model (Sol, else Terra), never on one Codex marks legacy while a current one is offered, and never on a
 dearer rung than the step asked for while a cheaper one is offered: on a free plan that is Luna for everything. A Codex
@@ -255,9 +255,9 @@ Where things are:
 | Folder | What is in it |
 | --- | --- |
 | `agents/` | Every agent Agent Ship runs, one file each, and `toolkit/`, what builders carry into their session. See `agents/README.md`. |
-| `src/main/` | The Electron main process: runs, plans, git, Try it, the interview. `engine/` runs the CLIs. |
-| `src/renderer/src/` | The window (React), one folder per screen: `floor/` (Board), `live/`, `blueprint/` (Playbooks), `runs/`. |
-| `src/shared/` | Plain logic both sides use, with no Electron in it, so it is tested on its own. `crew.ts` reads `agents/`. |
+| `src/main/` | The Electron main process, by what the person is doing: `plan/` (interview, plan runs, landing), `preview/` (the app and X-ray), `live/` (watching sessions, the hook server), `accounts/` (sign-in and usage per company), `projects/`. `engine/` runs the CLIs. `ipc/` answers the window, one file per area. `index.ts` starts the app and holds its live objects (`appContext.ts` is what the rest may reach of them). |
+| `src/renderer/src/` | The window (React), one folder per screen, each with its own stylesheet: `board/`, `plan/` (the plan and the interview), `preview/`, `live/` (Watch), `runs/`, `blueprint/` (Playbooks), `settings/`, `voice/`. `components/` and `lib/` are shared; `base.css` and `shell.css` style every screen. |
+| `src/shared/` | Plain logic both sides use, with no Electron in it, so it is tested on its own. Grouped like `src/main/`: `plan/`, `preview/`, `live/`, `models/` (routing and providers), `flows/` (playbooks and runs). `crew.ts` reads `agents/`. |
 | `src/preload/` | The bridge between the two (`window.agentShip`). |
 | `src/bridge/` | The small program Claude Code's hooks run, so the app sees every session (Live, and your notes to it). |
 | `config/` | Models, prices, routing and limits, as data. |
@@ -319,5 +319,5 @@ Or push a `v*` tag to trigger `.github/workflows/build.yml`.
 - Session state comes from what `claude agents --json` documents; "waiting for input" has never been seen on real
   output, only on the documented values.
 - The Usage gauge is a local estimate, and context-window sizes are assumed per model.
-- Hook-install logic exists twice: `src/main/hooks.ts` for the running app and `scripts/install-hooks.js` for the
+- Hook-install logic exists twice: `src/main/live/hooks.ts` for the running app and `scripts/install-hooks.js` for the
   `postinstall` path, because `npm install` runs before there is a build.

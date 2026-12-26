@@ -60,7 +60,7 @@ person at the right moment? If neither, it is plumbing, not the core.
    a person send it a note, pause it, refuse an action or stop it.
 9. **More than one company.** Claude Code and Codex today, per job (build, review, plan), with a router that
    picks each step's model and effort from the plan itself: the kind of task, its size, how many tasks wait on
-   it, how earlier tries went. Each company's models are a ladder of their own (`src/shared/ladder.ts`).
+   it, how earlier tries went. Each company's models are a ladder of their own (`src/shared/models/ladder.ts`).
 
 ## 3. What was learned, and must not be forgotten
 
@@ -78,7 +78,7 @@ person at the right moment? If neither, it is plumbing, not the core.
 - **Hands-off starts more agents.** The proxy (at most $0.40 a task, a light model), a check per goal and up to
   three fixes per goal are agents the point above warns about. They are capped and counted in the estimate,
   but what a whole Hands-off plan costs against one plain session is still unmeasured. If it turns out far
-  dearer, Guided becomes the default (one line, `DEFAULT_MODE` in `src/shared/mode.ts`).
+  dearer, Guided becomes the default (one line, `DEFAULT_MODE` in `src/shared/plan/mode.ts`).
 - **No benchmark spending without the author asking.** Reach conclusions from normal use: the receipt of
   every plan should say what it cost against its estimate.
 - **Accounts are the person's, through the companies' unmodified CLIs.** Agent Ship never holds a sign-in,

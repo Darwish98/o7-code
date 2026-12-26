@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { isScratchCheckout } from './floor'
-import { isBuiltInFlow, LAND_FLOW, PLAN_QA_FLOW, PLAN_TASK_FLOW } from './patterns'
+import { isScratchCheckout } from './board'
+import { isBuiltInFlow, LAND_FLOW, PLAN_QA_FLOW, PLAN_TASK_FLOW } from './flows/patterns'
 
 describe('what is not a project, and what has no flow file', () => {
   it('knows an agent scratch copy, and a folder inside one, from a real project', () => {

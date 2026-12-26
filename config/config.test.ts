@@ -1,7 +1,7 @@
 // The config is edited by hand when models and prices change: these catch an edit that would quietly break routing,
 // pricing or a limit, before anything runs.
 import { describe, expect, it } from 'vitest'
-import { QUALITIES, TASK_KINDS } from '../src/shared/router'
+import { QUALITIES, TASK_KINDS } from '../src/shared/models/router'
 import { FIXED_MODELS, CLAUDE, EFFORTS, OPENAI } from './models'
 import { BUDGET, BUILD, CEILING, FOUNDATION_DEPENDENTS, REVIEW, ROLES, SIZE } from './router'
 import { EFFORT_FACTOR, MODEL_FACTOR, RANGE, SIZE_FACTOR, TASK_USD } from './estimate'

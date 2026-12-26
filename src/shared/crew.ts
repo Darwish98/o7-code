@@ -24,7 +24,7 @@ export interface CrewMember {
   name: string
   /** What the app calls it. */
   title: string
-  /** The model jobs it runs as (src/shared/router.ts), in the order it takes them. */
+  /** The model jobs it runs as (src/shared/models/router.ts), in the order it takes them. */
   jobs: string[]
   /** Whether it may change files. */
   access: 'read' | 'edit'

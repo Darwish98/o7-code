@@ -67,7 +67,7 @@ export const ROUNDS = {
 
 /** Trying the finished product out (QA), once every task has landed. */
 export const QA = {
-  /** Most looks at the result per quality, when the plan's After building is Suggest or Auto (src/shared/planRun.ts, lookRounds). */
+  /** Most looks at the result per quality, when the plan's After building is Suggest or Auto (src/shared/plan/planRun.ts, lookRounds). */
   rounds: { fast: 0, balanced: 2, best: 4 },
   /** Polish tasks one round may add. */
   maxTasks: 6,

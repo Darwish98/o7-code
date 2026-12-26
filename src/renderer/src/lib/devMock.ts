@@ -9,21 +9,21 @@ import type {
   SessionSummary,
   Settings
 } from '../../../preload'
-import { slugify, usdCeiling } from '../../../shared/blueprint'
-import { applyTurn, compilePackage, editSection, emptySections, readinessOf, reviseAssumptions, type AssumptionChange, type InterviewOption, type InterviewState } from '../../../shared/interview'
-import { parseMind, type SessionControlState } from '../../../shared/mind'
-import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
-import { blastRadius, parseKnobs, setKnob } from '../../../shared/knobs'
-import { addMustHave, dropGoal, goalOf, goalsOf, markKept } from '../../../shared/goals'
-import { guessesIn, settleGuess } from '../../../shared/guesses'
-import { answersFromPicks, fixesUntilPass, holdsLanding } from '../../../shared/mode'
-import { addTask, parsePlan, sequentialNeeds, untickAll } from '../../../shared/planGraph'
-import { initialRun, recordChecks, overallStatus, pickFixes, readyToStart, retryTask, settle, syncPlan, wantsQa, type PlanRunState, type SuggestedFix, type TaskRun } from '../../../shared/planRun'
-import { buildLandBlueprint, buildPlanBlueprint, fromPattern, LAND_FLOW, PATTERNS, PLAN_FLOW } from '../../../shared/patterns'
-import type { RunEvent } from '../../../shared/runs'
-import type { UsageWait } from '../../../shared/usageLimit'
-import { parseBlueprint, type Blueprint } from '../../../shared/schema'
-import { DEFAULT_MODEL_SETTINGS, type ModelSettings } from '../../../shared/providers'
+import { slugify, usdCeiling } from '../../../shared/flows/blueprint'
+import { applyTurn, compilePackage, editSection, emptySections, readinessOf, reviseAssumptions, type AssumptionChange, type InterviewOption, type InterviewState } from '../../../shared/plan/interview'
+import { parseMind, type SessionControlState } from '../../../shared/live/mind'
+import { PLAN_TEMPLATE } from '../../../shared/plan/planTemplate'
+import { blastRadius, parseKnobs, setKnob } from '../../../shared/plan/knobs'
+import { addMustHave, dropGoal, goalOf, goalsOf, markKept } from '../../../shared/plan/goals'
+import { guessesIn, settleGuess } from '../../../shared/plan/guesses'
+import { answersFromPicks, fixesUntilPass, holdsLanding } from '../../../shared/plan/mode'
+import { addTask, parsePlan, sequentialNeeds, untickAll } from '../../../shared/plan/planGraph'
+import { initialRun, recordChecks, overallStatus, pickFixes, readyToStart, retryTask, settle, syncPlan, wantsQa, type PlanRunState, type SuggestedFix, type TaskRun } from '../../../shared/plan/planRun'
+import { buildLandBlueprint, buildPlanBlueprint, fromPattern, LAND_FLOW, PATTERNS, PLAN_FLOW } from '../../../shared/flows/patterns'
+import type { RunEvent } from '../../../shared/flows/runs'
+import type { UsageWait } from '../../../shared/models/usageLimit'
+import { parseBlueprint, type Blueprint } from '../../../shared/flows/schema'
+import { DEFAULT_MODEL_SETTINGS, type ModelSettings } from '../../../shared/models/providers'
 import type { UpdateState } from '../../../shared/release'
 
 /** The mock's privacy switches: all on, as a fresh install has them. */
@@ -1062,7 +1062,7 @@ export function installDevMock(): void {
       return { ok: true, runId: simulateRun(project, PLAN_FLOW, buildPlanBlueprint(), { idea }) }
     },
     // A scripted interview, so the dialog can be seen without a model. The real
-    // engine (src/main/interview.ts) is covered by its own tests.
+    // engine (src/main/plan/interview.ts) is covered by its own tests.
     interviewStart: async (projectId, idea) => mockInterview.start(projectId, idea),
     onInterviewActivity: (cb) => {
       mockActivityListeners.add(cb)
@@ -1136,7 +1136,7 @@ export function installDevMock(): void {
 
   window.agentShip = api
 
-  // Seed flows and history so the Floor has something to show.
+  // Seed flows and history so the Board has something to show.
   for (const p of projects.slice(0, 2)) {
     for (const pattern of [PATTERNS[0], PATTERNS[2]]) {
       flowStore.set(flowKey(p.id, slugify(pattern.name)), { blueprint: fromPattern(pattern), hash: `h${++hashCounter}` })

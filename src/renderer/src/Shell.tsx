@@ -8,21 +8,21 @@ import { Icon, type IconName } from './components/Icon'
 import { RailPip, type BoardStats } from './components/RailPip'
 import { Live } from './live/Live'
 import { ControlProvider, useControl } from './live/useLive'
-import { Floor } from './floor/Floor'
-import { WorldProvider } from './hooks/world'
-import { NavContext, type FloorCmd, type FloorCmdKind, type FloorScreen, type FlowFocus, type Mode, type Nav } from './nav'
+import { Board } from './board/Board'
+import { WorldProvider } from './lib/world'
+import { NavContext, type BoardCmd, type BoardCmdKind, type BoardScreen, type FlowFocus, type Mode, type Nav } from './nav'
 import { UsageRing } from './components/UsageGauge'
 import { RunDialog, type RunTarget } from './runs/RunDialog'
-import { SettingsPanel, type SettingsTab } from './components/SettingsPanel'
-import { useUpdateState } from './components/UpdatesPanel'
+import { SettingsPanel, type SettingsTab } from './settings/SettingsPanel'
+import { useUpdateState } from './settings/UpdatesPanel'
 import { RunsProvider, useRuns } from './runs/RunsProvider'
 
 /**
  * The rail follows a project's journey: its plan, the board where it is built and checked, the app itself,
- * and the agents at work. The code still says Floor and Live; people see Board and Watch. Playbooks, the
+ * and the agents at work. The code still says Board and Live; people see Board and Watch. Playbooks, the
  * workflow editor for developers, lives in Settings.
  */
-type RailItem = { label: string; icon: IconName; hint: string } & ({ mode: Mode } | { cmd: FloorCmdKind })
+type RailItem = { label: string; icon: IconName; hint: string } & ({ mode: Mode } | { cmd: BoardCmdKind })
 const RAIL: RailItem[] = [
   { cmd: 'plan', label: 'Plan', icon: 'list', hint: 'Describe what you want and see the plan' },
   { mode: 'floor', label: 'Board', icon: 'board', hint: 'Your goals: what is built, checked, and what needs you' },
@@ -30,7 +30,7 @@ const RAIL: RailItem[] = [
   { mode: 'live', label: 'Watch', icon: 'eye', hint: 'Watch each agent at work, pause it, or send it a note' }
 ]
 
-/** Mode switcher. Both views stay mounted and only one is shown: the Floor
+/** Mode switcher. Both views stay mounted and only one is shown: the Board
  *  keeps receiving agent events while you edit, and the editor keeps its
  *  undo history when you look away. */
 export function Shell(): JSX.Element {
@@ -54,8 +54,8 @@ function ShellInner(): JSX.Element {
   const update = useUpdateState()
   const updateDot = update?.status === 'ready' ? 'ready' : update?.status === 'available' || update?.status === 'downloading' ? 'new' : ''
   const [stats, setStats] = useState<BoardStats>({ needs: 0, running: 0, ready: 0 })
-  const [floorCmd, setFloorCmd] = useState<FloorCmd | null>(null)
-  const [screen, setScreen] = useState<FloorScreen>(null)
+  const [boardCmd, setBoardCmd] = useState<BoardCmd | null>(null)
+  const [screen, setScreen] = useState<BoardScreen>(null)
   const { runs } = useRuns()
   const control = useControl()
 
@@ -77,18 +77,18 @@ function ShellInner(): JSX.Element {
       },
       liveFocus,
       clearLiveFocus,
-      sendFloor: (kind) => {
-        setFloorCmd({ kind, nonce: Date.now() })
+      sendBoard: (kind) => {
+        setBoardCmd({ kind, nonce: Date.now() })
         setMode('floor')
       },
-      floorCmd,
-      clearFloorCmd: () => setFloorCmd(null)
+      boardCmd,
+      clearBoardCmd: () => setBoardCmd(null)
     }),
-    [mode, focus, liveFocus, clearLiveFocus, floorCmd]
+    [mode, focus, liveFocus, clearLiveFocus, boardCmd]
   )
   const closeRun = useCallback(() => setRunTarget(null), [])
 
-  // The rail wears the same signal the Floor's first lane does: a badge when a
+  // The rail wears the same signal the Board's first lane does: a badge when a
   // run is waiting on you, visible from the editor too.
   const waiting = runs.filter((r) => r.status === 'awaiting').length
   // Live wears a badge for agents held at a pause, waiting on a decision.
@@ -108,7 +108,7 @@ function ShellInner(): JSX.Element {
                 key={m.label}
                 type="button"
                 className={`rail-btn${on ? ' rail-btn-on' : ''}`}
-                onClick={() => ('mode' in m ? (m.mode === 'floor' ? nav.sendFloor('board') : setMode(m.mode)) : nav.sendFloor(m.cmd))}
+                onClick={() => ('mode' in m ? (m.mode === 'floor' ? nav.sendBoard('board') : setMode(m.mode)) : nav.sendBoard(m.cmd))}
                 title={m.hint}
                 aria-current={on ? 'page' : undefined}
               >
@@ -139,7 +139,7 @@ function ShellInner(): JSX.Element {
 
         <div className="shell-view" hidden={mode !== 'floor'}>
           <ErrorBoundary label="The floor">
-            <Floor active={mode === 'floor'} onStats={setStats} onScreen={setScreen} />
+            <Board active={mode === 'floor'} onStats={setStats} onScreen={setScreen} />
           </ErrorBoundary>
         </div>
         <div className="shell-view" hidden={mode !== 'live'}>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import type { MindStep, MindView } from '../../../shared/mind'
-import { CLOCK_R, frame, HIGHLIGHT_TONES, orbitScene, ORBIT_SIZE, PLAN_R, starIn, toneOf, trailPath, type Highlight, type Star, type StepTone } from '../../../shared/orbit'
+import type { MindStep, MindView } from '../../../shared/live/mind'
+import { CLOCK_R, frame, HIGHLIGHT_TONES, orbitScene, ORBIT_SIZE, PLAN_R, starIn, toneOf, trailPath, type Highlight, type Star, type StepTone } from '../../../shared/live/orbit'
 import { Icon } from '../components/Icon'
 import { Pip, type PipState } from '../components/Pip'
 

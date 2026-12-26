@@ -1,0 +1,494 @@
+/* The palette, type and the pieces every screen uses: buttons, dialogs, form fields. */
+
+/* One palette for the whole app, taken from Pip: a graphite head, a cream
+   body, espresso shadows and one orange spark. The neutrals are Pip's two
+   tones (cream paper in light, graphite in dark), and a primary button wears
+   them too. Colour is kept for meaning: the four status hues carry the board
+   (needs you / running / verified / failed), and Pip's orange spark is the
+   one that asks for you, so a button never reads as a state. */
+:root {
+  color-scheme: light;
+  --bg: #f5f0e8;
+  --surface: #fffcf7;
+  --surface-alt: #f3ece2;
+  --sunken: #ebe3d6;
+  --border: #e5dbcc;
+  --border-strong: #d2c5b2;
+  --text: #24201c;
+  --text-muted: #6a6055;
+  --text-faint: #958a7c;
+  --accent: #2b2622;
+  --accent-hover: #403933;
+  --accent-soft: #ede3d4;
+  --accent-soft-border: #dccdb8;
+  --accent-ink: #2b2622;
+  /* A primary button: graphite, with cream text on it. */
+  --accent-solid: #2b2622;
+  --accent-solid-hover: #423a33;
+  --on-accent: #fbebd4;
+  /* Text on a status fill (badges, dots, filled segments). */
+  --on-fill: #ffffff;
+  /* Pip's orange, for the few places that are Pip's own. */
+  --spark: #e8650a;
+
+  --needs: #c75608;
+  --needs-soft: #fdeee1;
+  --needs-border: #f4cba6;
+  --needs-ink: #9c4207;
+  --run: #2f6db5;
+  --run-soft: #e7eff8;
+  --run-border: #bdd2ea;
+  --run-ink: #23558e;
+  --ok: #3a8448;
+  --ok-soft: #e8f3ea;
+  --ok-border: #bfddc5;
+  --ok-ink: #2c6b3a;
+  --bad: #c63737;
+  --bad-soft: #fbeae8;
+  --bad-border: #f0c4bf;
+  --bad-ink: #9e2a2a;
+  --warn: #c98a0a;
+  --low: var(--bad);
+  --idle: #d2c7b8;
+
+  --shadow-sm: 0 1px 2px rgb(52 38 24 / 7%);
+  --shadow-md: 0 4px 12px rgb(52 38 24 / 9%), 0 1px 3px rgb(52 38 24 / 7%);
+  --shadow-lg: 0 24px 48px rgb(52 38 24 / 18%);
+  --scrim: rgb(36 30 24 / 45%);
+  --font: Inter, 'Segoe UI Variable Text', 'Segoe UI', -apple-system, system-ui, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, monospace;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #141312;
+  --surface: #1c1a18;
+  --surface-alt: #24221f;
+  --sunken: #100f0e;
+  --border: #2d2a26;
+  --border-strong: #3e3934;
+  --text: #f2e6d6;
+  --text-muted: #b0a493;
+  --text-faint: #857a6d;
+  --accent: #f2e3cc;
+  --accent-hover: #fff0da;
+  --accent-soft: #2e2924;
+  --accent-soft-border: #4a4138;
+  --accent-ink: #f6e8d3;
+  /* A primary button: cream, with graphite text on it. */
+  --accent-solid: #f2e3cc;
+  --accent-solid-hover: #fff0da;
+  --on-accent: #1c1a18;
+  --on-fill: #1a1512;
+  --spark: #ff7a1a;
+
+  --needs: #ff7f24;
+  --needs-soft: #2e1d10;
+  --needs-border: #5c3516;
+  --needs-ink: #ffb070;
+  --run: #6aa8ea;
+  --run-soft: #15212e;
+  --run-border: #26405c;
+  --run-ink: #a5cbf3;
+  --ok: #6fc37e;
+  --ok-soft: #15241a;
+  --ok-border: #284a31;
+  --ok-ink: #a6e0b0;
+  --bad: #ff6b63;
+  --bad-soft: #2e1615;
+  --bad-border: #5c2a27;
+  --bad-ink: #ffa9a2;
+  --warn: #f2b93b;
+  --idle: #423d37;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 35%);
+  --shadow-md: 0 4px 14px rgb(0 0 0 / 40%);
+  --shadow-lg: 0 24px 48px rgb(0 0 0 / 60%);
+  --scrim: rgb(8 6 4 / 62%);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  font-family: var(--font);
+  color: var(--text);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--accent-soft-border);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Thin scrollbars: the board is mostly scrolling columns. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.icon {
+  flex: 0 0 auto;
+  display: inline-block;
+  vertical-align: -0.15em;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.stat strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.btn {
+  -webkit-app-region: no-drag;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 7px 12px;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--surface-alt);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn-primary {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: var(--on-accent);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-solid-hover);
+  border-color: var(--accent-solid-hover);
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-alt);
+}
+
+.btn-danger {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: #fff;
+}
+
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+/* ask(): the app's own confirmation, in place of the browser's. */
+.ask {
+  z-index: 300;
+}
+
+.ask-box {
+  width: 380px;
+}
+
+.ask-box h3 {
+  margin-bottom: 6px;
+}
+
+.ask-body {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.btn-sm {
+  padding: 4px 9px;
+  font-size: 11.5px;
+  border-radius: 7px;
+}
+
+.btn-icon {
+  padding: 5px;
+}
+
+.kbd {
+  display: inline-block;
+  min-width: 16px;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--text-faint);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Working is shown in place - a slow breath plus a pulse ring radiating off
+   the sprite - rather than by pacing the room, so a busy crew doesn't read
+   as a screensaver. */
+@keyframes agent-pulse-ring {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.5;
+  }
+  70%,
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+
+@keyframes agent-breathe {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.5px);
+  }
+}
+
+.envelope {
+  position: absolute;
+  top: -6px;
+  right: -10px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  background: var(--surface);
+  border: 1px solid var(--accent-soft-border);
+  border-radius: 6px;
+  box-shadow: 0 2px 6px rgb(31 30 29 / 12%);
+  z-index: 2;
+}
+
+.battery {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  margin-top: 2px;
+}
+
+.modal {
+  position: fixed;
+  inset: 0;
+  background: var(--scrim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  animation: modal-in 0.12s ease-out;
+}
+
+.modal-box {
+  width: 400px;
+  max-width: calc(100vw - 32px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 22px;
+  box-shadow: var(--shadow-lg);
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.modal-box h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+}
+
+.modal-subtitle {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 14px;
+}
+
+.modal-warning {
+  margin-bottom: 14px;
+  padding: 9px 11px;
+  background: var(--needs-soft);
+  border: 1px solid var(--needs-border);
+  border-radius: 9px;
+  font-size: 12px;
+  color: var(--needs-ink);
+  line-height: 1.55;
+}
+
+.modal-field {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+
+.modal-field input,
+.modal-field textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+.modal-field input:focus,
+.modal-field textarea:focus,
+.modal-field select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.modal-field select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.modal-error {
+  font-size: 12px;
+  color: var(--low);
+  margin-bottom: 10px;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Settings sits alone at the foot of the rail; a dot on it when a new version is out. */
+
+/* Settings: tabs down the left, the chosen one on the right. */
+.modal-box.set {
+  width: min(940px, calc(100vw - 32px));
+  height: min(680px, calc(100vh - 48px));
+  padding: 0;
+  display: grid;
+  grid-template-columns: 184px 1fr;
+  overflow: hidden;
+}
+
+.btn-lg {
+  height: 46px;
+  padding: 0 22px;
+  font-size: 15px;
+  border-radius: 12px;
+}
+
+.modal-field .ivh-mic {
+  right: 8px;
+  bottom: 8px;
+}
+
+.modal-field .cmp-field,
+.cmp-field {
+  width: 100%;
+  min-height: 0;
+  padding: 12px 14px 4px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 14px 14px 0 0;
+  outline: none;
+  box-shadow: none;
+  resize: none;
+}
+
+/* An error that needs a sign-in carries its button. */
+.modal-error .btn,
+.pm-note .btn {
+  margin-left: 10px;
+  vertical-align: middle;
+}
+
+.modal-error.si-error-fixed {
+  color: var(--ok-ink);
+}
+
+.modal-box.si {
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  text-align: center;
+}

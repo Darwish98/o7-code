@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { brief, CREW, fillIn, parseAgent } from './crew'
-import { DESIGN_FILE, DIRECTION_FILE, OVERVIEW_FILE, PLAN_FILE, PLANNING_DIR } from './planTemplate'
-import type { Role } from './router'
+import { DESIGN_FILE, DIRECTION_FILE, OVERVIEW_FILE, PLAN_FILE, PLANNING_DIR } from './plan/planTemplate'
+import type { Role } from './models/router'
 
 const JOBS: readonly Role[] = ['interview', 'director', 'planner', 'build', 'review', 'qa', 'merge', 'classify']
 const agentsDir = path.resolve(import.meta.dirname, '../../agents')

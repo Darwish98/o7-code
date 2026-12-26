@@ -1,7 +1,7 @@
 // The AI companies Agent Ship can work with, and the MCP servers a step can be given. Each company works through
-// its own agent CLI, signed in with the person's own account (see src/shared/providers.ts for the rules).
-import type { McpId, McpServer } from '../src/shared/brain'
-import type { ProviderInfo } from '../src/shared/providers'
+// its own agent CLI, signed in with the person's own account (see src/shared/models/providers.ts for the rules).
+import type { McpId, McpServer } from '../src/shared/toolkit'
+import type { ProviderInfo } from '../src/shared/models/providers'
 
 /** Every company, in the order Settings, Models shows them. `ready: false` lists one as coming. */
 export const PROVIDERS: readonly ProviderInfo[] = [

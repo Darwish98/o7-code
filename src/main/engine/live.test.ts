@@ -7,9 +7,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { emptyBlueprint } from '../../shared/patterns'
-import { foldRun, type RunEvent } from '../../shared/runs'
-import type { Blueprint } from '../../shared/schema'
+import { emptyBlueprint } from '../../shared/flows/patterns'
+import { foldRun, type RunEvent } from '../../shared/flows/runs'
+import type { Blueprint } from '../../shared/flows/schema'
 import { ClaudeCodeAdapter } from './adapter'
 import { RunEngine } from './runner'
 
@@ -138,7 +138,7 @@ describe.skipIf(!live)('real claude CLI', () => {
 
 describe.skipIf(!live)('real claude CLI: landing with a merge conflict', () => {
   it('lets the real model resolve a conflict under the restricted tools, then lands a clean merge', async () => {
-    const { buildLandBlueprint } = await import('../../shared/patterns')
+    const { buildLandBlueprint } = await import('../../shared/flows/patterns')
     // Two branches change the same line differently.
     fs.writeFileSync(path.join(repo, 'notes.txt'), 'shared line\n')
     git('add', '-A')
