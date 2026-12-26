@@ -1,6 +1,6 @@
 # Token saving: rules and measurements
 
-Research: [`research/token-saving.md`](research/token-saving.md), with its notes in [`research/token-saving-notes/`](research/token-saving-notes/).
+Research: [`token-saving.md`](token-saving.md), with its notes in [`token-saving-notes/`](token-saving-notes/).
 No independent source reports cost per finished task for any of these techniques under Claude Code,
 so the rule here is: measure on our own runs.
 
@@ -28,7 +28,7 @@ Two bugs made every earlier number wrong, so they were fixed before measuring:
 
 ## Measurements
 
-Same plan (`scripts/e2e-plan.mjs --journey sample`, and `--journey baseline` for the old loop): two
+Same plan (`scripts/checks/e2e-plan.mjs --journey sample`, and `--journey baseline` for the old loop): two
 independent tasks, real app, real CLI, on a subscription. "Billed tokens" means input + output + cache
 writes, excluding cache reads. All numbers are per landed task.
 

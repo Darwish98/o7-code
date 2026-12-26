@@ -1,5 +1,7 @@
+import { readReceipt } from '../../../shared/receipt'
 import { useEffect, useState, type JSX } from 'react'
 import type { LandPlan } from '../../../preload'
+import { Icon } from '../components/Icon'
 
 export interface LandTarget {
   projectId: string
@@ -72,7 +74,7 @@ export function LandDialog({ target, onClose }: { target: LandTarget; onClose: (
   return (
     <div className="modal" role="dialog" aria-modal="true" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal-box rdlg">
-        <h3>Land {target.branch}</h3>
+        <h3>Ship {target.branch}</h3>
         <div className="modal-subtitle">
           {target.projectName} → {base}
         </div>
@@ -80,7 +82,7 @@ export function LandDialog({ target, onClose }: { target: LandTarget; onClose: (
         {plan && !plan.ok && <div className="modal-error">{plan.error}</div>}
 
         {plan?.ok && (
-          <div className="ld-modes" role="tablist" aria-label="How to land">
+          <div className="ld-modes" role="tablist" aria-label="How to ship">
             <button type="button" role="tab" aria-selected={mode === 'pr'} className={`ld-mode${mode === 'pr' ? ' ld-mode-on' : ''}`} onClick={() => setMode('pr')}>
               <strong>Pull request</strong>
               <span>Push it and open a PR. Your team’s review and CI decide.</span>
@@ -121,10 +123,7 @@ export function LandDialog({ target, onClose }: { target: LandTarget; onClose: (
                   Title
                   <input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
                 </label>
-                <label className="modal-field">
-                  Description (the receipt)
-                  <textarea rows={8} className="ld-body" value={body} onChange={(e) => setBody(e.target.value)} />
-                </label>
+                <ReceiptField body={body} onChange={setBody} />
               </>
             )}
           </>
@@ -137,7 +136,7 @@ export function LandDialog({ target, onClose }: { target: LandTarget; onClose: (
               <ol className="ld-steps">
                 <li>
                   <strong>Merge</strong> it into a scratch copy of <code>{plan.baseBranch}</code>.{' '}
-                  {resolve ? 'If it conflicts, an agent resolves the conflicts (up to $1).' : 'If it conflicts, landing stops and nothing changes.'}
+                  {resolve ? 'If it conflicts, an agent resolves the conflicts (up to $1).' : 'If it conflicts, shipping stops and nothing changes.'}
                 </li>
                 <li>
                   <strong>Test the merged result</strong>
@@ -152,11 +151,11 @@ export function LandDialog({ target, onClose }: { target: LandTarget; onClose: (
                   {tests && resolve
                     ? ' If it fails, an agent works out whether the code or an out-of-date test is wrong, fixes it in the scratch copy, and it is tested again (up to 2 repairs, up to $1 each).'
                     : tests
-                      ? ' If it fails, landing stops and nothing changes.'
+                      ? ' If it fails, shipping stops and nothing changes.'
                       : ''}
                 </li>
                 <li>
-                  <strong>Land</strong>: only now does <code>{plan.baseBranch}</code> move.{' '}
+                  <strong>Ship</strong>: only now does <code>{plan.baseBranch}</code> move.{' '}
                   {plan.baseCheckedOutAt ? 'It is checked out in your project, so your files update with it.' : 'It is not checked out anywhere, so none of your files change.'}
                 </li>
               </ol>
@@ -171,7 +170,7 @@ export function LandDialog({ target, onClose }: { target: LandTarget; onClose: (
 
             <label className="modal-field">
               Test command
-              <input value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder="e.g. npm test (leave empty to land without tests)" />
+              <input value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder="e.g. npm test (leave empty to ship without tests)" />
             </label>
             <p className="rd-note ld-hint">
               {plan.testSource ? `Detected from ${plan.testSource}. ` : 'Nothing detected for this project. '}
@@ -200,10 +199,47 @@ export function LandDialog({ target, onClose }: { target: LandTarget; onClose: (
             )
           ) : (
             <button type="button" className="btn btn-primary" disabled={busy || !plan?.ok || mode === null} onClick={() => void go()}>
-              {busy ? 'Starting…' : 'Land it'}
+              {busy ? 'Starting…' : 'Ship it'}
             </button>
           )}
         </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The pull request's description, shown as the receipt it is: what was asked, and a row per fact. The Markdown
+ * behind it is one click away, and shows by itself once it no longer reads as a receipt.
+ */
+function ReceiptField({ body, onChange }: { body: string; onChange: (next: string) => void }): JSX.Element {
+  const [raw, setRaw] = useState(false)
+  const r = readReceipt(body)
+  if (raw || r.rows.length === 0)
+    return (
+      <label className="modal-field">
+        Description
+        <textarea rows={8} className="ld-body" value={body} onChange={(e) => onChange(e.target.value)} />
+      </label>
+    )
+  return (
+    <div className="modal-field ld-receipt">
+      <span className="ld-receipt-head">
+        Description
+        <button type="button" className="ld-edit" onClick={() => setRaw(true)}>
+          <Icon name="pencil" size={11} /> Edit
+        </button>
+      </span>
+      <div className="ld-card">
+        {r.asked && <p className="ld-asked">{r.asked}</p>}
+        <dl>
+          {r.rows.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
     </div>
   )

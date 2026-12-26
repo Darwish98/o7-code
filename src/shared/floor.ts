@@ -79,7 +79,7 @@ export interface PipelineStage {
   note: string
 }
 
-export const STAGE_LABEL: Record<StageId, string> = { build: 'Build', test: 'Test', merge: 'Merge', land: 'Land' }
+export const STAGE_LABEL: Record<StageId, string> = { build: 'Build', test: 'Test', merge: 'Merge', land: 'Ship' }
 
 /** One thing a task is made of. A task is a card; these are what is inside it. */
 export interface TaskPart {
@@ -248,12 +248,12 @@ export function pipelineForSession(s: SessionLite): PipelineStage[] {
       stage('build', 'passed', done),
       stage('test', 'skipped', 'No changes to test.'),
       stage('merge', 'skipped', 'Nothing to merge.'),
-      stage('land', 'skipped', 'Nothing to land.')
+      stage('land', 'skipped', 'Nothing to ship.')
     ]
   }
   return [
     stage('build', 'passed', done),
-    stage('test', 'idle', `${pending}. Commit them to a branch and they can be tested and landed.`),
+    stage('test', 'idle', `${pending}. Commit them to a branch and they can be tested and shipped.`),
     stage('merge', 'idle', 'Waiting for a commit.'),
     stage('land', 'idle', 'Waiting for a commit.')
   ]
@@ -272,7 +272,7 @@ export function pipelineForBranch(verification: Verification, authors: string[],
         ? stage('test', 'passed', `A gate passed: ${verification.by}.`)
         : verification.state === 'failed'
           ? stage('test', 'failed', `The gate "${verification.by}" failed on this branch.`)
-          : stage('test', 'idle', 'No gate has checked this. Landing tests the merged result.')
+          : stage('test', 'idle', 'Nothing has tested this yet. Shipping tests the merged result.')
     return [build, test, stage('merge', 'idle', 'Merges into the base in a scratch copy.'), stage('land', 'idle', 'Moves the base only after the merged result passes.')]
   }
   const land = pipelineForRun(landRun)
@@ -507,16 +507,16 @@ export function deriveFloor(input: FloorInput): FloorModel {
       if (landRun.status === 'awaiting') {
         lane = 'needs'
         priority = 100
-        reasons = [`Approval needed while landing: ${landRun.nodes[landRun.currentNodeId ?? '']?.detail || 'review and approve'}`]
+        reasons = [`Approval needed while shipping: ${landRun.nodes[landRun.currentNodeId ?? '']?.detail || 'review and approve'}`]
       } else if (isActive(landRun.status)) {
         lane = 'running'
         priority = 60
         const step = landRun.blueprint.nodes.find((n) => n.id === landRun.currentNodeId)
-        subtitle = step ? `Landing: ${step.label || step.kind}` : 'Landing'
+        subtitle = step ? `Shipping: ${step.label || step.kind}` : 'Shipping'
       } else if (landRun.status !== 'passed' && landRun.status !== 'cancelled' && !acknowledged.has(landRun.runId)) {
         lane = 'needs'
         priority = landRun.status === 'budget' ? 90 : 85
-        reasons = [`Landing stopped: ${landRun.reason}`]
+        reasons = [`Shipping stopped: ${landRun.reason}`]
       }
     }
     items.push({
@@ -599,8 +599,9 @@ export function deriveFloor(input: FloorInput): FloorModel {
       id: `session:${s.sessionId}`,
       kind: 'session' as const,
       projectId: s.projectId,
-      title: s.name,
-      subtitle: landedHere ? 'Tested, merged and landed by Agent Ship' : s.task,
+      // What it is working on reads better than the agent's nickname; the nickname stays underneath.
+      title: s.task.trim() || s.name,
+      subtitle: landedHere ? 'Tested, merged and shipped by Agent Ship' : s.task.trim() ? s.name : '',
       updatedAt: s.lastActive,
       session: s,
       pipeline: landedHere ? pipelineForBranch({ state: 'unverified' }, [s.name], landing) : pipelineForSession(s),

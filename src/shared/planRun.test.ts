@@ -104,7 +104,7 @@ describe('failure', () => {
     let r = put(start(), '1', 'failed')
     r = put(r, '5', 'landed')
     expect(overallStatus(r)).toBe('blocked')
-    expect(statusLine({ ...r, status: 'blocked' })).toBe('1 of 5 landed. 1 needs you, 3 blocked')
+    expect(statusLine({ ...r, status: 'blocked' })).toBe('1 of 5 shipped. 1 needs you, 3 blocked')
   })
 })
 

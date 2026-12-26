@@ -216,7 +216,7 @@ describe('what a step is given beyond its prompt', () => {
 })
 
 describe('the brain’s test guard', () => {
-  const guard = path.resolve(import.meta.dirname, '../../../brain/hooks/guard-tests.js')
+  const guard = path.resolve(import.meta.dirname, '../../../agents/toolkit/hooks/guard-tests.js')
   const run = (payload: object): string => spawnSync(process.execPath, [guard], { input: JSON.stringify(payload), encoding: 'utf8' }).stdout
 
   it('refuses an edit that adds a skip, a focus or pass-with-no-tests, and says why', () => {

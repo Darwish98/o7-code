@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calibration, estimateLine, estimatePlan, limitTooLow, startCostUsd, suggestedLimit, typicalTaskUsd } from './estimate'
+import { calibration, estimateLine, estimateShort, estimatePlan, limitTooLow, startCostUsd, suggestedLimit, typicalTaskUsd } from './estimate'
 import { parsePlan } from './planGraph'
 import { initialRun } from './planRun'
 
@@ -65,6 +65,9 @@ describe('what a plan will probably cost', () => {
   it('says it in one line, and warns when the limit would stop the plan early', () => {
     const e = estimatePlan(tasks, 'balanced')
     expect(estimateLine(e)).toMatch(/^Likely \$[\d.]+ to \$[\d.]+, plus up to \$[\d.]+ of polish$/)
+    // One range in the plan's header: building only, the rest stays within the limit.
+    expect(estimateShort(e)).toMatch(/^Likely \$[\d.]+ to \$[\d.]+$/)
+    expect(estimateLine(e).startsWith(estimateShort(e))).toBe(true)
     expect(estimateLine(estimatePlan(tasks, 'fast'))).toMatch(/^Likely \$[\d.]+ to \$[\d.]+$/)
     expect(limitTooLow(e, 1)).toBe(true)
     expect(limitTooLow(e, 10)).toBe(false)

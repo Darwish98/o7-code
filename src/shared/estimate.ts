@@ -94,6 +94,16 @@ export function estimateLine(e: PlanEstimate): string {
 }
 
 /**
+ * What building the plan likely costs, as one short range. Polish and goal checks come on top, within the
+ * person's limit; the long form (estimateLine) says what each part is.
+ */
+export function estimateShort(e: PlanEstimate): string {
+  if (!e.tasks) return ''
+  const usd = (n: number): string => (n >= 10 ? `$${Math.round(n)}` : `$${n.toFixed(n >= 1 ? 1 : 2).replace(/\.0$/, '')}`)
+  return `Likely ${usd(e.lowUsd)} to ${usd(e.highUsd)}`
+}
+
+/**
  * The work limit the app proposes for a plan: what its tasks typically cost, a quarter spare, and one
  * look at the result, in whole dollars, plus checking each goal and its fixes when those are on (Hands-off).
  * A person who accepts it gets a plan that finishes and is tried out.

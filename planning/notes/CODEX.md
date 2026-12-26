@@ -33,7 +33,7 @@ runs). Codex runs on the ChatGPT plan's allowance: ask before anything big.
 - Find where its sessions are stored (`~/.codex/sessions`) and what's in them.
 - Find how its Windows sandbox treats dev servers, background processes and network access.
 
-**Done when:** `planning/spikes/codex-cli.md` records the facts, with real saved output samples to test
+**Done when:** `planning/notes/codex-cli.md` records the facts, with real saved output samples to test
 against. Anything Codex can't do is listed, with what we'll do instead.
 
 ## Part 1: Make the engine vendor-neutral (still Claude only)

@@ -101,7 +101,7 @@ export function Live({ active }: { active: boolean }): JSX.Element {
   return (
     <div className="lv">
       <header className="lv-top">
-        <h1>Live</h1>
+        <h1>Watch</h1>
         <span className="lv-count">
           <span className="fl-lane-dot fl-lane-dot-running" /> {working} working
         </span>
@@ -110,7 +110,6 @@ export function Live({ active }: { active: boolean }): JSX.Element {
             <span className="fl-lane-dot fl-lane-dot-needs" /> {needs} waiting on you
           </span>
         )}
-        <span className="lv-explain">Watch what each agent is doing, send it a note, pause it before its next action, or stop it.</span>
       </header>
 
       <div className="lv-body">

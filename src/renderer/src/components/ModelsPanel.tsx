@@ -1,3 +1,4 @@
+import { openSignIn, useSignIn } from './SignIn'
 import { useCallback, useEffect, useState, type DragEvent, type JSX } from 'react'
 import { PROVIDERS, providerInfo, type Job, type ModelSettings, type ProviderId } from '../../../shared/providers'
 import { describeOpenaiLadder, openaiModelFor } from '../../../shared/ladder'
@@ -42,6 +43,9 @@ export function ModelsPanel(): JSX.Element {
   const refresh = useCallback(() => {
     void window.agentShip.modelStatus().then((list) => setStatus(Object.fromEntries(list.map((s) => [s.id, s.state]))))
   }, [])
+  // A sign-in that finished (or ran out) shows here at once.
+  const signIn = useSignIn().state
+  useEffect(() => refresh(), [signIn.needed, signIn.login.phase, refresh])
   useEffect(() => {
     void window.agentShip.getModels().then(setSettings)
     void window.agentShip.listModels('openai').then(setCodexModels)
@@ -156,7 +160,12 @@ export function ModelsPanel(): JSX.Element {
                   </button>
                 )}
                 {(st === 'signed-out' || st === 'unknown') && (
-                  <button type="button" className={`btn btn-sm${st === 'signed-out' ? ' btn-primary' : ''}`} title={`Opens ${p.signIn} in a terminal`} onClick={() => void open(p.id, 'signIn')}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm${st === 'signed-out' ? ' btn-primary' : ''}`}
+                    title={p.id === 'anthropic' ? 'Opens Claude’s sign-in page in your browser' : `Opens ${p.signIn} in a terminal`}
+                    onClick={() => (p.id === 'anthropic' ? openSignIn() : void open(p.id, 'signIn'))}
+                  >
                     <Icon name="user" size={11} /> Sign in
                   </button>
                 )}

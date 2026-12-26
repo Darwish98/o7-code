@@ -10,6 +10,7 @@ import { blastRadius, parseKnobs, setKnob, type KnobChange } from '../shared/kno
 import { analyzeGraph, parsePlan, type PlanTask } from '../shared/planGraph'
 import { OVERVIEW_FILE, PLAN_ITEM_FORMAT, PLANNING_DIR } from '../shared/planTemplate'
 import { route, type Quality } from '../shared/router'
+import { brief } from '../shared/crew'
 
 const SCHEMA = JSON.stringify({
   type: 'object',
@@ -26,30 +27,16 @@ const list = (tasks: readonly PlanTask[]): string => tasks.map((t) => `${t.id} (
 export function flipPrompt(changes: readonly KnobChange[], plan: string, affected: readonly PlanTask[], downstream: readonly PlanTask[]): string {
   const said = changes.map((c) => `${c.id} ${c.name}: from "${c.from}" to "${c.to}"`).join('; ')
   const built = affected.filter((t) => t.done)
-  return [
-    `The person changed what the plan assumes. ${said}. ${OVERVIEW_FILE} already says so.`,
-    '',
-    `Make ${plan} match. First read it, and planning/OVERVIEW.md, planning/DIRECTION.md and planning/DESIGN.md where they exist,`,
-    'and look at the code, so you know what exists and what is planned.',
-    '',
-    affected.length ? `Items that rest on it: ${list(affected)}.` : 'No item says it rests on it. Check whether any item really does, and treat it as resting on it if so.',
-    downstream.length ? `Items that build on those, and may need a word changed: ${list(downstream)}.` : '',
-    '',
-    '- Rewrite each affected item that is not built yet (its box is not ticked) so it builds the new choice: its text,',
-    '  "Done when" and "In the app" lines. Keep its number, title, Needs and tick box.',
-    built.length
-      ? `- Items ${built.map((t) => t.id).join(', ')} are already built on the old choice. Add ONE new item at the end, numbered after the last, that changes the built app to the new choice, in exactly the format the plan uses:`
-      : '- Nothing built rests on it, so add no item.',
-    ...(built.length ? PLAN_ITEM_FORMAT.split('\n').map((l) => `    ${l}`) : []),
-    ...(built.length
-      ? ['  Its Covers line names what the built items cover, its Rests on line names the changed knobs, and its Needs line', '  names only items not built yet that it must follow, or none.']
-      : []),
-    '- Never untick a built item, never renumber, and never make items wait for each other in a loop.',
-    '- If the choice changes the design or the look, say so in a sentence in DESIGN.md or DIRECTION.md.',
-    '',
-    'Write no code: it is built later with the rest of the plan.',
-    'Reply with JSON: the number of the item you added (or ""), the numbers of the items you rewrote, and one sentence on what changes.'
-  ]
+  return brief('planner', 'change-assumption', {
+    said,
+    plan,
+    restsOn: affected.length ? brief('planner', 'rests-on', { items: list(affected) }) : brief('planner', 'rests-on-none'),
+    buildsOn: downstream.length ? brief('planner', 'builds-on', { items: list(downstream) }) : '',
+    built: built.length
+      ? brief('planner', 'built', { ids: built.map((t) => t.id).join(', '), itemFormat: PLAN_ITEM_FORMAT.split('\n').map((l) => `    ${l}`).join('\n') })
+      : brief('planner', 'nothing-built')
+  })
+    .split('\n')
     .filter((l, i, all) => l !== '' || all[i - 1] !== '')
     .join('\n')
 }

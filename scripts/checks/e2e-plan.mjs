@@ -2,7 +2,7 @@
 // map with the REAL `claude` CLI, on scratch projects. It spends real usage. Isolated: its
 // own user-data dir and hook port; nothing of yours is touched. Only the pr journey touches a remote.
 //
-//   npm run build && node scripts/e2e-plan.mjs --journey sample --shots ./e2e-shots
+//   npm run build && node scripts/checks/e2e-plan.mjs --journey sample --shots ./e2e-shots
 //
 // Journeys:
 //   sample  an existing repo and a two-task plan: reports tokens and cost per landed task
@@ -41,7 +41,7 @@ import { createRequire } from 'node:module'
 /** The session-to-thread map in Agent Ship's codex-threads.json (older files are the map alone). */
 const sessionsOf = (v) => (v && typeof v.threads === 'object' ? v.threads : v) ?? {}
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(name)
   return i > 0 ? process.argv[i + 1] : fallback
@@ -259,7 +259,7 @@ if (!FROM_EMPTY && !RESUME) {
   if (JOURNEY === 'baseline') {
     // The playbook exactly as it ships, saved the way the app saves one.
     const bundle = path.join(tmp, 'patterns.cjs')
-    execFileSync(process.execPath, [path.join(root, 'node_modules', 'esbuild', 'bin', 'esbuild'), path.join(root, 'src', 'shared', 'patterns.ts'), '--bundle', '--platform=node', '--format=cjs', `--outfile=${bundle}`, '--log-level=error'])
+    execFileSync(process.execPath, [path.join(root, 'node_modules', 'esbuild', 'bin', 'esbuild'), path.join(root, 'src', 'shared', 'patterns.ts'), '--bundle', '--platform=node', '--format=cjs', '--loader:.md=text', '--loader:.md=text', `--outfile=${bundle}`, '--log-level=error'])
     const { PATTERNS, fromPattern } = createRequire(import.meta.url)(bundle)
     fs.mkdirSync(path.join(project, '.agentship', 'flows'), { recursive: true })
     fs.writeFileSync(path.join(project, '.agentship', 'flows', 'autopilot.flow.json'), JSON.stringify(fromPattern(PATTERNS[4]), null, 2))

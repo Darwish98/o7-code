@@ -2,6 +2,7 @@
 // the person. It reads the plan documents only, answers only what a pick decides, and quotes that pick. Anything a
 // pick does not decide stays open for the person. Pure: the prompt, the answer's shape, and reading it back.
 import type { Guess } from './guesses'
+import { brief } from './crew'
 
 export interface ProxyAnswer {
   /** Its place in the task's guesses. */
@@ -34,17 +35,12 @@ export const PROXY_SCHEMA = {
 
 export function proxyPrompt(guesses: readonly Guess[], planningDir: string): string {
   return [
-    `A builder had to make these decisions while building, because the plan did not say. You answer for the person, but only from what the person already picked, which is written in ${planningDir}/: OVERVIEW.md (its "Decisions you made", its Must-haves, and its Assumptions marked ✓), DIRECTION.md, and DESIGN.md.`,
-    '',
-    'For each decision:',
-    '- If something the person picked decides it, set "decided" to true, "choice" to what it should be (one of the options when one fits, otherwise a few words from the pick), and "cite" to the file, the section and the pick\'s own words, quoted.',
-    '- If nothing the person picked decides it, set "decided" to false and leave "choice" and "cite" empty. Never decide by taste, by what is usual, or by what you would prefer: an undecided answer goes to the person, and that is fine.',
-    '- An assumption without ✓ was guessed, not picked: it decides nothing.',
-    '',
-    'Read the files; change nothing.',
+    brief('stand-in', 'main', { planningDir }),
     '',
     // Only the open ones, numbered as the builder listed them.
-    ...guesses.flatMap((g, i) => (g.answer ? [] : [`${i}. ${g.decision}: built "${g.chosen}"; alternatives: ${g.others.map((o) => `"${o}"`).join(', ')}`]))
+    ...guesses.flatMap((g, i) =>
+      g.answer ? [] : [brief('stand-in', 'decision', { index: String(i), decision: g.decision, chosen: g.chosen, others: g.others.map((o) => `"${o}"`).join(', ') })]
+    )
   ].join('\n')
 }
 

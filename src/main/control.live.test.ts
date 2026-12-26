@@ -14,7 +14,7 @@ import { SessionControl } from './control'
 import { isOurs, settingsPath } from './hooks'
 
 const live = Boolean(process.env.AGENT_SHIP_LIVE)
-const bridge = path.resolve(import.meta.dirname, '../../hooks/bridge.js')
+const bridge = path.resolve(import.meta.dirname, '../bridge/bridge.js')
 let dir = ''
 let server: http.Server | undefined
 let port = 0

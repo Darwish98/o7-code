@@ -5,6 +5,7 @@ import crypto from 'node:crypto'
 import type { AgentAdapter } from './engine/adapter'
 import { analyzeGraph, sequentialNeeds, type PlanTask } from '../shared/planGraph'
 import { FIXED_MODELS } from '../../config/models'
+import { brief } from '../shared/crew'
 
 const SCHEMA = JSON.stringify({
   type: 'object',
@@ -21,16 +22,7 @@ const SCHEMA = JSON.stringify({
   required: ['tasks']
 })
 
-const PROMPT = [
-  'These are the tasks of a software plan. For each one, list which others must be FINISHED before it can start,',
-  'because it uses what they build. Tasks that touch unrelated things need nothing from each other and can be',
-  'built at the same time: only list a real dependency, not an order that merely looks tidy. List direct',
-  'dependencies only. Do not read any files.',
-  '',
-  'Reply as JSON: {"tasks": [{"id": "2", "needs": ["1"]}]}.',
-  '',
-  'Tasks:'
-].join('\n')
+export const DEPS_PROMPT = brief('sorter')
 
 export interface InferredNeeds {
   needs: Record<string, string[]>
@@ -62,7 +54,7 @@ export async function inferNeeds(adapter: AgentAdapter, cwd: string, tasks: read
   const lines = tasks.map((t) => `${t.id}. ${t.title}${t.detail ? `: ${t.detail.slice(0, 200)}` : ''}${t.doneWhen ? ` (done when: ${t.doneWhen.slice(0, 160)})` : ''}`)
   const res = await adapter.run({
     role: 'classify',
-    prompt: `${PROMPT}\n${lines.join('\n')}`,
+    prompt: `${DEPS_PROMPT}\n${lines.join('\n')}`,
     cwd,
     sessionId: crypto.randomUUID(),
     resume: false,

@@ -144,6 +144,29 @@ export function goalName(text: string): string {
   return `${cut.slice(0, cut.lastIndexOf(' ') > 20 ? cut.lastIndexOf(' ') : 50).replace(/[,;:]$/, '')}…`
 }
 
+/**
+ * What a goal means, in one plain line: the first sentence after its name, without the numbers and code
+ * a plan keeps for the builders ("Ticking a to-do draws a hand-made ink line through the text"). Empty
+ * when the goal is only a name.
+ */
+export function goalSummary(text: string): string {
+  const plain = text
+    .replace(/\(kept by you\)|\(dropped\)/gi, '')
+    .replace(/\*\*|__|`|~~/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const head = /^(.{2,48}?)(?::\s| [—–] )/.exec(plain)
+  const rest = head ? plain.slice(head[0].length) : ''
+  if (!rest) return ''
+  // The first sentence, without any parenthesis, and up to the first "over 250 ms"-style detail.
+  let line = (/^(.+?[.!?])(\s|$)/.exec(rest)?.[1] ?? rest).replace(/\s*\([^)]*\)/g, '').replace(/[.!?]$/, '')
+  line = line.replace(/\s+(in|over|within|for) \d[\d.,]*\s*(ms|s|px|%)\b.*$/i, '')
+  line = line.charAt(0).toUpperCase() + line.slice(1)
+  if (line.length <= 90) return line
+  const cut = line.slice(0, 84)
+  return `${cut.slice(0, cut.lastIndexOf(' ') > 40 ? cut.lastIndexOf(' ') : 84).replace(/[,;:]$/, '')}…`
+}
+
 /** Which row an item goes in. Several goals: the foundation. None, or no `Covers:` line: other work. */
 export function goalOf(task: Pick<PlanTask, 'covers'>): GoalSlot {
   const covers = task.covers ?? []

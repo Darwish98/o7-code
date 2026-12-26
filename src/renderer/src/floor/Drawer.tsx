@@ -1,4 +1,6 @@
 import { useEffect, useState, type JSX } from 'react'
+import { parseGateOutput } from '../../../shared/gateParse'
+import { LAND_FLOW, PLAN_FLOW, PLAN_QA_FLOW, PLAN_TASK_FLOW } from '../../../shared/patterns'
 import { STAGE_LABEL, verificationOf, type StageId, type WorkItem } from '../../../shared/floor'
 import { formatUsd } from '../../../shared/runs'
 import { Icon } from '../components/Icon'
@@ -49,6 +51,8 @@ export function Drawer({ item, projectName, projectPath, baseBranch, actions, on
         <Icon name={signal.icon} size={14} />
         <span>{signal.text}</span>
       </p>
+
+      <Setback item={item} actions={actions} />
 
       <Receipt item={item} />
 
@@ -108,13 +112,62 @@ export function Drawer({ item, projectName, projectPath, baseBranch, actions, on
           <BranchPanel item={item} projectPath={projectPath} baseBranch={baseBranch} actions={actions} onRunOf={onRunOf} />
           {item.landRun && (
             <>
-              <h4 className="rd-h fl-h-pad">Landing run</h4>
+              <h4 className="rd-h fl-h-pad">Shipping run</h4>
               <RunDetail run={item.landRun} />
             </>
           )}
         </>
       )}
     </aside>
+  )
+}
+
+/**
+ * A task that stopped short: what went wrong, in a line or a few failing tests, and the one thing to do next.
+ * Trying again goes through the run confirmation, so nothing is spent without a yes.
+ */
+function Setback({ item, actions }: { item: WorkItem; actions: FloorActions }): JSX.Element | null {
+  const run = item.run
+  if (!run || !(run.status === 'failed' || run.status === 'budget')) return null
+  // The last command check that failed says what broke, test by test.
+  const failedGate = [...run.steps].reverse().find((s) => {
+    const n = run.blueprint.nodes.find((x) => x.id === s.nodeId)
+    return s.state === 'failed' && n?.kind === 'gate' && n.config.check === 'command' && s.detail
+  })
+  const parsed = failedGate?.detail ? parseGateOutput(failedGate.detail) : null
+  const failures = parsed?.failures ?? []
+  const fromPlan = run.flowSlug === PLAN_TASK_FLOW || run.flowSlug === PLAN_FLOW || run.flowSlug === PLAN_QA_FLOW
+  const canRerun = run.flowSlug !== LAND_FLOW && run.flowSlug !== PLAN_FLOW
+  return (
+    <section className="sb" aria-label="What went wrong">
+      {failures.length > 0 ? (
+        <ul className="sb-fails">
+          {failures.slice(0, 3).map((f, i) => (
+            <li key={i} title={f.message || f.name}>
+              <Icon name="x" size={12} />
+              <code>{f.name}</code>
+              {f.message && <span>{f.message}</span>}
+            </li>
+          ))}
+          {failures.length > 3 && <li className="sb-more">and {failures.length - 3} more</li>}
+        </ul>
+      ) : (
+        parsed?.summary && <p className="sb-line">{parsed.summary}</p>
+      )}
+      <div className="sb-actions">
+        {fromPlan ? (
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => actions.openPlan(run.projectId)}>
+            <Icon name="list" size={13} /> Open it in the plan
+          </button>
+        ) : (
+          canRerun && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => actions.rerun(item)} title="Runs it again from the start, after you confirm">
+              <Icon name="retry" size={13} /> Try again
+            </button>
+          )
+        )}
+      </div>
+    </section>
   )
 }
 
@@ -127,35 +180,41 @@ function Receipt({ item }: { item: WorkItem }): JSX.Element {
   const ended = runs.length && runs.every((r) => r.endedAt) ? Math.max(...runs.map((r) => r.endedAt!)) : undefined
   // A run's own card carries no verdict; its gates are the verdict.
   const v = item.verification ?? (item.run ? verificationOf(item.run) : { state: 'unverified' as const })
+  const change = item.branch
+    ? `${item.branch.ahead} commit${item.branch.ahead === 1 ? '' : 's'}`
+    : item.session && item.session.dirtyFiles
+      ? `${item.session.dirtyFiles} file${item.session.dirtyFiles === 1 ? '' : 's'}`
+      : ''
   return (
     <dl className="rcpt">
-      <div>
-        <dt>Cost</dt>
-        <dd title={runs.length ? `${formatUsd(spent)} of a ${formatUsd(ceiling)} limit` : 'Sessions outside a flow are not priced yet'}>
-          {runs.length ? formatUsd(spent) : '—'}
-          {runs.length > 0 && <span className="rcpt-sub">of {formatUsd(ceiling)}</span>}
-        </dd>
-      </div>
+      {runs.length > 0 && (
+        <div>
+          <dt>Cost</dt>
+          <dd title={`${formatUsd(spent)} of a ${formatUsd(ceiling)} limit`}>
+            {formatUsd(spent)}
+            <span className="rcpt-sub">of {formatUsd(ceiling)}</span>
+          </dd>
+        </div>
+      )}
       <div>
         <dt>Proof</dt>
         <dd>
           <VerifyBadge v={v} />
         </dd>
       </div>
-      <div>
-        <dt>Change</dt>
-        <dd>
-          {item.branch
-            ? `${item.branch.ahead} commit${item.branch.ahead === 1 ? '' : 's'}`
-            : item.session && item.session.dirtyFiles
-              ? `${item.session.dirtyFiles} file${item.session.dirtyFiles === 1 ? '' : 's'}`
-              : '—'}
-        </dd>
-      </div>
-      <div>
-        <dt>Time</dt>
-        <dd>{started ? formatDuration((ended ?? Date.now()) - started) : '—'}</dd>
-      </div>
+      {/* Only what is known: an empty tile is noise. */}
+      {change && (
+        <div>
+          <dt>Change</dt>
+          <dd>{change}</dd>
+        </div>
+      )}
+      {started && (ended ?? Date.now()) - started >= 1000 && (
+        <div>
+          <dt>Time</dt>
+          <dd>{formatDuration((ended ?? Date.now()) - started)}</dd>
+        </div>
+      )}
     </dl>
   )
 }
@@ -287,7 +346,7 @@ function BranchPanel({
         {!landing && (
           <button type="button" className="btn btn-primary" onClick={() => actions.land(item)}>
             <Icon name="flag" size={14} />
-            {item.lane === 'needs' ? 'Try landing again…' : item.verification?.state === 'failed' ? 'Land anyway…' : 'Land…'}
+            {item.lane === 'needs' ? 'Try shipping again…' : item.verification?.state === 'failed' ? 'Ship anyway…' : 'Ship…'}
           </button>
         )}
         {item.authors.some((a) => a.endsWith(' run')) && (

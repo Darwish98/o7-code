@@ -29,6 +29,8 @@ export interface FloorActions {
   openPlan: (projectId: string) => void
   /** Open the plan map with the project's app running next to it, to look at what was built. */
   tryApp: (projectId: string) => void
+  /** Opens New task for this project, as something the person wants: a new goal, with the task that builds it. */
+  addWant: (projectId: string) => void
 }
 
 /** The session to watch for this card: its own while open, or the step a running flow is on. */
@@ -71,7 +73,7 @@ export function VerifyBadge({ v }: { v: Verification }): JSX.Element {
 }
 
 /** What a task is made of, as the small tags shown in its drawer. */
-export const PART_LABEL: Record<TaskPart['kind'], string> = { session: 'Session', flow: 'Flow', branch: 'Branch', landing: 'Landing' }
+export const PART_LABEL: Record<TaskPart['kind'], string> = { session: 'Session', flow: 'Flow', branch: 'Branch', landing: 'Shipping' }
 
 export function PartTags({ parts }: { parts: TaskPart[] }): JSX.Element {
   return (
@@ -147,7 +149,7 @@ export function signalOf(item: WorkItem): { tone: Tone; icon: IconName; text: st
     if (run?.status === 'awaiting' || item.landRun?.status === 'awaiting') return { tone: 'needs', icon: 'pause', text: text.replace(/^Approval needed[^:]*:\s*/, 'Approve: ') }
     if (s?.needsInput) return { tone: 'needs', icon: 'user', text: s.waitingFor ? `Waiting for you: ${s.waitingFor}` : 'Waiting for your input' }
     if (run?.status === 'interrupted') return { tone: 'needs', icon: 'pause', text: 'Interrupted. Resume to pick up where it stopped.' }
-    return { tone: 'bad', icon: 'alert', text: text.replace(/^(Failed|Hit its budget|Landing stopped):\s*/, '') }
+    return { tone: 'bad', icon: 'alert', text: text.replace(/^(Failed|Hit its budget|Shipping stopped|Landing stopped):\s*/, '') }
   }
   if (item.lane === 'running') {
     if (s?.working && !item.landRun) return { tone: 'run', icon: 'code', text: s.status || 'Working' }
@@ -164,7 +166,9 @@ export function signalOf(item: WorkItem): { tone: Tone; icon: IconName; text: st
   const result = item.look?.result
   if (result) return lookSignal(result)
   const landing = item.landRun ?? (run?.flowSlug === LAND_FLOW ? run : undefined)
-  if (landing?.status === 'passed') return { tone: 'ok', icon: 'flag', text: 'Landed by Agent Ship' }
+  if (landing?.status === 'passed') return { tone: 'ok', icon: 'flag', text: 'Shipped by Agent Ship' }
+  // A failure you have already seen: quiet, but never a tick.
+  if (run && (run.status === 'failed' || run.status === 'budget')) return { tone: 'muted', icon: 'x', text: item.subtitle }
   return { tone: 'muted', icon: 'check', text: s && !run ? s.task || 'Finished' : item.subtitle }
 }
 
@@ -197,14 +201,14 @@ function primaryAction(item: WorkItem, actions: FloorActions): JSX.Element | nul
   if (item.kind === 'plan') return item.lane === 'needs' ? <Btn primary icon="list" label="Open plan" onClick={() => actions.openPlan(item.projectId)} /> : null
   if (item.kind === 'session' && s) {
     if (s.needsInput) return <Btn primary icon="terminal" label="Open" onClick={() => actions.openSession(s.sessionId)} />
-    if (canCommitAndLand(item)) return <Btn primary icon="flag" label="Commit & land" onClick={() => actions.landWork(item)} />
+    if (canCommitAndLand(item)) return <Btn primary icon="flag" label="Commit & ship" onClick={() => actions.landWork(item)} />
     return watch
   }
   if (item.kind === 'branch' && item.branch) {
-    if (land && isActive(land.status) && land.status !== 'awaiting') return <Btn icon="stop" label="Stop landing" onClick={() => actions.stopRun(land.runId)} />
+    if (land && isActive(land.status) && land.status !== 'awaiting') return <Btn icon="stop" label="Stop shipping" onClick={() => actions.stopRun(land.runId)} />
     if (land?.status === 'awaiting') return <Btn primary label="Review" onClick={() => actions.select(item.id)} />
     if (item.lane === 'needs' && land) return <Btn primary icon="retry" label="Try again" onClick={() => actions.land(item)} />
-    if (item.lane === 'ready') return <Btn primary icon="flag" label={item.verification?.state === 'failed' ? 'Land anyway' : 'Land'} onClick={() => actions.land(item)} />
+    if (item.lane === 'ready') return <Btn primary icon="flag" label={item.verification?.state === 'failed' ? 'Ship anyway' : 'Ship'} onClick={() => actions.land(item)} />
   }
   return watch
 }

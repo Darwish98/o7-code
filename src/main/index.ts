@@ -1,4 +1,5 @@
 // First: a person's changes to config/ are applied before any other module reads it (see configStore.ts).
+import { downloadVoice, readVoiceFile, removeVoice, voiceDir, voiceState, type VoiceState } from './voice'
 import { saveOverrides, savedOverrides } from './configStore'
 import { app, BrowserWindow, dialog, ipcMain, Notification, powerSaveBlocker, shell } from 'electron'
 import crypto from 'node:crypto'
@@ -47,6 +48,7 @@ import { flipKnob } from './knobFlip'
 import { currentPath, howToRun, onPreviewExit, onPreviewProgress, startPreview, stopAllPreviews, stopLeftoverPreviews, stopPreview } from './preview'
 import { CodexAdapter, codexEffort } from './engine/codex'
 import { latestCodexUsage, readCodexMind } from './codexLogs'
+import { readCodexLimits } from './codexLimits'
 import { codexGated } from './codexUsage'
 import type { CodexUsage } from '../shared/usageLimit'
 import { autoUpdater } from 'electron-updater'
@@ -55,6 +57,9 @@ import { RELEASES_URL } from '../shared/release'
 import { DispatchAdapter, type Owned } from './engine/dispatch'
 import type { AgentAdapter } from './engine/adapter'
 import { codexModels, loadModelSettings, openInTerminal, providerStatuses, saveModelSettings } from './models'
+import { ClaudeLogin, claudeAuthStatus, type SignedIn } from './signin'
+import { onSignedOut } from './engine/adapter'
+import { projectEnv } from './engine/env'
 import { providerFor, type ModelSettings, type ProviderId } from '../shared/providers'
 import { workOutRecipe } from './runAgent'
 import { RECIPE_FILE } from '../shared/runRecipe'
@@ -120,8 +125,25 @@ const codexAdapter = (): CodexAdapter =>
 /** Codex's usage limit: waited out like Claude's, behind a gate of its own. */
 let codexGate: UsageGate | null = null
 /** What is left of the Codex plan, as Codex last reported it, with the wait while it is out. */
+/** Codex's plan as its app-server last reported it: read when asked, at most every five minutes. */
+let codexLive: CodexUsage | null = null
+let codexLiveAt = 0
+const refreshCodexLive = (): void => {
+  if (Date.now() - codexLiveAt < 5 * 60_000) return
+  codexLiveAt = Date.now()
+  void currentPath()
+    .then((p) => readCodexLimits(p))
+    .then((u) => {
+      if (!u) return
+      codexLive = u
+      sendCodexUsage()
+    })
+    .catch(() => undefined)
+}
 const codexUsageNow = (): CodexUsage | null => {
-  const u = latestCodexUsage()
+  const logged = latestCodexUsage()
+  // The newer of the two: a step's own log, or what the account says.
+  const u = codexLive && (!logged || codexLive.at > logged.at) ? codexLive : logged
   const w = codexGate?.current()
   if (!u) return w ? { windows: [], at: Date.now(), waitingUntil: w.until } : null
   return w ? { ...u, waitingUntil: w.until } : u
@@ -203,6 +225,42 @@ async function answerGuessesFromPicks(projectId: string, key: string): Promise<v
   if (!r.ok) return
   // One at a time: each writes OVERVIEW.md and commits.
   for (const a of r.answers) await settleOneGuess(projectId, key, a.index, a.choice, { cite: a.cite })
+}
+
+/**
+ * Whether Claude needs the person to sign in again: Claude Code says they are signed out, or a call just failed
+ * for an expired sign-in. The app shows a bar with a Sign in button wherever the person is.
+ */
+let claudeSignedOut = false
+const signInEnv = (): NodeJS.ProcessEnv => projectEnv(process.env, privateCwd())
+const sendSignIn = (): void => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('signin-state', { needed: claudeSignedOut, login: claudeLogin.current })
+}
+const claudeLogin = new ClaudeLogin(
+  (s) => {
+    if (s.phase === 'done') claudeSignedOut = false
+    sendSignIn()
+  },
+  signInEnv,
+  () => privateCwd()
+)
+onSignedOut(() => {
+  if (claudeSignedOut) return
+  claudeSignedOut = true
+  sendSignIn()
+})
+let signInChecked = 0
+/** Asks Claude Code, at most once a minute unless asked outright. */
+async function checkClaudeSignIn(force = true): Promise<SignedIn> {
+  if (!force && Date.now() - signInChecked < 60_000) return claudeSignedOut ? 'out' : 'unknown'
+  signInChecked = Date.now()
+  const now = await claudeAuthStatus(signInEnv(), privateCwd())
+  const out = now === 'out'
+  if (now !== 'unknown' && out !== claudeSignedOut) {
+    claudeSignedOut = out
+    sendSignIn()
+  }
+  return now
 }
 
 /** Older than this, and nothing has run to refresh it, the usage is read with one tiny call. */
@@ -321,7 +379,8 @@ function resolveHookCommand(): string {
     platform: process.platform,
     packaged: app.isPackaged,
     execPath: process.execPath,
-    bridgePath: app.isPackaged ? path.join(process.resourcesPath, 'hooks', 'bridge.js') : path.join(app.getAppPath(), 'hooks', 'bridge.js'),
+    // Shipped as resources/hooks/bridge.js (package.json extraResources), where installed hooks already point.
+    bridgePath: app.isPackaged ? path.join(process.resourcesPath, 'hooks', 'bridge.js') : path.join(app.getAppPath(), 'src', 'bridge', 'bridge.js'),
     dataDir: userDataDir()
   })
   if (hc.launcher) {
@@ -336,7 +395,7 @@ function resolveHookCommand(): string {
 }
 
 function ensureHooksInstalled(): void {
-  // Test runs (scripts/smoke.mjs) must not touch the user's global settings.
+  // Test runs (scripts/checks/smoke.mjs) must not touch the user's global settings.
   if (process.env.AGENT_SHIP_SKIP_HOOKS) return
   // Turned off in Settings, Privacy: nothing goes into the person's Claude Code settings.
   if (!privacy().liveHook) return
@@ -384,11 +443,20 @@ function createWindow(): void {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      // Preview plays the app's own sound as it would in a browser tab the person clicked into.
+      autoplayPolicy: 'no-user-gesture-required'
     }
+  })
+  // Agent Ship makes no sound of its own: whatever is audible is the app in Preview.
+  mainWindow.webContents.on('audio-state-changed', (e) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('app-audible', e.audible)
   })
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
+  // An expired Claude sign-in is found before it stops work: at start, and when the person comes back to the app.
+  mainWindow.webContents.once('did-finish-load', () => setTimeout(() => void checkClaudeSignIn(), 2500))
+  mainWindow.on('focus', () => void checkClaudeSignIn(false))
   // Keep the build id in the title; the page's own <title> would replace it.
   mainWindow.on('page-title-updated', (e) => e.preventDefault())
 
@@ -825,17 +893,53 @@ function registerIpcHandlers(): void {
   ipcMain.handle('config:saved', () => savedOverrides())
   ipcMain.handle('config:save', (_evt, raw: unknown) => saveOverrides(raw))
   // Restart to apply them: runs in progress are suspended first (before-quit) and can be resumed.
+  ipcMain.handle('app:mute', (_evt, muted: unknown) => {
+    mainWindow?.webContents.setAudioMuted(muted === true)
+  })
+
+  // Talking instead of typing: the speech model, downloaded only when asked for.
+  let voiceDownload: AbortController | null = null
+  // live: the person talks English, so the live-caption model is wanted too.
+  ipcMain.handle('voice:status', (_evt, live: unknown): VoiceState => {
+    if (voiceDownload) return { state: 'downloading', done: 0 }
+    return voiceState(voiceDir(userDataDir()), live === true)
+  })
+  ipcMain.handle('voice:download', async (_evt, live: unknown) => {
+    if (voiceDownload) return { ok: false, error: 'Already downloading.' }
+    voiceDownload = new AbortController()
+    const r = await downloadVoice(voiceDir(userDataDir()), live === true, (done) => mainWindow?.webContents.send('voice-progress', done), voiceDownload.signal)
+    voiceDownload = null
+    return r
+  })
+  ipcMain.handle('voice:cancel', () => voiceDownload?.abort())
+  ipcMain.handle('voice:file', (_evt, name: unknown) => (typeof name === 'string' ? readVoiceFile(voiceDir(userDataDir()), name) : null))
+  ipcMain.handle('voice:remove', () => removeVoice(voiceDir(userDataDir())))
+
   ipcMain.handle('app:relaunch', () => {
     app.relaunch()
     app.quit()
   })
   ipcMain.handle('models:set', (_evt, raw: unknown) => (modelSettings = saveModelSettings(modelsFile(), raw)))
-  ipcMain.handle('models:status', () => providerStatuses({ freshPath: currentPath, claudeAnswered: Boolean(planUsage && Date.now() - planUsage.at < 24 * 3600_000) }))
+  ipcMain.handle('models:status', async () => providerStatuses({ freshPath: currentPath, claudeAnswered: Boolean(planUsage && Date.now() - planUsage.at < 24 * 3600_000), claude: await checkClaudeSignIn() }))
+  // Signing in to Claude from inside the app (signin.ts): Claude's own page opens in the browser.
+  ipcMain.handle('signin:state', () => ({ needed: claudeSignedOut, login: claudeLogin.current }))
+  ipcMain.handle('signin:check', () => checkClaudeSignIn())
+  ipcMain.handle('signin:start', () => claudeLogin.start())
+  ipcMain.handle('signin:code', (_evt, code: unknown) => typeof code === 'string' && claudeLogin.sendCode(code))
+  ipcMain.handle('signin:cancel', () => claudeLogin.cancel())
+  // Only the page the sign-in command itself printed, and only Anthropic's (signInUrl checks the address).
+  ipcMain.handle('signin:open', () => {
+    const url = claudeLogin.current.url
+    if (url) void shell.openExternal(url)
+  })
   // Only on the person's click: opens a terminal on that company's own sign-in, or its install.
   ipcMain.handle('models:open', (_evt, a: { id: ProviderId; what: 'signIn' | 'install' }) => openInTerminal(a.id, a.what === 'install' ? 'install' : 'signIn', currentPath))
   ipcMain.handle('usage:wait', () => usageGate?.current() ?? null)
   // What is left of the Codex plan, read from Codex's own logs.
-  ipcMain.handle('usage:codex', () => codexUsageNow())
+  ipcMain.handle('usage:codex', () => {
+    refreshCodexLive()
+    return codexUsageNow()
+  })
   // The plan's live usage: what the last call reported, read again with a tiny call when it is old.
   ipcMain.handle('usage:plan', () => {
     void probeUsage().catch(() => undefined)
@@ -1248,8 +1352,8 @@ app.whenReady().then(() => {
   // A run that was mid-flight when the app last closed can no longer proceed
   // by itself; mark it so the user can resume it.
   runStore.markInterrupted()
-  // Agent Ship's brain: a Claude Code plugin shipped next to the hook bridge.
-  const brainDir = app.isPackaged ? path.join(process.resourcesPath, 'brain') : path.join(app.getAppPath(), 'brain')
+  // The toolkit builders carry (agents/toolkit): a Claude Code plugin of skills, a test guard and a helper agent.
+  const brainDir = app.isPackaged ? path.join(process.resourcesPath, 'toolkit') : path.join(app.getAppPath(), 'agents', 'toolkit')
   // Out of Claude: every run waits for the reset and carries on, and the window shows the wait.
   usageGate = new UsageGate((wait) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('usage-wait', wait)

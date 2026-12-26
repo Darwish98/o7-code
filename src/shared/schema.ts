@@ -67,7 +67,7 @@ const agentConfig = z.object({
   /** JSON Schema (as text) the result must satisfy. Empty = free text. */
   outputSchema: z.string().max(10_000).default(''),
   /** Load Agent Ship's brain into this step: skills (test first, verify before done, ask when stuck,
-   *  learn from mistakes...), a reviewer subagent and a hook that refuses edits switching tests off. */
+   *  learn from mistakes...), a second-look helper agent and a hook that refuses edits switching tests off (agents/toolkit). */
   brain: z.boolean().optional(),
   /** MCP servers from Agent Ship's vetted catalogue (shared/brain.ts): docs = Context7, browser = Playwright. */
   mcp: z.array(z.enum(['docs', 'browser'])).max(4).optional(),

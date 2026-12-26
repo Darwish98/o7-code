@@ -160,12 +160,12 @@ forgot.
 
 </details>
 
-Why it is built this way: [`planning/ADR-001-plan-map.md`](planning/ADR-001-plan-map.md). What it costs: [`planning/TOKENS.md`](planning/TOKENS.md).
+Why it is built this way: [`planning/decisions/ADR-001-plan-map.md`](planning/decisions/ADR-001-plan-map.md). What it costs: [`planning/notes/TOKENS.md`](planning/notes/TOKENS.md).
 
 ## Under the hood
 
 - **Live view.** Claude Code fires lifecycle events on stdin to any command configured in
-  `~/.claude/settings.json`. `hooks/bridge.js` forwards a small summary to a loopback server this app runs
+  `~/.claude/settings.json`. `src/bridge/bridge.js` forwards a small summary to a loopback server this app runs
   (`127.0.0.1:8934`, which refuses requests that carry an `Origin` header or a non-loopback `Host`). Session
   history is read from the transcripts Claude Code already writes under `~/.claude/projects/`.
 - **Runs.** The engine (`src/main/engine/`) walks a blueprint. Every agent step is a `claude -p` call with the
@@ -254,16 +254,18 @@ Where things are:
 
 | Folder | What is in it |
 | --- | --- |
+| `agents/` | Every agent Agent Ship runs, one file each, and `toolkit/`, what builders carry into their session. See `agents/README.md`. |
 | `src/main/` | The Electron main process: runs, plans, git, Try it, the interview. `engine/` runs the CLIs. |
 | `src/renderer/src/` | The window (React), one folder per screen: `floor/` (Board), `live/`, `blueprint/` (Playbooks), `runs/`. |
-| `src/shared/` | Plain logic both sides use, with no Electron in it, so it is tested on its own. |
+| `src/shared/` | Plain logic both sides use, with no Electron in it, so it is tested on its own. `crew.ts` reads `agents/`. |
 | `src/preload/` | The bridge between the two (`window.agentShip`). |
+| `src/bridge/` | The small program Claude Code's hooks run, so the app sees every session (Live, and your notes to it). |
 | `config/` | Models, prices, routing and limits, as data. |
-| `brain/` | The skills, reviewer and hooks agents are given. |
-| `hooks/` | The bridge Claude Code's hooks call, so the app sees every session. |
-| `scripts/` | Hook install, and the smoke and end-to-end tests below. |
-| `planning/` | Strategy, the plan, decisions (ADR-*), and `research/`. |
-| `build/` | Installer icons and script. |
+| `scripts/` | Installing the Live hook (`npm install` does it), and in `checks/` the smoke and end-to-end tests below. |
+| `planning/` | Agent Ship's own plan and strategy, in the layout it gives every project; `decisions/` (ADRs) and `notes/`. |
+| `build/` | What the installer needs: icons, and the uninstall step that takes the Live hook back out. |
+
+`out/` (the built app) and `dist/` (installers) are made by `npm run build` and `npm run dist:*`, and are not in git.
 
 Opening `http://localhost:5173` in a plain browser during `npm run dev` loads the renderer with sample data
 (`src/renderer/src/lib/devMock.ts`) and a scripted interview, with no engine behind it.

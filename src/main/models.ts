@@ -39,11 +39,11 @@ async function installed(cli: string, env: NodeJS.ProcessEnv): Promise<boolean> 
 }
 
 /**
- * Where each company stands. Claude Code has no command that only checks a sign-in, so it counts as signed in
- * when Agent Ship has seen it answer lately (`claudeAnswered`) or its sign-in is on disk; Codex has
- * `codex login status`.
+ * Where each company stands. Claude Code says so itself (`claude auth status`, passed in as `claude`); with an
+ * older Claude Code that cannot, it counts as signed in when Agent Ship has seen it answer lately
+ * (`claudeAnswered`) or its sign-in is on disk. Codex has `codex login status`.
  */
-export async function providerStatuses(o: { freshPath?: FreshPath; claudeAnswered: boolean }): Promise<ProviderStatus[]> {
+export async function providerStatuses(o: { freshPath?: FreshPath; claudeAnswered: boolean; claude?: 'in' | 'out' | 'unknown' }): Promise<ProviderStatus[]> {
   const env = envWith(await o.freshPath?.())
   return Promise.all(
     PROVIDERS.map(async (p): Promise<ProviderStatus> => {
@@ -52,6 +52,8 @@ export async function providerStatuses(o: { freshPath?: FreshPath; claudeAnswere
       const standIn = p.id === 'openai' && Boolean(process.env.AGENT_SHIP_CODEX_CMD)
       if (!standIn && !(await installed(p.cli, env))) return { id: p.id, state: 'missing' }
       if (p.id === 'anthropic') {
+        if (o.claude === 'in') return { id: p.id, state: 'ready' }
+        if (o.claude === 'out') return { id: p.id, state: 'signed-out' }
         const onDisk = fs.existsSync(path.join(os.homedir(), '.claude', '.credentials.json')) || Boolean(process.env.ANTHROPIC_API_KEY)
         return { id: p.id, state: o.claudeAnswered || onDisk ? 'ready' : 'unknown' }
       }

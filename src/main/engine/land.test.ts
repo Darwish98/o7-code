@@ -242,7 +242,7 @@ describe('repairing a merged result that fails its tests', () => {
     })
     const { v } = await land({ test: bothPresentFails, adapter })
     expect(v.status).toBe('failed')
-    expect(v.reason).toBe('Gate "Test the merged result" still failing after 3 attempts (retry cap 2).')
+    expect(v.reason).toBe('"Test the merged result" still failed after 3 tries, the most it may try.')
     expect(adapter.reqs).toHaveLength(2) // a repair between each of the three tests
     expect(git('rev-parse', 'main')).toBe(before)
     expect(worktreeCount()).toBe(1)

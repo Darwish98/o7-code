@@ -31,6 +31,7 @@ import * as git from './gitops'
 import { freshSeed, nextNode, planResume, type Seed } from './resume'
 import { FIXED_MODELS } from '../../../config/models'
 import { MONEY, TIME, PARALLEL, ROUNDS } from '../../../config/limits'
+import { brief } from '../../shared/crew'
 
 export interface EngineDeps {
   adapter: AgentAdapter
@@ -160,6 +161,17 @@ interface Live {
   suspend?: boolean
   decide?: (d: { approve: boolean; note: string }) => void
   done: Promise<void>
+}
+
+/** The judge's brief: several copies passed their checks, and one is kept. */
+export function judgePrompt(o: { count: number; task: string; criteria: string; attempts: readonly string[]; copies: readonly number[] }): string {
+  return brief('judge', 'main', {
+    count: String(o.count),
+    task: o.task ? `\n${brief('judge', 'task', { task: o.task })}` : '',
+    criteria: o.criteria.trim() || brief('judge', 'default-criteria'),
+    attempts: o.attempts.join('\n\n'),
+    copies: o.copies.join(', ')
+  })
 }
 
 export class RunEngine {
@@ -901,7 +913,7 @@ ${hint}`
         if (node.config.check === 'plan') {
           return { stop: { status: 'failed', reason: `Stopped after ${failCount} passes with the plan unfinished (the cap is ${maxRetries}). ${detail}` } }
         }
-        return { stop: { status: 'failed', reason: `Gate "${node.label || 'gate'}" still failing after ${failCount} attempt${failCount === 1 ? '' : 's'} (retry cap ${maxRetries}).` } }
+        return { stop: { status: 'failed', reason: `"${node.label || 'A check'}" still failed after ${failCount} tr${failCount === 1 ? 'y' : 'ies'}, the most it may try.` } }
       }
       // A recognised test/lint runner's own failure list makes a far more
       // addressable prompt than a raw output tail; falls back to the tail
@@ -984,13 +996,7 @@ ${hint}` : repairFeedback(detail)
         attempts.push(`### Copy ${c.copy!.index}${c.branch && c.worktrees.size ? ` (branch ${c.branch})` : ''}\nIts final message:\n${clip(c.upstream, 1_500)}\n${diff ? `\nWhat it changed:\n${diff}` : ''}`)
       }
       const task = Object.entries(a.inputs).map(([k, v]) => `${k}: ${clip(v, 2_000)}`).join('\n')
-      const prompt = [
-        `${passers.length} agents independently attempted the same task. Each attempt already passed its checks. Pick the single best one.`,
-        task ? `\nThe task:\n${task}` : '',
-        `\nWhat "best" means here: ${join.config.criteria.trim() || 'correct first, then the smallest change that fully does the job, then clarity.'}`,
-        `\n${attempts.join('\n\n')}`,
-        `\nAnswer with JSON: {"winner": <the copy number>, "reason": "<one or two sentences>"}. The winner must be one of: ${passers.map((c) => c.copy!.index).join(', ')}.`
-      ].join('\n')
+      const prompt = judgePrompt({ count: passers.length, task, criteria: join.config.criteria, attempts, copies: passers.map((c) => c.copy!.index) })
 
       const capUsd = Math.min(join.budget?.maxUsd ?? bp.defaultBudget.maxUsd ?? remaining, remaining)
       reserved += capUsd

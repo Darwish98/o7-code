@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildQaBlueprint } from './patterns'
-import { goalName, goalOf, goalsOf, goalToCheck, markDropped, markKept, mixedItems, mixedNote } from './goals'
+import { goalName, goalSummary, goalOf, goalsOf, goalToCheck, markDropped, markKept, mixedItems, mixedNote } from './goals'
 import type { PlanRunState, TaskRun } from './planRun'
 import { parsePlan } from './planGraph'
 import { PLAN_RULES } from './planTemplate'
@@ -31,6 +31,15 @@ describe('goal names on the board', () => {
     expect(goalName('**Add a to-do:** type text on the writing line and press Enter. It appears in the list right away.')).toBe('Add a to-do')
     expect(goalName('The page remembers: after a reload, the page is simply there as you left it.')).toBe('The page remembers')
     expect(goalName('Offline — works with no network at all')).toBe('Offline')
+  })
+
+  it('says what a goal means in one plain line, without the builders’ numbers', () => {
+    expect(goalSummary('**The pen stroke:** ticking a to-do draws a hand-made ink line through the text from left to right in 250 ms. (kept by you)')).toBe(
+      'Ticking a to-do draws a hand-made ink line through the text from left to right'
+    )
+    expect(goalSummary('**Pencil in the margin:** tags sit to the left of the red margin line in grey pencil. (kept by you)')).toBe('Tags sit to the left of the red margin line in grey pencil')
+    expect(goalSummary('**Written in ink:** when you press Enter, the new to-do appears as the last open line, just above the writing line, as if just written. The ink dries.').length).toBeLessThanOrEqual(91)
+    expect(goalSummary('Tag notes and filter by tag')).toBe('')
   })
 
   it('falls back to the first sentence, then to the first words', () => {

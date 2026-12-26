@@ -7,7 +7,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { hookCommand } from './hookcommand'
 
-const bridge = path.resolve(import.meta.dirname, '../../hooks/bridge.js')
+const bridge = path.resolve(import.meta.dirname, '../bridge/bridge.js')
 
 describe('hook command', () => {
   it('development: plain node, the same in every shell', () => {

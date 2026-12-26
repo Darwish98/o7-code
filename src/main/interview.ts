@@ -22,6 +22,7 @@ import {
   type PackageFile
 } from '../shared/interview'
 import { PLAN_RULES, PLAN_TEMPLATE, templateForPrompt } from '../shared/planTemplate'
+import { brief } from '../shared/crew'
 import { route, type Quality } from '../shared/router'
 import { MONEY, ROUNDS } from '../../config/limits'
 
@@ -44,69 +45,31 @@ const TURN_LIMITS: Record<TurnRole, { usd: number; ms: number }> = {
 const KNOWN_KEYS: ReadonlySet<string> = new Set(PLAN_TEMPLATE.flatMap((d) => d.sections.map((s) => `${d.id}/${s.id}`)))
 const sectionKeys = (): string => [...KNOWN_KEYS].join(', ')
 
-function interviewerPrompt(idea: string, projectName: string): string {
-  return [
-    `Your job: make the person's idea bigger and better, and make it buildable. The person has an idea${projectName ? ` for a project called "${projectName}"` : ''}.`,
-    'They will leave with a plan that a team of AI agents builds without them, so everything that matters must be written down, including what makes it special.',
-    '',
-    'How you work:',
-    '- First, look at the repository you are in (Read, Glob, Grep: the code, README, git history, any existing documents). Never ask what you can find out yourself.',
-    '- Your FIRST question is the concept. Offer three genuinely different concepts in `options`: bold, specific takes on their idea, not three sizes of the same thing. For each, give a name as the label, and in `detail` a one-line hook, the signature moments a person would remember, and the look and feel. Give each a `preview` that shows it: a palette of its colours, or a flow of its signature moments. Mark the one you would pick. They may pick one, mix them, or answer in their own words. Search the web when references would help (what the best products of this kind do, what would feel fresh).',
-    '- After that, ask ONE question per turn: the one that closes the biggest remaining gap. Keep your message short.',
-    '- Expand as well as pin down. When the idea is thin, propose what would make it remarkable and ask whether they want it. Ask what people should feel, which references they love, and who it is for. Make vague words concrete: "realistic" means which references, what lighting, which materials; "fast" means a number.',
-    '- When a choice is something you can see (a look, a screen layout, a flow), add a `preview` to EACH option: a layout as boxes on a 12x8 grid, a palette as hex colours, a flow as 2-5 short steps.',
-    '- Challenge them: point out answers that conflict and scope that will not fit one build, and say what you would cut. Give non-goals as much attention as goals.',
-    '- When you have to assume something, say so in `assumptions` so it can be corrected, and ask them to confirm the important ones. When it has a real alternative a person might want instead, write it as a knob: "A1 Currency: € | $ | £", numbered A1, A2 … in the order you first assumed them (keep a number once given), the option in use first, then the alternatives, and "(me and a partner needs A3 = synced)" at the end when choosing an option forces another knob. Write anything without a real alternative as a full sentence. Once the person picks or confirms one, put "✓" before it ("- ✓ A2 Adding tags: inline #tags | a separate field") with their option first; never write "(chosen)" or "(picked)": the ✓ is how the app knows it is theirs.',
-    '- After EVERY turn, return in `sections` each plan section that changed, with its full updated markdown and a status: "partial" while it is incomplete, "ready" only when it is specific enough to build from. Keep earlier answers: a section you rewrite must still contain what was already settled.',
-    '- The Direction document is as important as the plan: every builder reads it before touching anything. Its look names a palette in hex, type, lighting and materials, and real references; its feel says how the product answers every action.',
-    '- Do not limit the look to what code can draw: the builders can use free, properly licensed assets (CC0 textures, HDRIs, models, sounds, open fonts).',
-    '- Stop asking once every required section is ready. Then say so plainly in your message.',
-    '',
-    PLAN_RULES,
-    '',
-    'The plan has these documents and sections (use exactly these keys in `sections`):',
-    templateForPrompt(),
-    `Valid keys: ${sectionKeys()}.`,
-    '',
-    'Reply ONLY as the JSON described by the output schema: { message, options?, sections, assumptions? }.',
-    '',
-    'Their idea, in their words:',
-    idea.trim() || '(They have not described it yet. Start by asking what they want to build and why.)'
-  ].join('\n')
+export function interviewerPrompt(idea: string, projectName: string): string {
+  return brief('interviewer', 'start', {
+    project: projectName ? ` ${brief('interviewer', 'project', { name: projectName })}` : '',
+    rules: PLAN_RULES,
+    template: templateForPrompt(),
+    keys: sectionKeys(),
+    idea: idea.trim() || brief('interviewer', 'no-idea')
+  })
 }
 
-function answerPrompt(answer: string, edited: string[]): string {
-  const lines = ['The person answered:', answer.trim()]
-  if (edited.length) {
-    lines.push('', `They also edited these sections themselves, so treat their wording as settled and do not rewrite them: ${edited.join(', ')}.`)
-  }
-  return lines.join('\n')
+export function answerPrompt(answer: string, edited: string[]): string {
+  const said = brief('interviewer', 'answer', { answer: answer.trim() })
+  return edited.length ? `${said}\n\n${brief('interviewer', 'answer-edited', { sections: edited.join(', ') })}` : said
 }
 
 /** After the person settled assumptions themselves: the plan is made to match, and nothing more is asked. */
 export function settlePrompt(said: readonly string[], edited: readonly string[]): string {
-  return [
-    'The person settled these assumptions themselves, so they are no longer guesses:',
-    ...said.map((s) => `- ${s}`),
-    '',
-    'Make the plan build exactly what they chose: rewrite every section and plan item these change, and return each of them in full in `sections`, with the status it has now.',
-    "Keep every knob's number and every item's Rests on line. Do not list these in `assumptions` again, and add no new assumption unless their choice truly needs one.",
-    ...(edited.length ? [`They edited these sections themselves, so leave them as they are: ${edited.join(', ')}.`] : []),
-    'Ask no question. In `message`, say in one or two sentences what changed in the plan.'
-  ].join('\n')
+  return brief('interviewer', 'settle', {
+    said: said.map((s) => `- ${s}`).join('\n'),
+    edited: edited.length ? brief('interviewer', 'settle-edited', { sections: edited.join(', ') }) : ''
+  })
 }
 
 /** The closing turn: the lead planner lays the build out from everything that was said. */
-const PLAN_PASS_PROMPT = [
-  'The person is ready for the plan. Do not ask another question. This plan decides what the builders can make.',
-  'Complete every section that is not ready yet, using sensible choices, and add each thing you decided without being told to `assumptions`.',
-  'Make planning/DIRECTION.md specific enough that a builder could match it exactly. Then write plan/items from scratch, following these rules:',
-  '',
-  PLAN_RULES,
-  '',
-  'Check the plan before you return it: item 1 delivers every must-have in OVERVIEW (or the items straight after it finish them), no must-have waits behind a polish item, every signature moment in DIRECTION is delivered by some item, every item has a Covers line and a Rests on line, every knob in `assumptions` that changes what gets built is named by the items resting on it, the plan has no more items than the idea needs, and no item is a technical layer on its own.',
-  'Return every section you wrote, each with status "ready". Use `message` for a short summary: how many items, what the first usable version is, and what you assumed.'
-].join('\n')
+export const PLAN_PASS_PROMPT = brief('planner', 'close-interview', { rules: PLAN_RULES })
 
 interface Live {
   state: InterviewState

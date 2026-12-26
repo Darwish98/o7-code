@@ -452,19 +452,19 @@ export function statusLine(run: PlanRunState): string {
   if (run.status === 'running' && run.qa?.status === 'running') return `All ${total} landed. Trying the result out (look ${run.qa.round} of ${run.qa.maxRounds})${rated}`
   if (run.qa?.status === 'review' && run.qa.suggested?.length) {
     const n = run.qa.suggested.length
-    return `All ${total} landed${rated}. ${n} fix${n === 1 ? '' : 'es'} suggested: pick which to build`
+    return `All ${total} shipped${rated}. ${n} fix${n === 1 ? '' : 'es'} suggested: pick which to build`
   }
   switch (run.status) {
     case 'finished':
-      return `All ${total} landed${rated}`
+      return `All ${total} shipped${rated}`
     case 'budget':
-      return `${landed} of ${total} landed. The work limit is used up: raise it to continue`
+      return `${landed} of ${total} shipped. The work limit is used up: raise it to continue`
     case 'stopped':
-      return `${landed} of ${total} landed. Stopped`
+      return `${landed} of ${total} shipped. Stopped`
     case 'interrupted':
-      return `${landed} of ${total} landed. Agent Ship closed while this ran`
+      return `${landed} of ${total} shipped. Agent Ship closed while this ran`
     case 'blocked':
-      return `${landed} of ${total} landed. ${n('failed') + n('attention')} need${n('failed') + n('attention') === 1 ? 's' : ''} you, ${n('blocked')} blocked`
+      return `${landed} of ${total} shipped. ${n('failed') + n('attention')} need${n('failed') + n('attention') === 1 ? 's' : ''} you, ${n('blocked')} blocked`
     default: {
       // Hands-on: built and reviewed, waiting for the person to land it.
       const yours = run.tasks.filter((t) => t.status === 'landing' && t.waitsForYou).length

@@ -10,6 +10,12 @@ import type { UpdateState } from '../shared/release'
 import type { Overrides } from '../shared/configEdit'
 import type { PrivacySettings } from '../shared/privacy'
 
+/** Signing in to Claude: whether the app needs it, and a sign-in under way (main/signin.ts). */
+export interface SignInState {
+  needed: boolean
+  login: { phase: 'idle' | 'waiting' | 'done' | 'failed'; url: string | null; wantsCode: boolean; error: string }
+}
+
 export interface Project {
   id: string
   name: string
@@ -333,6 +339,18 @@ const api = {
   modelStatus: (): Promise<{ id: ProviderId; state: 'ready' | 'signed-out' | 'missing' | 'unknown' | 'coming' }[]> => ipcRenderer.invoke('models:status'),
   /** Opens a terminal on that company's own sign-in (or its install), for the person to finish. */
   openModelTerminal: (id: ProviderId, what: 'signIn' | 'install'): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke('models:open', { id, what }),
+  /** Signing in to Claude from the app: whether it is needed, and how a sign-in under way is going. */
+  signInState: (): Promise<SignInState> => ipcRenderer.invoke('signin:state'),
+  checkSignIn: (): Promise<'in' | 'out' | 'unknown'> => ipcRenderer.invoke('signin:check'),
+  startSignIn: (): Promise<SignInState['login']> => ipcRenderer.invoke('signin:start'),
+  sendSignInCode: (code: string): Promise<boolean> => ipcRenderer.invoke('signin:code', code),
+  cancelSignIn: (): Promise<void> => ipcRenderer.invoke('signin:cancel'),
+  openSignInPage: (): Promise<void> => ipcRenderer.invoke('signin:open'),
+  onSignInState: (cb: (s: SignInState) => void): (() => void) => {
+    const h = (_e: unknown, s: SignInState): void => cb(s)
+    ipcRenderer.on('signin-state', h)
+    return () => ipcRenderer.removeListener('signin-state', h)
+  },
   xrayFindMany: (projectId: string, probes: Record<string, unknown>[]): Promise<({ src: string; how: 'framework' | 'component' | 'search' } | null)[]> =>
     ipcRenderer.invoke('xray:findMany', { projectId, probes }),
   onPlanAddActivity: (cb: (a: { projectId: string; line: string }) => void): (() => void) => {
@@ -350,6 +368,23 @@ const api = {
     const h = (_e: unknown, u: CodexUsage | null): void => cb(u)
     ipcRenderer.on('codex-usage', h)
     return () => ipcRenderer.removeListener('codex-usage', h)
+  },
+  /** Mutes or unmutes the window: the only sound in it is the app in Preview. */
+  setAppMuted: (muted: boolean): Promise<void> => ipcRenderer.invoke('app:mute', muted),
+  onAppAudible: (cb: (audible: boolean) => void): (() => void) => {
+    const h = (_e: unknown, audible: boolean): void => cb(audible)
+    ipcRenderer.on('app-audible', h)
+    return () => ipcRenderer.removeListener('app-audible', h)
+  },
+  voiceStatus: (live: boolean): Promise<{ state: 'ready' } | { state: 'missing'; mb: number } | { state: 'downloading'; done: number }> => ipcRenderer.invoke('voice:status', live),
+  downloadVoice: (live: boolean): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke('voice:download', live),
+  cancelVoice: (): Promise<void> => ipcRenderer.invoke('voice:cancel'),
+  voiceFile: (name: string): Promise<Uint8Array | null> => ipcRenderer.invoke('voice:file', name),
+  removeVoice: (): Promise<void> => ipcRenderer.invoke('voice:remove'),
+  onVoiceProgress: (cb: (done: number) => void): (() => void) => {
+    const h = (_e: unknown, done: number): void => cb(done)
+    ipcRenderer.on('voice-progress', h)
+    return () => ipcRenderer.removeListener('voice-progress', h)
   },
   onPlanUsage: (cb: (u: PlanUsage) => void): (() => void) => {
     const listener = (_e: unknown, u: PlanUsage): void => cb(u)

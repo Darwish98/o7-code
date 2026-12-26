@@ -43,15 +43,15 @@ export function AssumptionList({
   }
 
   return (
-    <div className="iv-doc iv-as" aria-label="Assumptions">
+    <div className="iv-doc iv-as" aria-label="Guesses to confirm">
       <div className="iv-as-head">
-        <h4>Assumptions</h4>
+        <h4>Guesses to confirm</h4>
         <span className={`iv-as-count${guesses.length ? '' : ' iv-as-none'}`} title="Guesses are things the AI decided without asking you.">
           {guesses.length ? (
-            `${guesses.length} guessed`
+            `${guesses.length} left`
           ) : (
             <>
-              <Icon name="check" size={11} /> none guessed
+              <Icon name="check" size={11} /> all confirmed
             </>
           )}
         </span>

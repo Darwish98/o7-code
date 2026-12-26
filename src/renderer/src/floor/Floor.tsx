@@ -8,9 +8,8 @@ import { formatUsd, isActive } from '../../../shared/runs'
 import { Icon } from '../components/Icon'
 import { Pip } from '../components/Pip'
 import type { BoardStats } from '../components/RailPip'
-import { UsageGauge } from '../components/UsageGauge'
 import { TaskDialog, type TaskDialogSpec } from '../components/TaskDialog'
-import { useNav } from '../nav'
+import { useNav, type FloorScreen } from '../nav'
 import { useRuns } from '../runs/RunsProvider'
 import type { Room } from '../types'
 import { WorkCard, type FloorActions } from './Cards'
@@ -19,7 +18,6 @@ import { Drawer } from './Drawer'
 import { LandAllDialog, type LandAllItem } from './LandAllDialog'
 import { LandDialog, type LandTarget } from './LandDialog'
 import { NewTaskDialog } from './NewTaskDialog'
-import { PlanControl } from './PlanControl'
 import { PlanMap } from './PlanMap'
 import { canContinue, statusLine } from '../../../shared/planRun'
 import { PlanSetupDialog, type PlanSetupTarget } from './PlanSetupDialog'
@@ -27,13 +25,17 @@ import { RemoveProjectDialog } from './RemoveProjectDialog'
 import { SetupCheck } from './SetupCheck'
 import { useFloorData } from './useFloorData'
 import { GoalBoard } from './GoalBoard'
+import { Journey } from './Journey'
+import { PreviewScreen } from './PreviewScreen'
+import { journeyOf, type JourneyStep, STEP_LABEL } from '../../../shared/journey'
+import type { FloorCmdKind } from '../nav'
 
 const LANE_META: Record<Lane, { title: string; blurb: string; empty: string }> = {
   needs: { title: 'Needs you', blurb: 'Blocked on a person, or failed', empty: 'All clear' },
   planned: { title: 'Planned', blurb: 'Tasks of an approved plan, not started yet', empty: '' },
-  running: { title: 'Running', blurb: 'In progress, no action needed', empty: 'Nothing running' },
-  ready: { title: 'Ready to land', blurb: 'Finished work on a branch', empty: 'No finished work' },
-  done: { title: 'Done', blurb: 'Finished work, newest first', empty: 'Nothing finished yet' }
+  running: { title: 'Building', blurb: 'Agents at work, nothing needed from you', empty: 'Nothing building' },
+  ready: { title: 'Ready to ship', blurb: 'Built and tested, waiting to be shipped into your project', empty: 'Nothing waiting' },
+  done: { title: 'Shipped', blurb: 'Finished work, newest first', empty: 'Nothing shipped yet' }
 }
 
 /** The starter flows offered to a project that has none: a general supervisor
@@ -51,7 +53,17 @@ function typingOrModal(e: KeyboardEvent): boolean {
   return Boolean(document.querySelector('.modal, .pm'))
 }
 
-export function Floor({ active, onStats }: { active: boolean; /** The lane counts, for the rail's Pip. */ onStats?: (s: BoardStats) => void }): JSX.Element {
+export function Floor({
+  active,
+  onStats,
+  onScreen
+}: {
+  active: boolean
+  /** The lane counts, for the rail's Pip. */
+  onStats?: (s: BoardStats) => void
+  /** The full screen open over the board, for the rail. */
+  onScreen?: (s: FloorScreen) => void
+}): JSX.Element {
   const data = useFloorData(active)
   const { world, model, rooms, gitByRoom, plans, dropPlan } = data
   const nav = useNav()
@@ -79,7 +91,10 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [dialog, setDialog] = useState<TaskDialogSpec | null>(null)
-  const [newTask, setNewTask] = useState(false)
+  /** New task, open: for a given project, and as a new goal when asked from the goal board. */
+  const [newTask, setNewTask] = useState<{ projectId?: string; goal?: boolean } | null>(null)
+  /** Bumped when New task changed a plan, so the goal board reads it again. */
+  const [planTouched, setPlanTouched] = useState(0)
   const [showStale, setShowStale] = useState(false)
   const [landing, setLanding] = useState<LandTarget | null>(null)
   const [committing, setCommitting] = useState<CommitLandTarget | null>(null)
@@ -87,8 +102,13 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
   const [planSetup, setPlanSetup] = useState<PlanSetupTarget | null>(null)
   const [planMap, setPlanMap] = useState<string | null>(null)
   /** The plan map opens with the app running, to look at what was built. */
-  const [planApp, setPlanApp] = useState(false)
+  /** The project whose app is open in Preview, on its own screen. */
+  const [previewOf, setPreviewOf] = useState<string | null>(null)
   const [planDefaults, setPlanDefaults] = useState<{ base: string; test: string } | null>(null)
+  /** Which projects have a plan: where each one is on its journey. */
+  const [hasPlan, setHasPlan] = useState<Map<string, boolean>>(new Map())
+  /** A rail command waiting for the person to say which project it is for. */
+  const [picking, setPicking] = useState<FloorCmdKind | null>(null)
   // An empty project is asked what it should become, once per session.
   const offeredPlan = useRef(new Set<string>())
   const search = useRef<HTMLInputElement>(null)
@@ -183,13 +203,15 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
         setSelectedId((cur) => (cur === id ? null : id))
       },
       openPlan: (projectId) => {
-        setPlanApp(false)
+        setPreviewOf(null)
         setPlanMap(projectId)
       },
       tryApp: (projectId) => {
-        setPlanApp(true)
-        setPlanMap(projectId)
+        setPlanMap(null)
+        setPlanSetup(null)
+        setPreviewOf(projectId)
       },
+      addWant: (projectId) => setNewTask({ projectId, goal: true }),
       dismiss: (runId) => acknowledge(runId),
       editFlow: (item) => {
         const run = item.run
@@ -303,11 +325,61 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
     const projectId = await registered(room, 'plan')
     if (!projectId) return
     const { exists } = await window.agentShip.checkPlan(projectId)
-    if (exists) setPlanMap(projectId)
-    else setPlanSetup({ projectId, projectName: room.name })
+    setPreviewOf(null)
+    if (exists) {
+      setPlanSetup(null)
+      setPlanMap(projectId)
+    } else {
+      setPlanMap(null)
+      setPlanSetup({ projectId, projectName: room.name })
+    }
   }
 
   const planRunFor = (roomId: string) => plans.find((p) => p.projectId === roomId)
+
+  const screen: FloorScreen = previewOf ? 'preview' : planMap || planSetup ? 'plan' : null
+  useEffect(() => onScreen?.(screen), [screen, onScreen])
+
+  // Whether each project has a plan yet: looked at again when a plan is written or a run moves.
+  const planKey = plans.map((p) => `${p.projectId}:${p.status}`).join('|')
+  useEffect(() => {
+    let live = true
+    const ids = rooms.filter((r) => !r.ephemeral).map((r) => r.id)
+    void Promise.all(ids.map(async (id) => [id, (await window.agentShip.checkPlan(id).catch(() => ({ exists: false }))).exists] as const)).then((got) => {
+      if (live) setHasPlan(new Map(got))
+    })
+    return () => {
+      live = false
+    }
+  }, [rooms, planKey, planSetup, planMap])
+
+  const journeyFor = (roomId: string) => journeyOf({ hasPlan: hasPlan.get(roomId) ?? false, run: planRunFor(roomId) })
+
+  /** A step of the journey, opened for one project. */
+  const openStep = (room: Room, step: JourneyStep | FloorCmdKind): void => {
+    setProject(room.id)
+    if (step === 'describe' || step === 'pick' || step === 'plan') void openPlan(room)
+    else if (step === 'preview') actions.tryApp(room.id)
+    else pickView(step === 'build' ? 'stage' : 'goal')
+  }
+
+  // The rail's Plan and Preview: for the project in view, the only project, or the one the person picks.
+  useEffect(() => {
+    const cmd = nav.floorCmd
+    if (!cmd) return
+    nav.clearFloorCmd()
+    if (cmd.kind === 'board') {
+      setPlanMap(null)
+      setPreviewOf(null)
+      setPlanSetup(null)
+      return
+    }
+    const real = rooms.filter((r) => !r.ephemeral)
+    const room = (project !== 'all' && roomById.get(project)) || (real.length === 1 ? real[0] : null)
+    if (room) openStep(room, cmd.kind)
+    else if (real.length) setPicking(cmd.kind)
+    else void addAndOpen()
+  }, [nav.floorCmd]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!planMap) return
@@ -353,7 +425,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
         search.current?.focus()
       } else if (e.key === 'n') {
         e.preventDefault()
-        setNewTask(true)
+        setNewTask({})
       } else if (view === 'stage' && (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         if (!order.length) return
         e.preventDefault()
@@ -391,8 +463,8 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
   }
 
   useEffect(() => {
-    onStats?.({ needs: counts.needs, running: counts.running, ready: counts.ready })
-  }, [onStats, counts.needs, counts.running, counts.ready])
+    onStats?.({ needs: counts.needs, running: counts.running, ready: counts.ready, spentToday: model.spendTodayUsd ? formatUsd(model.spendTodayUsd) : undefined })
+  }, [onStats, counts.needs, counts.running, counts.ready, model.spendTodayUsd])
 
   const runningIn = (roomId: string): number => model.items.filter((i) => i.projectId === roomId && i.lane === 'running').length
 
@@ -414,34 +486,37 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
   return (
     <div className="fl">
       <header className="fl-top">
-        <div className="fl-stats" role="list">
-          <Stat lane="needs" n={counts.needs} label="need you" alert={counts.needs > 0} />
-          <Stat lane="running" n={counts.running} label="running" />
-          <Stat lane="ready" n={counts.ready} label="to land" sub={counts.verified ? `${counts.verified} verified` : undefined} />
-          <span className="fl-stat fl-stat-money" role="listitem" title="Dollars spent by flow runs today. Sessions started outside a flow are not priced yet.">
-            <strong>{formatUsd(model.spendTodayUsd)}</strong>
-            <span>spent today</span>
-          </span>
+        <div className="fl-title">
+          <h1>{focusRoom ? focusRoom.name : 'All projects'}</h1>
+          {rooms.length > 0 && (
+            <div className="fl-view" role="group" aria-label="Board view">
+              <button type="button" className={view === 'goal' ? 'fl-view-on' : ''} aria-pressed={view === 'goal'} onClick={() => pickView('goal')} title="Your goals, each with its tasks and whether it is proven">
+                Goals
+              </button>
+              <button type="button" className={view === 'stage' ? 'fl-view-on' : ''} aria-pressed={view === 'stage'} onClick={() => pickView('stage')} title="Every task by stage: needs you, building, ready to ship, shipped">
+                Tasks
+              </button>
+            </div>
+          )}
         </div>
 
-        <label className="fl-search">
-          <Icon name="search" size={14} />
-          <input ref={search} value={query} placeholder="Filter cards" onChange={(e) => setQuery(e.target.value)} aria-label="Filter cards" />
-          {query ? (
-            <button type="button" className="fl-search-clear" onClick={() => setQuery('')} aria-label="Clear filter">
-              <Icon name="x" size={12} />
-            </button>
-          ) : (
-            <span className="kbd">/</span>
-          )}
-        </label>
+        {focusRoom && !focusRoom.ephemeral && <Journey journey={journeyFor(focusRoom.id)} onStep={(st) => openStep(focusRoom, st)} />}
 
-        <UsageGauge />
-
-        <button type="button" className="btn btn-primary" onClick={() => setNewTask(true)} disabled={!rooms.length} title="New task (N)">
-          <Icon name="plus" size={15} />
-          New task
-        </button>
+        <div className="fl-top-end">
+          <label className={`fl-search${query ? ' fl-search-on' : ''}`} title="Search (/)">
+            <Icon name="search" size={15} />
+            <input ref={search} value={query} placeholder="Search" onChange={(e) => setQuery(e.target.value)} aria-label="Search goals and tasks" />
+            {query && (
+              <button type="button" className="fl-search-clear" onClick={() => setQuery('')} aria-label="Clear search">
+                <Icon name="x" size={12} />
+              </button>
+            )}
+          </label>
+          <button type="button" className="btn btn-primary" onClick={() => setNewTask({})} disabled={!rooms.length} title="Ask for one more thing, in your own words (N)">
+            <Icon name="plus" size={15} />
+            New task
+          </button>
+        </div>
       </header>
 
       <div className="fl-body">
@@ -451,7 +526,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
             <button
               type="button"
               className="btn btn-ghost btn-icon"
-              title="Add a project (any git repository)"
+              title="Add a project: any folder, even an empty one"
               aria-label="Add project"
               onClick={async () => {
                 await addAndOpen()
@@ -470,7 +545,6 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
           </button>
 
           {railRooms.map((room) => {
-            const git = gitByRoom.get(room.id)
             const attention = model.attentionByProject.get(room.id) ?? 0
             const running = runningIn(room.id)
             const pilot = Boolean(autopilotRunFor(room.id))
@@ -492,7 +566,14 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
                     )}
                   </span>
                   <span className="fl-proj-sub">
-                    {room.ephemeral ? 'not added yet' : git?.isRepo ? `${git.branch}${git.dirtyFiles ? ` · ${git.dirtyFiles} changed` : ''}` : 'not a git repo'}
+                    {room.ephemeral ? (
+                      'Not added yet'
+                    ) : (
+                      <>
+                        <Journey journey={journeyFor(room.id)} compact />
+                        <span>{STEP_LABEL[journeyFor(room.id).at]}</span>
+                      </>
+                    )}
                   </span>
                 </button>
                 <button type="button" className="fl-proj-remove" onClick={() => setRemoving(room)} title="Remove from Agent Ship (nothing on disk is deleted)" aria-label={`Remove ${room.name}`}>
@@ -504,15 +585,6 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
 
           {rooms.length === 0 && <p className="fl-rail-empty">No projects yet.</p>}
 
-          <div className="fl-keys" aria-label="Keyboard shortcuts">
-            <span>
-              <span className="kbd">J</span>
-              <span className="kbd">K</span> move
-            </span>
-            <span>
-              <span className="kbd">N</span> new task
-            </span>
-          </div>
         </nav>
 
         <main className="fl-board">
@@ -532,65 +604,51 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
                 ))}
             </div>
           )}
-          {focusRoom && (
+          {focusRoom?.ephemeral && (
             <div className="fl-projbar">
-              <div className="fl-projbar-name">
-                <Icon name="folder" size={16} />
-                <strong>{focusRoom.name}</strong>
-                {gitByRoom.get(focusRoom.id)?.isRepo && (
-                  <span className="fl-projbar-git">
-                    <Icon name="branch" size={12} /> {gitByRoom.get(focusRoom.id)?.branch}
-                  </span>
-                )}
-              </div>
-              {focusRoom.ephemeral ? (
-                <button type="button" className="btn btn-sm" onClick={() => void register(focusRoom)} title="Register this folder so flows can run here">
-                  <Icon name="plus" size={13} /> Add to Agent Ship
-                </button>
-              ) : (
-                <div className="fl-projbar-actions">
-                  <PlanControl run={planRunFor(focusRoom.id) ?? null} onOpen={() => void openPlan(focusRoom)} onContinue={() => (planRunFor(focusRoom.id)?.status === 'budget' ? setPlanMap(focusRoom.id) : void window.agentShip.resumePlanRun(focusRoom.id))} />
-                </div>
-              )}
+              <span>Agent Ship found this folder in your Claude Code sessions.</span>
+              <button type="button" className="btn btn-sm" onClick={() => void register(focusRoom)} title="Add this folder so agents can work here">
+                <Icon name="plus" size={13} /> Add to Agent Ship
+              </button>
             </div>
           )}
+          {focusRoom && !focusRoom.ephemeral && canContinue(planRunFor(focusRoom.id)) && (
+            <div className="fl-paused" role="status">
+              <span className="fl-paused-plan">
+                <span>{statusLine(planRunFor(focusRoom.id)!)}</span>
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => (planRunFor(focusRoom.id)?.status === 'budget' ? setPlanMap(focusRoom.id) : void window.agentShip.resumePlanRun(focusRoom.id))}>
+                  <Icon name="play" size={13} /> Continue
+                </button>
+              </span>
+            </div>
+          )}
+          {focusRoom && !focusRoom.ephemeral && <NextStep step={journeyFor(focusRoom.id).at} onGo={(st) => openStep(focusRoom, st)} />}
 
           {rooms.length === 0 ? (
             <div className="fl-welcome">
               <Pip state="waving" size={120} className="fl-welcome-pip" title="Pip says hello" />
-              <h2>Put your agents to work</h2>
-              <p>Every task becomes a card: you see what it is doing, what proved it works, and what it cost.</p>
-              <ol>
-                <li>
-                  <strong>Add a project</strong>: any folder, even an empty one. It is set up for you, and an empty one starts with an interview.
-                </li>
-                <li>
-                  <strong>Start a task</strong>: it works in its own branch and stops at your spending limit.
-                </li>
-                <li>
-                  <strong>Land what passed</strong>: merged and tested in a scratch copy before your branch moves.
-                </li>
+              <h2>Your taste, built exactly.</h2>
+              <p>Describe what you want. Pick what you like. Agents build it, and check every goal in your words.</p>
+              <ol className="fl-welcome-steps">
+                {(['describe', 'pick', 'plan', 'build', 'check', 'preview'] as const).map((st, i) => (
+                  <li key={st}>
+                    <span className="jr-n">{i + 1}</span> {STEP_LABEL[st]}
+                  </li>
+                ))}
               </ol>
               <button
                 type="button"
                 className="btn btn-primary"
                 onClick={() => void addAndOpen()}
               >
-                <Icon name="plus" size={15} /> Add a project
+                <Icon name="plus" size={15} /> Start a project
               </button>
+              <small className="fl-welcome-note">Pick any folder, even an empty one. Nothing runs until you approve a plan.</small>
             </div>
           ) : (
             <>
-            <div className="fl-view" role="group" aria-label="Board view">
-              <button type="button" className={view === 'goal' ? 'fl-view-on' : ''} aria-pressed={view === 'goal'} onClick={() => pickView('goal')} title="Your goals, each with its tasks and whether it is proven">
-                <Icon name="flag" size={13} /> By goal
-              </button>
-              <button type="button" className={view === 'stage' ? 'fl-view-on' : ''} aria-pressed={view === 'stage'} onClick={() => pickView('stage')} title="Every card by stage: needs you, running, ready to land, done">
-                <Icon name="board" size={13} /> By stage
-              </button>
-            </div>
             {view === 'goal' ? (
-              <GoalBoard rooms={focusRoom ? [focusRoom] : railRooms} items={model.items} plans={plans} focused={Boolean(focusRoom)} query={query} actions={actions} />
+              <GoalBoard rooms={focusRoom ? [focusRoom] : railRooms} items={model.items} plans={plans} focused={Boolean(focusRoom)} query={query} actions={actions} changed={planTouched} />
             ) : (
             <div className={`fl-lanes${selected ? ' fl-lanes-narrow' : ''}`}>
               {LANES.map((lane) => {
@@ -606,7 +664,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
                       <span className="fl-count">{list.length}</span>
                       {lane === 'ready' && list.length >= 2 && (
                         <button type="button" className="btn btn-sm fl-land-all" onClick={() => setLandingAll(landAllTargets(list))}>
-                          <Icon name="flag" size={12} /> Land all
+                          <Icon name="flag" size={12} /> Ship all
                         </button>
                       )}
                     </header>
@@ -629,7 +687,7 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
                       )}
                       {lane === 'ready' && staleCount > 0 && (
                         <button type="button" className="fl-more" onClick={() => setShowStale((v) => !v)}>
-                          {showStale ? 'Hide stale branches' : `${staleCount} stale branch${staleCount === 1 ? '' : 'es'} hidden`}
+                          {showStale ? 'Hide old work' : `${staleCount} old piece${staleCount === 1 ? '' : 's'} of work hidden`}
                         </button>
                       )}
                     </div>
@@ -660,7 +718,46 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
         )}
       </div>
 
-      {newTask && <NewTaskDialog rooms={rooms} projectId={focusRoom?.id ?? null} onClose={() => setNewTask(false)} onOpenPlan={(id) => setPlanMap(id)} />}
+      {picking && (
+        <div className="modal" role="dialog" aria-modal="true" aria-label="Which project?" onMouseDown={(e) => e.target === e.currentTarget && setPicking(null)}>
+          <div className="modal-box fl-pick">
+            <h3>Which project?</h3>
+            {railRooms
+              .filter((r) => !r.ephemeral)
+              .map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  className="fl-pick-row"
+                  onClick={() => {
+                    const kind = picking
+                    setPicking(null)
+                    openStep(r, kind)
+                  }}
+                >
+                  <strong>{r.name}</strong>
+                  <Journey journey={journeyFor(r.id)} compact />
+                  <span>{STEP_LABEL[journeyFor(r.id).at]}</span>
+                </button>
+              ))}
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setPicking(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {newTask && (
+        <NewTaskDialog
+          rooms={rooms}
+          projectId={newTask.projectId ?? focusRoom?.id ?? null}
+          asGoal={newTask.goal}
+          onClose={() => setNewTask(null)}
+          onAdded={() => setPlanTouched((n) => n + 1)}
+          onOpenPlan={(id) => setPlanMap(id)}
+        />
+      )}
       {dialog && <TaskDialog spec={dialog} onClose={() => setDialog(null)} />}
       {landing && <LandDialog target={landing} onClose={() => setLanding(null)} />}
       {committing && <CommitLandDialog target={committing} onClose={() => setCommitting(null)} />}
@@ -680,17 +777,29 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
           projectName={roomById.get(planMap)?.name ?? 'Project'}
           run={planRunFor(planMap) ?? null}
           defaults={planDefaults}
-          openApp={planApp}
-          onClose={() => {
+          onPreview={() => {
+            setPreviewOf(planMap)
             setPlanMap(null)
-            setPlanApp(false)
           }}
+          onClose={() => setPlanMap(null)}
           onInterview={() => {
             setPlanSetup({ projectId: planMap, projectName: roomById.get(planMap)?.name ?? 'Project' })
             setPlanMap(null)
           }}
           onOpenRun={() => setPlanMap(null)}
           onStartOver={() => dropPlan(planMap)}
+        />
+      )}
+      {previewOf && (
+        <PreviewScreen
+          projectId={previewOf}
+          projectName={roomById.get(previewOf)?.name ?? 'Project'}
+          run={planRunFor(previewOf) ?? null}
+          onPlan={() => {
+            setPlanMap(previewOf)
+            setPreviewOf(null)
+          }}
+          onClose={() => setPreviewOf(null)}
         />
       )}
       {planSetup && (
@@ -708,13 +817,25 @@ export function Floor({ active, onStats }: { active: boolean; /** The lane count
   )
 }
 
-function Stat({ lane, n, label, sub, alert }: { lane: Lane; n: number; label: string; sub?: string; alert?: boolean }): JSX.Element {
+/** The one thing to do next, when it is the person's move: describe, approve the plan, or use the app. */
+const NEXT: Partial<Record<JourneyStep, { title: string; line: string; button: string }>> = {
+  describe: { title: 'Start by describing it', line: 'A short interview: one question at a time, and you pick from options you can see.', button: 'Start the interview' },
+  plan: { title: 'Your plan is ready', line: 'Look it over, change anything, and approve it. Nothing is built before.', button: 'See the plan' },
+  preview: { title: 'Every goal passed its check', line: 'Use your app. Point at any part of it to change it.', button: 'Preview' }
+}
+
+function NextStep({ step, onGo }: { step: JourneyStep; onGo: (s: JourneyStep) => void }): JSX.Element | null {
+  const n = NEXT[step]
+  if (!n) return null
   return (
-    <span className={`fl-stat${alert ? ' fl-stat-alert' : ''}`} role="listitem">
-      <span className={`fl-lane-dot fl-lane-dot-${lane}`} />
-      <strong>{n}</strong>
-      <span>{label}</span>
-      {sub && <span className="fl-stat-sub">{sub}</span>}
-    </span>
+    <div className="fl-next" role="status">
+      <span className="fl-next-text">
+        <strong>{n.title}</strong>
+        <span>{n.line}</span>
+      </span>
+      <button type="button" className="btn btn-primary" onClick={() => onGo(step)}>
+        {n.button} <Icon name="arrow" size={14} />
+      </button>
+    </div>
   )
 }

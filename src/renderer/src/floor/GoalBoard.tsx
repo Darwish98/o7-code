@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type JSX } from 'react'
 import { ask } from '../components/Confirm'
-import { GOAL_STAGES, deriveGoalBoard, reorderByGoals, type GoalBoardModel, type GoalChip, type GoalProof, type GoalRow, type GoalStage, type GoalState } from '../../../shared/goalBoard'
-import { goalsOf } from '../../../shared/goals'
+import { GOAL_STAGES, deriveGoalBoard, reorderByGoals, rowStage, type GoalBoardModel, type GoalChip, type GoalProof, type GoalRow, type GoalStage, type GoalState } from '../../../shared/goalBoard'
+import { goalsOf, goalSummary } from '../../../shared/goals'
 import { guessStats, openGuesses, type OpenGuess } from '../../../shared/guesses'
 import { fixStats } from '../../../shared/mode'
 import { parsePlan } from '../../../shared/planGraph'
@@ -18,7 +18,7 @@ interface Docs {
   plan: string | null
 }
 
-const STAGE_TITLE: Record<GoalStage, string> = { planned: 'Planned', building: 'Building', ready: 'Ready to land', landed: 'Landed' }
+const STAGE_TITLE: Record<GoalStage, string> = { planned: 'Planned', building: 'Building', ready: 'Ready to ship', landed: 'Shipped' }
 
 const STATE_META: Record<GoalState, { icon: IconName; label: string }> = {
   needs: { icon: 'alert', label: 'Needs you' },
@@ -29,11 +29,11 @@ const STATE_META: Record<GoalState, { icon: IconName; label: string }> = {
 }
 
 const PROOF_META: Record<Exclude<GoalProof, 'none'>, { icon: IconName; label: string; tone: string }> = {
-  proven: { icon: 'shield', label: 'Proven', tone: 'ok' },
-  failed: { icon: 'x', label: 'Check failed', tone: 'bad' },
-  stale: { icon: 'retry', label: 'Needs a new check', tone: 'muted' },
+  proven: { icon: 'shield', label: 'Works', tone: 'ok' },
+  failed: { icon: 'x', label: 'Did not work', tone: 'bad' },
+  stale: { icon: 'retry', label: 'Check again', tone: 'muted' },
   unchecked: { icon: 'clock', label: 'Not checked yet', tone: 'muted' },
-  judge: { icon: 'eye', label: 'You judge', tone: 'muted' },
+  judge: { icon: 'eye', label: 'Your call', tone: 'muted' },
   tests: { icon: 'check', label: 'Tests pass', tone: 'ok' },
   checking: { icon: 'eye', label: 'Checking…', tone: 'run' }
 }
@@ -46,7 +46,7 @@ function uncheckedNote(run: PlanRunState | undefined): { label: string; title: s
   const tests = 'Built, and its tests pass. '
   if (run?.checkGoals && run.status !== 'finished') return { label: 'Checked next', title: `${tests}An agent tries it in the running app against your words next.` }
   if (run && run.afterBuild !== 'off' && run.status !== 'finished')
-    return { label: 'Checked at the end', title: `${tests}Once every task has landed, an agent tries the app against your words and checks each goal.` }
+    return { label: 'Checked at the end', title: `${tests}Once every task has shipped, an agent tries the app against your words and checks each goal.` }
   return { label: 'Not checked', title: `${tests}No agent has tried it against your words in the running app. Try it yourself to see it.` }
 }
 
@@ -59,7 +59,8 @@ export function GoalBoard({
   plans,
   focused,
   query,
-  actions
+  actions,
+  changed
 }: {
   /** The projects shown: one when a project is picked, every project otherwise. */
   rooms: Room[]
@@ -68,12 +69,14 @@ export function GoalBoard({
   focused: boolean
   query: string
   actions: FloorActions
+  /** Goes up when a plan was changed elsewhere (New task), to read it again. */
+  changed?: number
 }): JSX.Element {
   const [docs, setDocs] = useState<Map<string, Docs>>(new Map())
   const [folded, setFolded] = useState<Set<string>>(new Set())
   const [open, setOpen] = useState<string | null>(null)
-  /** Projects whose foundation row is unfolded, showing the goals only the foundation builds. */
-  const [unfolded, setUnfolded] = useState<Set<string>>(new Set())
+  /** The First version group, folded or open by the person's own click (per project). Unset: decided by what is in it. */
+  const [groups, setGroups] = useState<Map<string, boolean>>(new Map())
   const [error, setError] = useState('')
 
   const load = useCallback(async (ids: readonly string[]) => {
@@ -95,7 +98,7 @@ export function GoalBoard({
   const runKey = plans.map((p) => `${p.projectId}:${p.status}:${p.tasks.length}:${p.tasks.filter((t) => t.status === 'landed').length}`).join('|')
   useEffect(() => {
     void load(roomKey.split('|').filter(Boolean))
-  }, [roomKey, runKey, load])
+  }, [roomKey, runKey, changed, load])
 
   // j / k (or the arrows) move between goal rows; Enter opens the one in focus.
   useEffect(() => {
@@ -197,7 +200,7 @@ export function GoalBoard({
       next.delete(roomId)
       return next
     })
-    setUnfolded((prev) => new Set(prev).add(roomId))
+    setGroups((prev) => new Map(prev).set(roomId, true))
     setOpen(`${roomId}:${slot}`)
     setTimeout(() => document.getElementById(rowId(roomId, slot))?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50)
   }
@@ -240,15 +243,11 @@ export function GoalBoard({
               </button>
             ))}
           </div>
-        ) : (
-          <span className="gb-clear">
-            <Icon name="check" size={14} /> Nothing needs you
-          </span>
-        )}
+        ) : null}
         {settle.length > 0 && (
-          <div className="gb-settle" role="region" aria-label="To settle">
+          <div className="gb-settle" role="region" aria-label="Your call">
             <span className="gb-settle-head" title="Decisions the builders made on their own, and taste only you can judge. The build does not wait for them.">
-              ? To settle · {settle.length}
+              ? Your call · {settle.length}
             </span>
             {settle.map((s) => (
               <button key={`${s.room.id}:${s.key}`} type="button" className="gb-ask gb-ask-q" onClick={() => reveal(s.room.id, s.slot)} title={s.what}>
@@ -261,9 +260,9 @@ export function GoalBoard({
             ))}
           </div>
         )}
-        {live.length > 0 && (
-          <button type="button" className="gb-live" onClick={() => actions.watch(live[0])} title="Open the agent at work in Live">
-            <span className="gb-dot" /> {live.length} agent{live.length === 1 ? '' : 's'} working · Watch live
+        {!focused && live.length > 0 && (
+          <button type="button" className="gb-live" onClick={() => actions.watch(live[0])} title="See what each agent is doing right now">
+            <span className="gb-dot" /> Watch {live.length} agent{live.length === 1 ? '' : 's'} at work
           </button>
         )}
       </div>
@@ -275,20 +274,19 @@ export function GoalBoard({
 
       {boards.map((b) => {
         const isFolded = !focused && folded.has(b.room.id)
-        // Goals only the foundation builds fold under its row; a failed check, or a search, unfolds them.
-        const nested = b.model.rows.filter((r) => r.underFoundation)
-        const groupOpen = unfolded.has(b.room.id) || nested.some((r) => r.proof === 'failed') || Boolean(q)
-        const rows = b.model.rows.filter((r) => matches(r) && (!r.underFoundation || groupOpen))
+        // Every goal has its own row, always: nothing the person asked for is folded away.
+        const rows = b.model.rows.filter((r) => matches(r))
         const stats = guessStats(b.run?.tasks ?? [])
         const fixed = fixStats(b.run?.fixTries, b.run?.qa?.checks)
         const summary = [
           b.model.goals ? `${b.model.built} of ${b.model.goals} built` : '',
-          b.model.proven ? `${b.model.proven} proven` : '',
+          b.model.proven ? `${b.model.proven} work` : '',
           stats.guesses
             ? `${stats.guesses} guess${stats.guesses === 1 ? '' : 'es'}${stats.fromPicks ? `, ${stats.fromPicks} from your picks` : ''}${stats.changed ? `, ${stats.changed} changed` : ''}`
             : '',
           fixed.goals ? `${fixed.goals} goal${fixed.goals === 1 ? '' : 's'} got fixes, ${fixed.passed} now pass${fixed.passed === 1 ? 'es' : ''}` : '',
-          b.model.needs ? `${b.model.needs} need${b.model.needs === 1 ? 's' : ''} you` : ''
+          // What needs you is said once, at the top of the board.
+          !focused && b.model.needs ? `${b.model.needs} need${b.model.needs === 1 ? 's' : ''} you` : ''
         ]
           .filter(Boolean)
           .join(' · ')
@@ -320,9 +318,14 @@ export function GoalBoard({
                 </button>
               </header>
             )}
-            {focused && (summary || b.run) && (
+            {focused && (summary || b.run || live.length > 0) && (
               <header className="gb-proj-head gb-proj-head-one">
                 <span className={`gb-proj-sum${b.model.needs ? ' gb-proj-sum-needs' : ''}`}>{summary}</span>
+                {live.length > 0 && (
+                  <button type="button" className="gb-live" onClick={() => actions.watch(live[0])} title="See what each agent is doing right now">
+                    <span className="gb-dot" /> Watch {live.length} agent{live.length === 1 ? '' : 's'} at work
+                  </button>
+                )}
                 <LastCheck items={items} projectId={b.room.id} run={b.run} onOpen={actions.select} />
                 <CheckGoals run={b.run} projectId={b.room.id} onError={setError} />
               </header>
@@ -336,53 +339,65 @@ export function GoalBoard({
                   </button>
                 </p>
               ) : (
-                <div className="gb-grid" role="table" aria-label={`Goals of ${b.room.name}`}>
-                  <div className="gb-row gb-head" role="row">
-                    <span role="columnheader">Your goals</span>
-                    {GOAL_STAGES.map((s) => (
-                      <span key={s} role="columnheader">
-                        {STAGE_TITLE[s]}
-                      </span>
-                    ))}
-                    <span role="columnheader">
-                      <Icon name="shield" size={12} /> Proven
-                    </span>
-                  </div>
-                  {rows.map((row) => (
-                    <GoalLine
-                      key={row.slot}
-                      id={rowId(b.room.id, row.slot)}
-                      row={row}
-                      group={
-                        row.slot === 'foundation' && nested.length
-                          ? {
-                              count: nested.length,
-                              open: groupOpen,
-                              waiting: nested.filter((r) => r.proof === 'judge' || r.proof === 'failed').length,
-                              onToggle: () =>
-                                setUnfolded((prev) => {
-                                  const next = new Set(prev)
-                                  if (next.has(b.room.id)) next.delete(b.room.id)
-                                  else next.add(b.room.id)
-                                  return next
-                                })
-                            }
-                          : undefined
-                      }
-                      guesses={b.guesses.filter((g) => g.slot === row.slot)}
-                      onSettle={(g, choice) => settleOne(b, g, choice)}
-                      open={open === `${b.room.id}:${row.slot}`}
-                      onToggle={() => setOpen((cur) => (cur === `${b.room.id}:${row.slot}` ? null : `${b.room.id}:${row.slot}`))}
-                      onChip={(c) => openChip(b.room.id, c)}
-                      onWatch={(s) => actions.watch(s)}
-                      onMove={(from) => void move(b, from, row.slot)}
-                      onDrop={() => void drop(b, row)}
-                      onTry={() => actions.tryApp(b.room.id)}
-                      unchecked={uncheckedNote(b.run)}
-                      onJudge={(keep, words) => judge(b, row, keep, words)}
-                    />
-                  ))}
-                  {b.docs?.plan && <AddGoal projectId={b.room.id} onAdded={() => void load([b.room.id])} />}
+                <div className="gc-list" role="list" aria-label={`Goals of ${b.room.name}`}>
+                  {(() => {
+                    const card = (row: GoalRow, extra: { nested?: boolean; group?: GroupToggle; sum?: string } = {}): JSX.Element => (
+                      <GoalLine
+                        key={row.slot}
+                        id={rowId(b.room.id, row.slot)}
+                        row={row}
+                        nested={extra.nested}
+                        group={extra.group}
+                        sum={extra.sum}
+                        guesses={b.guesses.filter((g) => g.slot === row.slot)}
+                        onSettle={(g, choice) => settleOne(b, g, choice)}
+                        open={open === `${b.room.id}:${row.slot}`}
+                        onToggle={() => setOpen((cur) => (cur === `${b.room.id}:${row.slot}` ? null : `${b.room.id}:${row.slot}`))}
+                        onChip={(c) => openChip(b.room.id, c)}
+                        onWatch={(s) => actions.watch(s)}
+                        onMove={(from) => void move(b, from, row.slot)}
+                        onDrop={() => void drop(b, row)}
+                        onTry={() => actions.tryApp(b.room.id)}
+                        unchecked={uncheckedNote(b.run)}
+                        onJudge={(keep, words) => judge(b, row, keep, words)}
+                      />
+                    )
+                    const foundation = rows.find((r) => r.slot === 'foundation')
+                    const nested = rows.filter((r) => r.underFoundation)
+                    const own = rows.filter((r) => r.slot !== 'foundation' && r.slot !== 'other' && !r.underFoundation)
+                    const other = rows.find((r) => r.slot === 'other')
+                    // Open while there is anything in it to look at; folded once all of it is built and fine.
+                    const attention = nested.some((r) => r.state !== 'built' || r.proof === 'failed' || r.proof === 'judge' || r.proof === 'stale')
+                    const groupOpen = groups.get(b.room.id) ?? (Boolean(q) || attention || !nested.length)
+                    const works = nested.filter((r) => r.proof === 'proven' || r.proof === 'tests').length
+                    const sum = nested.length
+                      ? `Builds ${nested.length} of your goals${works ? `: ${works === nested.length ? 'all' : works} work${works === 1 && works !== nested.length ? 's' : ''}` : ''}`
+                      : 'The base every goal builds on'
+                    return (
+                      <>
+                        {foundation && (
+                          <div className={`gc-group${groupOpen ? ' gc-group-open' : ''}`}>
+                            {card(foundation, {
+                              sum,
+                              group: nested.length
+                                ? { count: nested.length, open: groupOpen, onToggle: () => setGroups((prev) => new Map(prev).set(b.room.id, !groupOpen)) }
+                                : undefined
+                            })}
+                            {groupOpen && nested.length > 0 && <div className="gc-nest">{nested.map((r) => card(r, { nested: true }))}</div>}
+                          </div>
+                        )}
+                        {own.map((r) => card(r))}
+                        {other && card(other, { sum: 'Tasks you asked for that are not part of a goal' })}
+                      </>
+                    )
+                  })()}
+                  {b.docs?.plan && (
+                    <div className="gb-add">
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => actions.addWant(b.room.id)}>
+                        <Icon name="plus" size={13} /> Add something you want
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
           </section>
@@ -464,10 +479,34 @@ export function CheckGoals({ run, projectId, onError, size = 'sm' }: { run: Plan
 
 const rowId = (roomId: string, slot: string): string => `gb-row-${roomId}-${slot}`.replace(/[^A-Za-z0-9_-]/g, '_')
 
+/** The First version's fold: how many goals are in it, and whether they show. */
+interface GroupToggle {
+  count: number
+  open: boolean
+  onToggle: () => void
+}
+
+/** How far a goal has come: four short steps, and the one it is at in words. */
+function Progress({ stage, live }: { stage: GoalStage | null; live: boolean }): JSX.Element {
+  const at = stage ? GOAL_STAGES.indexOf(stage) : -1
+  return (
+    <span className="gc-prog" title={stage ? GOAL_STAGES.map((s, i) => `${i <= at ? '●' : '○'} ${STAGE_TITLE[s]}`).join('   ') : 'No task builds this yet'}>
+      <span className="gc-track" aria-hidden="true">
+        {GOAL_STAGES.map((s, i) => (
+          <span key={s} className={`gc-seg${i < at || (i === at && s === 'landed') ? ' gc-seg-done' : i === at ? ' gc-seg-now' : ''}${i === at && live ? ' gc-seg-live' : ''}`} />
+        ))}
+      </span>
+      <span className={`gc-stage gc-stage-${stage ?? 'none'}`}>{stage ? STAGE_TITLE[stage] : 'Not planned'}</span>
+    </span>
+  )
+}
+
 function GoalLine({
   id,
   row,
+  nested,
   group,
+  sum,
   guesses,
   onSettle,
   open,
@@ -482,8 +521,12 @@ function GoalLine({
 }: {
   id: string
   row: GoalRow
-  /** On the foundation's row: the goals only it builds, folded under it. */
-  group?: { count: number; open: boolean; waiting: number; onToggle: () => void }
+  /** Shown inside the First version group. */
+  nested?: boolean
+  /** On the First version's card: the fold for the goals it builds. */
+  group?: GroupToggle
+  /** A line said instead of the goal's own meaning (the First version, other work). */
+  sum?: string
   /** The builders' guesses for this goal that wait for the person. */
   guesses: OpenGuess[]
   onSettle: (g: OpenGuess, choice: string) => Promise<string | null>
@@ -519,11 +562,17 @@ function GoalLine({
   const state = STATE_META[row.state]
   const proof = row.proof === 'none' ? null : row.proof === 'unchecked' ? { ...PROOF_META.unchecked, ...unchecked } : { ...PROOF_META[row.proof], title: '' }
   const accepts = Boolean(row.goal)
+  const isOther = row.slot === 'other'
+  const stage = rowStage(row)
+  const meaning = sum ?? (row.goal ? goalSummary(row.goal.text) : '')
+  // Only what is happening shows as tasks: building, waiting to ship, or waiting on you. The rest is in the detail.
+  const active = row.chips.filter((c) => !c.via && (c.needsYou || c.stage === 'building' || c.stage === 'ready' || (isOther && c.stage !== 'landed')))
+  const live = active.some((c) => c.stage === 'building')
   return (
     <div
       id={id}
-      className={`gb-row gb-line gb-state-${row.state}${row.slot === 'foundation' || row.slot === 'other' ? ' gb-line-quiet' : ''}${row.underFoundation ? ' gb-line-nested' : ''}${over ? ' gb-over' : ''}`}
-      role="row"
+      role="listitem"
+      className={`gc gc-${row.state}${nested ? ' gc-nested' : ''}${isOther || row.slot === 'foundation' ? ' gc-quiet' : ''}${open ? ' gc-open' : ''}${over ? ' gc-over' : ''}`}
       onDragOver={(e) => {
         if (!accepts || !e.dataTransfer.types.includes('application/x-goal')) return
         e.preventDefault()
@@ -536,10 +585,10 @@ function GoalLine({
         if (accepts && from) onMove(from)
       }}
     >
-      <div className="gb-goal" role="cell">
-        {row.movable ? (
+      <div className="gc-main">
+        {row.movable && (
           <span
-            className="gb-grip"
+            className="gc-grip"
             draggable
             title="Drag to build this goal sooner or later"
             onDragStart={(e) => {
@@ -549,88 +598,82 @@ function GoalLine({
           >
             ⋮⋮
           </span>
-        ) : (
-          <span className="gb-grip gb-grip-off" aria-hidden="true">
-            {row.slot === 'foundation' ? <Icon name="layers" size={13} /> : ''}
-          </span>
         )}
-        <span className={`gb-state gb-state-icon-${row.state}`} title={state.label}>
-          <Icon name={state.icon} size={14} />
+        <span className={`gc-state gc-state-${row.state}`} title={state.label}>
+          <Icon name={row.slot === 'foundation' ? 'layers' : isOther ? 'list' : state.icon} size={14} />
         </span>
-        <button type="button" className="gb-goal-text" onClick={onToggle} aria-expanded={open} title={row.title}>
-          {row.title}
-          {row.goal?.taste && <span className="gb-tag">taste</span>}
-          {guesses.length > 0 && (
-            <span className="gb-tag gb-tag-q" title="Decisions the builders made on their own. Open to keep or change them.">
-              ? {guesses.length} guess{guesses.length === 1 ? '' : 'es'}
-            </span>
-          )}
+        <button type="button" className="gb-goal-text gc-text" onClick={onToggle} aria-expanded={open} title={row.goal ? row.goal.text.replace(/\*\*|`/g, '') : row.title}>
+          <span className="gc-name">
+            {row.title}
+            {row.goal?.taste && (
+              <span className="gc-tag" title="How it should feel: you are the judge of this one">
+                feel
+              </span>
+            )}
+            {guesses.length > 0 && (
+              <span className="gc-tag gc-tag-q" title="Decisions the builders made on their own. Open to keep or change them.">
+                {guesses.length} to decide
+              </span>
+            )}
+          </span>
+          {meaning && <span className="gc-sum">{meaning}</span>}
         </button>
         {group && (
-          <button
-            type="button"
-            className={`gb-group${group.waiting ? ' gb-group-waiting' : ''}`}
-            onClick={group.onToggle}
-            aria-expanded={group.open}
-            title={group.open ? 'Fold the goals the foundation builds' : 'Show the goals the foundation builds'}
-          >
-            <Icon name="chevron" size={12} className={group.open ? 'gb-fold-open' : ''} />
+          <button type="button" className="gc-fold" onClick={group.onToggle} aria-expanded={group.open} title={group.open ? 'Fold the goals the first version builds' : 'Show the goals the first version builds'}>
             {group.count} goal{group.count === 1 ? '' : 's'}
-            {group.waiting > 0 && <span className="gb-group-dot" aria-label={`${group.waiting} to look at`} />}
+            <Icon name="chevron" size={12} className={group.open ? 'gb-fold-open' : ''} />
           </button>
         )}
+        {!isOther && <Progress stage={stage} live={live} />}
+        <span className="gc-result">
+          {proof && (
+            <span className={`gc-proof gc-proof-${proof.tone}`} title={row.saw ?? (proof.title || proof.label)}>
+              <Icon name={proof.icon} size={12} /> {proof.label}
+            </span>
+          )}
+        </span>
         {row.goal && (
-          <button type="button" className="gb-drop" onClick={onDrop} title="Drop this goal" aria-label={`Drop ${row.title}`}>
+          <button type="button" className="gc-drop" onClick={onDrop} title="Drop this goal" aria-label={`Drop ${row.title}`}>
             <Icon name="x" size={12} />
           </button>
         )}
       </div>
-      {GOAL_STAGES.map((s) => (
-        <div key={s} className="gb-cell" role="cell">
-          {row.chips
-            .filter((c) => c.stage === s && !c.via)
-            .slice(0, 6)
-            .map((c) => {
-              const session = c.item && c.stage === 'building' ? liveSessionOf(c.item) : undefined
-              return (
-                <span key={c.key} className={`gb-chip${c.needsYou ? ' gb-chip-needs' : ''}${c.via ? ' gb-chip-via' : ''}`}>
-                  <button type="button" className="gb-chip-main" onClick={() => onChip(c)} title={c.reason ? `${c.title}: ${c.reason}` : c.title}>
-                    {session && <span className="gb-dot" />}
-                    {c.taskId && <span className="gb-chip-id">{c.taskId}</span>}
-                    {c.title}
+      {active.length > 0 && (
+        <div className="gc-tasks">
+          {active.slice(0, 6).map((c) => {
+            const session = c.item && c.stage === 'building' ? liveSessionOf(c.item) : undefined
+            return (
+              <span key={c.key} className={`gc-task gc-task-${c.stage}${c.needsYou ? ' gc-task-needs' : ''}`}>
+                <button type="button" className="gc-task-main" onClick={() => onChip(c)} title={c.reason ? `${c.title}: ${c.reason}` : `${c.title} · ${STAGE_TITLE[c.stage]}`}>
+                  <span className="gc-task-dot" />
+                  {c.title}
+                  {c.needsYou && c.reason && <span className="gc-task-why">{c.reason}</span>}
+                </button>
+                {session && (
+                  <button type="button" className="gc-task-watch" onClick={() => onWatch(session)} title="Watch it work" aria-label="Watch it work">
+                    <Icon name="eye" size={12} />
                   </button>
-                  {session && (
-                    <button type="button" className="gb-chip-watch" onClick={() => onWatch(session)} title="Watch it work" aria-label="Watch it work">
-                      <Icon name="eye" size={12} />
-                    </button>
-                  )}
-                </span>
-              )
-            })}
-          {row.chips.filter((c) => c.stage === s).length > 6 && <span className="gb-more">+{row.chips.filter((c) => c.stage === s).length - 6}</span>}
+                )}
+              </span>
+            )
+          })}
+          {active.length > 6 && <span className="gb-more">+{active.length - 6}</span>}
         </div>
-      ))}
-      <div className="gb-cell gb-proof-cell" role="cell">
-        {proof && (
-          <span className={`gb-proof gb-proof-${proof.tone}`} title={row.saw ?? (proof.title || proof.label)}>
-            <Icon name={proof.icon} size={12} /> {proof.label}
-          </span>
-        )}
-        {row.proof === 'failed' && row.saw && <span className="gb-saw">{row.saw}</span>}
-        {(row.proof === 'judge' || row.proof === 'failed') && (
-          <span className="gb-judge">
-            <button type="button" className="btn btn-sm" onClick={onTry} title="Open the built app next to the plan">
-              <Icon name="eye" size={12} /> Look
-            </button>
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void send(true)} title={row.proof === 'failed' ? 'You looked, and it is what you asked for: mark it proven by you' : 'It is what you wanted: keep it as built'}>
-              Keep
-            </button>
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setChanging((v) => !v)} aria-expanded={changing}>
-              Change
-            </button>
-          </span>
-        )}
-      </div>
+      )}
+      {(row.proof === 'judge' || row.proof === 'failed') && (
+        <div className="gc-judge">
+          {row.proof === 'failed' && row.saw && <span className="gc-saw">{row.saw}</span>}
+          <button type="button" className="btn btn-sm" onClick={onTry} title="Open your app in Preview">
+            <Icon name="monitor" size={12} /> Look
+          </button>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void send(true)} title={row.proof === 'failed' ? 'You looked, and it is what you asked for: mark it as working' : 'It is what you wanted: keep it as built'}>
+            <Icon name="check" size={12} /> Keep
+          </button>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setChanging((v) => !v)} aria-expanded={changing}>
+            <Icon name="pencil" size={12} /> Change
+          </button>
+        </div>
+      )}
       {changing && (
         <div className="gb-change">
           <input
@@ -654,14 +697,16 @@ function GoalLine({
           <span className="gb-add-note">{judging || 'It becomes a task for this goal, built with the rest of the plan.'}</span>
         </div>
       )}
-      {!changing && judging && <p className="gb-error gb-detail">{judging}</p>}
+      {!changing && judging && <p className="gb-error gc-detail">{judging}</p>}
       {open && (
-        <div className="gb-detail">
-          {row.goal && row.goal.text !== row.title && <p className="gb-detail-words">{row.goal.text}</p>}
-          <p>
-            <strong>{state.label}.</strong> {row.underFoundation ? 'The foundation builds it. ' : ''}
-            {row.saw ? `The last check saw: ${row.saw}` : row.proof === 'unchecked' ? unchecked.title : ''}
-          </p>
+        <div className="gc-detail">
+          {row.goal && <p className="gc-words">{row.goal.text.replace(/\*\*|`/g, '')}</p>}
+          {(row.saw || row.proof === 'unchecked' || row.underFoundation) && (
+            <p className="gc-note">
+              {row.underFoundation ? 'Built as part of the first version. ' : ''}
+              {row.saw ? `The last check saw: ${row.saw}` : row.proof === 'unchecked' ? unchecked.title : ''}
+            </p>
+          )}
           {guesses.length > 0 && (
             <div className="gb-guesses">
               <p className="gb-guesses-note">The builders decided these on their own. Keep is free; another choice adds a small fix task.</p>
@@ -670,15 +715,22 @@ function GoalLine({
               ))}
             </div>
           )}
-          {row.chips
-            .filter((c) => !c.via)
-            .map((c) => (
-              <p key={c.key} className="gb-detail-task">
-                {c.taskId ? `Task ${c.taskId}` : 'Work'} · {c.title} · {STAGE_TITLE[c.stage]}
-                {c.reason ? `: ${c.reason}` : ''}
-              </p>
-            ))}
-          {row.state === 'uncovered' && <p className="gb-detail-task">Nothing in the plan delivers this yet. Open the plan to add a task for it.</p>}
+          {row.chips.some((c) => !c.via) && (
+            <ul className="gc-all">
+              {row.chips
+                .filter((c) => !c.via)
+                .map((c) => (
+                  <li key={c.key}>
+                    <button type="button" className={`gc-all-task gc-task-${c.stage}`} onClick={() => onChip(c)}>
+                      <span className="gc-task-dot" />
+                      <span className="gc-all-title">{c.title}</span>
+                      <span className="gc-all-stage">{STAGE_TITLE[c.stage]}</span>
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          )}
+          {row.state === 'uncovered' && <p className="gc-note">Nothing in the plan builds this yet. Open the plan to add a task for it.</p>}
         </div>
       )}
     </div>
@@ -727,54 +779,3 @@ function GuessLine({ g, onSettle }: { g: OpenGuess; onSettle: (choice: string) =
   )
 }
 
-function AddGoal({ projectId, onAdded }: { projectId: string; onAdded: () => void }): JSX.Element {
-  const [editing, setEditing] = useState(false)
-  const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  async function add(): Promise<void> {
-    if (!text.trim()) return setError('Say what you want.')
-    setBusy(true)
-    setError('')
-    const r = await window.agentShip.addGoal(projectId, text.trim())
-    setBusy(false)
-    if (!r.ok) return setError(r.error)
-    setText('')
-    setEditing(false)
-    onAdded()
-  }
-  if (!editing)
-    return (
-      <div className="gb-add">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>
-          <Icon name="plus" size={13} /> Add something you want
-        </button>
-      </div>
-    )
-  return (
-    <div className="gb-add gb-add-open">
-      <input
-        autoFocus
-        value={text}
-        placeholder="Export a list as PDF"
-        aria-label="What you want"
-        maxLength={500}
-        onChange={(e) => {
-          setText(e.target.value)
-          setError('')
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') void add()
-          if (e.key === 'Escape') setEditing(false)
-        }}
-      />
-      <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void add()} title="A planner adds the task that delivers it: one short turn of your usage">
-        {busy ? 'Adding…' : 'Add'}
-      </button>
-      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setEditing(false)}>
-        Cancel
-      </button>
-      <span className="gb-add-note">{error || 'A planner adds its task: one short turn of your usage.'}</span>
-    </div>
-  )
-}

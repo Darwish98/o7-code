@@ -7,7 +7,7 @@
 //   - the event shows up in the UI.
 //
 //   npm run build && npx electron-builder --win --dir --config.directories.output=<dir> --publish never
-//   node scripts/smoke-packaged.mjs <dir>/win-unpacked
+//   node scripts/checks/smoke-packaged.mjs <dir>/win-unpacked
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -15,7 +15,7 @@ import path from 'node:path'
 
 const unpacked = process.argv[2]
 if (!unpacked || !fs.existsSync(unpacked)) {
-  console.error('usage: node scripts/smoke-packaged.mjs <path to win-unpacked>')
+  console.error('usage: node scripts/checks/smoke-packaged.mjs <path to win-unpacked>')
   process.exit(2)
 }
 const exe = path.join(unpacked, process.platform === 'win32' ? 'Agent Ship.exe' : 'agent-ship')

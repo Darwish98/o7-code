@@ -34,7 +34,7 @@ export function modeSettings(mode: RunMode): ModeSettings {
 export const MODE_META: Record<RunMode, { label: string; line: string }> = {
   'hands-off': { label: 'Hands-off', line: 'Agents answer from your picks, check each goal and fix until it passes. You judge taste.' },
   guided: { label: 'Guided', line: 'Builders’ guesses wait for you, and fixes are suggested for you to pick.' },
-  'hands-on': { label: 'Hands-on', line: 'As Guided, and each finished task waits for you to land it.' }
+  'hands-on': { label: 'Hands-on', line: 'As Guided, and each finished task waits for you to ship it.' }
 }
 
 export const parseMode = (v: unknown): RunMode | undefined => (RUN_MODES.includes(v as RunMode) ? (v as RunMode) : undefined)

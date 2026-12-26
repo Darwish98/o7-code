@@ -32,6 +32,9 @@ export default defineConfig({
     resolve: {
       alias: { '@': resolve('src/renderer/src') }
     },
+    // The speech worker is only created on the first Talk click, where the dependency scan cannot see it. Found
+    // then, Vite would prepare it and reload the whole window mid-use; named here, it is ready from the start.
+    optimizeDeps: { include: ['@huggingface/transformers'] },
     build: {
       rollupOptions: {
         input: { index: resolve('src/renderer/index.html') }

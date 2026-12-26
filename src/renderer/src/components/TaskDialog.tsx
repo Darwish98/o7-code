@@ -1,3 +1,4 @@
+import { ErrorNote } from './SignIn'
 import { useEffect, useRef, useState, type JSX } from 'react'
 
 export interface TaskDialogSpec {
@@ -89,7 +90,7 @@ export function TaskDialog({ spec, onClose }: Props): JSX.Element {
           </label>
         )}
 
-        {error && <div className="modal-error">{error}</div>}
+        {error && <ErrorNote text={error} />}
 
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose} disabled={busy}>

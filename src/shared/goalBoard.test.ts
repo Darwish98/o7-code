@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkItem } from './floor'
-import { deriveGoalBoard, reorderByGoals } from './goalBoard'
+import { deriveGoalBoard, reorderByGoals, rowStage } from './goalBoard'
 import { addMustHave, dropGoal, goalsOf, markDropped } from './goals'
 import { parsePlan } from './planGraph'
 import type { PlanRunState, TaskRun } from './planRun'
@@ -219,5 +219,14 @@ describe('adding and dropping goals', () => {
     expect(taste.removed).toEqual(['5'])
     expect(taste.direction).toContain('(dropped)')
     expect(taste.overview).toBe(OVERVIEW)
+  })
+})
+
+describe('a goal in one stage', () => {
+  const chip = (stage: 'planned' | 'building' | 'ready' | 'landed') => ({ key: stage, title: stage, stage, needsYou: false })
+  it('is as far as its least finished task, and nothing when no task builds it', () => {
+    expect(rowStage({ chips: [chip('landed'), chip('building')] })).toBe('building')
+    expect(rowStage({ chips: [chip('landed'), chip('landed')] })).toBe('landed')
+    expect(rowStage({ chips: [] })).toBeNull()
   })
 })

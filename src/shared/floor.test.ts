@@ -127,8 +127,8 @@ describe('lanes', () => {
 
   it('treats a live session that reports needing input as Needs you, and others as Running', () => {
     const f = derive({ sessions: [session({ needsInput: true, name: 'blocked' }), session({ name: 'busy' })] })
-    expect(f.byLane.needs.map((i) => i.title)).toEqual(['blocked'])
-    expect(f.byLane.running.map((i) => i.title)).toEqual(['busy'])
+    expect(f.byLane.needs.map((i) => i.session?.name)).toEqual(['blocked'])
+    expect(f.byLane.running.map((i) => i.session?.name)).toEqual(['busy'])
   })
 })
 
@@ -349,7 +349,7 @@ describe('the pipeline inside every task', () => {
   it('an unlanded branch shows built, then tested or not, then two idle steps', () => {
     const f = derive({ branches: [branch()] })
     expect(states(f.byLane.ready[0])).toBe('build:passed test:idle merge:idle land:idle')
-    expect(f.byLane.ready[0].pipeline[1].note).toMatch(/Landing tests the merged result/)
+    expect(f.byLane.ready[0].pipeline[1].note).toMatch(/Shipping tests the merged result/)
     const proven = makeRun({ end: 'passed', gatePass: true, branch: 'agentship/p-build' })
     const g = derive({ runs: [proven], branches: [branch({ branch: 'agentship/p-build' })] })
     expect(states(g.byLane.ready[0])).toBe('build:passed test:passed merge:idle land:idle')
@@ -363,7 +363,7 @@ describe('the pipeline inside every task', () => {
     const item = f.byLane.running[0]
     expect(item.kind).toBe('branch')
     expect(states(item)).toBe('build:passed test:idle merge:running land:idle')
-    expect(item.subtitle).toBe('Landing: Merge into main')
+    expect(item.subtitle).toBe('Shipping: Merge into main')
     expect(item.landRun?.runId).toBe(lr.runId)
   })
 
@@ -372,7 +372,7 @@ describe('the pipeline inside every task', () => {
     const f = derive({ runs: [lr], branches: [branch()] })
     expect(f.byLane.needs).toHaveLength(1)
     expect(f.byLane.needs[0].kind).toBe('branch')
-    expect(f.byLane.needs[0].reasons[0]).toMatch(/Landing stopped: feat\/x conflicts with main/)
+    expect(f.byLane.needs[0].reasons[0]).toMatch(/Shipping stopped: feat\/x conflicts with main/)
     expect(states(f.byLane.needs[0])).toBe('build:passed test:idle merge:failed land:idle')
     const g = derive({ runs: [lr], branches: [branch()], acknowledged: new Set([lr.runId]) })
     expect(g.byLane.needs).toHaveLength(0)
@@ -543,8 +543,8 @@ describe('an open session that has finished its turn', () => {
     const older = session({ live: false, working: false, dirtyFiles: 29, cwd: '/shared', lastActive: NOW - 3 * HOUR, name: 'older' })
     const newer = session({ live: true, working: false, dirtyFiles: 29, cwd: '/shared', lastActive: NOW - 60_000, name: 'newer' })
     const f = derive({ sessions: [older, newer] })
-    expect(f.byLane.ready.map((i) => i.title)).toEqual(['newer'])
-    expect(f.byLane.done.map((i) => i.title)).toEqual(['older'])
+    expect(f.byLane.ready.map((i) => i.session?.name)).toEqual(['newer'])
+    expect(f.byLane.done.map((i) => i.session?.name)).toEqual(['older'])
   })
 
   it('work that is already on a branch is shown by the branch card, not twice', () => {
@@ -630,7 +630,7 @@ describe('landing a session\'s uncommitted work, and work you committed yourself
     const f = derive({ sessions: [s], runs: [lr] })
     const card = f.byLane.done.find((i) => i.kind === 'session')!
     expect(states(card)).toBe('build:passed test:passed merge:passed land:passed')
-    expect(card.subtitle).toBe('Tested, merged and landed by Agent Ship')
+    expect(card.subtitle).toBe('Tested, merged and shipped by Agent Ship')
   })
 
   it('does not attribute a landing to a session in a different checkout or project', () => {

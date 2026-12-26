@@ -622,36 +622,36 @@ function Card({ title, sub, onClose, children }: { title: string; sub: string; o
   )
 }
 
-/** How to read the chart, with a small drawing of each part. Shown the first time, and behind "?". */
+/**
+ * How to read the chart: a small drawing of each part and its name, at a glance. The longer explanation is on
+ * hover. Shown the first time, and behind "?".
+ */
 function Guide({ onClose }: { onClose: () => void }): JSX.Element {
   const row = (glyph: ReactNode, title: string, text: string): JSX.Element => (
-    <li>
+    <li title={text}>
       <svg viewBox="0 0 32 32" className="orb-glyph" aria-hidden>
         {glyph}
       </svg>
-      <div>
-        <b>{title}</b>
-        <span>{text}</span>
-      </div>
+      <b>{title}</b>
     </li>
   )
   return (
     <aside className="orb-guide-card" aria-label="How to read Orbit">
       <header>
-        <strong>How to read Orbit</strong>
+        <strong>Reading Orbit</strong>
         <button type="button" className="orb-card-x" onClick={onClose} aria-label="Close">
           <Icon name="x" size={14} />
         </button>
       </header>
       <ul>
-        {row(<circle cx="16" cy="16" r="9" fill="var(--orb-core)" />, 'The core is the agent', 'The number is how many steps it has taken. It ripples while it works, turns violet when thinking and red after a failure.')}
-        {row(<circle cx="16" cy="16" r="10" fill="none" stroke="var(--orb-run)" strokeWidth="4" strokeDasharray="14 4" />, 'The ring is its plan', 'One arc per task in its own todo list: green done, pulsing blue in progress, grey not started.')}
-        {row(<><circle cx="10" cy="18" r="3" fill="none" stroke="var(--orb-read)" strokeWidth="1.6" /><circle cx="21" cy="12" r="5" fill="var(--orb-edit)" /></>, 'Stars are files', 'Hollow: it only read it. Gold: it edited it, bigger for bigger changes. Red: its last touch failed. Folders are constellations; deeper files sit further out.')}
-        {row(<><path d="M4 26 Q 14 18 26 8" fill="none" stroke="var(--orb-trail)" strokeWidth="2" /><circle cx="26" cy="8" r="3" fill="var(--orb-trail)" /></>, 'The comet is its attention', 'The trail runs through the last files it touched, in order. The bright head is where it is now.')}
-        {row(<><circle cx="16" cy="16" r="12" fill="none" stroke="var(--orb-line)" /><line x1="16" y1="4" x2="16" y2="9" stroke="var(--orb-edit)" strokeWidth="2.5" /><line x1="26" y1="10" x2="22" y2="12" stroke="var(--orb-fail)" strokeWidth="2.5" /></>, 'The rim is a clock of steps', 'One tick per step, clockwise from the top. Gold edits, blue reads, green commands, violet thoughts, red failures.')}
+        {row(<><circle cx="16" cy="16" r="12" fill="none" stroke="var(--accent)" strokeOpacity="0.45" strokeWidth="1.5" /><circle cx="16" cy="16" r="8" fill="var(--orb-core-hi)" stroke="var(--accent)" strokeWidth="1.5" /></>, 'The agent', 'The number is how many steps it has taken. It ripples while it works, turns violet when thinking and red after a failure.')}
+        {row(<circle cx="16" cy="16" r="10" fill="none" stroke="var(--orb-run)" strokeWidth="4" strokeDasharray="14 4" />, 'Its plan', 'One arc per task in its own todo list: green done, pulsing blue in progress, grey not started.')}
+        {row(<><circle cx="10" cy="18" r="3" fill="none" stroke="var(--orb-read)" strokeWidth="1.6" /><circle cx="21" cy="12" r="5" fill="var(--orb-edit)" /></>, 'Files it touched', 'Hollow: it only read it. Gold: it edited it, bigger for bigger changes. Red: its last touch failed. Folders are constellations; deeper files sit further out.')}
+        {row(<><path d="M4 26 Q 14 18 26 8" fill="none" stroke="var(--orb-trail)" strokeWidth="2" /><circle cx="26" cy="8" r="3" fill="var(--orb-trail)" /></>, 'Where it is looking', 'The trail runs through the last files it touched, in order. The bright head is where it is now.')}
+        {row(<><circle cx="16" cy="16" r="12" fill="none" stroke="var(--orb-line)" /><line x1="16" y1="4" x2="16" y2="9" stroke="var(--orb-edit)" strokeWidth="2.5" /><line x1="26" y1="10" x2="22" y2="12" stroke="var(--orb-fail)" strokeWidth="2.5" /></>, 'Every step, as a clock', 'One tick per step, clockwise from the top. Gold edits, blue reads, green commands, violet thoughts, red failures.')}
       </ul>
-      <p className="orb-guide-keys">
-        Scroll to zoom, drag to move, double-click to reset. Click anything to have it explained. <span className="kbd">←</span> <span className="kbd">→</span> step, <span className="kbd">Space</span> replay, <span className="kbd">?</span> this guide.
+      <p className="orb-guide-keys" title="Scroll to zoom, drag to move, double-click to reset. Click anything to have it explained.">
+        Click anything to learn more · <span className="kbd">←</span> <span className="kbd">→</span> step · <span className="kbd">Space</span> replay
       </p>
       <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>
         Got it

@@ -39,12 +39,6 @@
   border-radius: 999px;
 }
 
-.lv-explain {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--text-faint);
-}
-
 .lv-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -706,24 +700,14 @@
   border-top: 1px solid var(--border);
 }
 
-.mind-composer textarea {
-  flex: 1 1 auto;
-  min-height: 38px;
-  max-height: 140px;
-  padding: 9px 11px;
-  font-family: inherit;
-  font-size: 13px;
-  color: var(--text);
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  resize: vertical;
-  outline: none;
+/* The note box is the same talk-or-type box as New task, one line high. */
+.mind-composer .cmp {
+  flex: 1 1 100%;
 }
 
-.mind-composer textarea:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+.mind-composer .cmp-field {
+  min-height: 22px;
+  max-height: 140px;
 }
 
 @media (max-width: 1100px) {
@@ -736,10 +720,6 @@
   }
 
   .mind-side {
-    display: none;
-  }
-
-  .lv-explain {
     display: none;
   }
 }

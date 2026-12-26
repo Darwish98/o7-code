@@ -154,7 +154,7 @@ export function deriveGoalBoard(input: GoalBoardInput): GoalBoardModel {
 
   const rows: GoalRow[] = []
   if (foundation.length) {
-    rows.push({ slot: 'foundation', title: 'Foundation', chips: foundation, state: stateOf(foundation, null), proof: foundationLanded ? 'tests' : 'none', guesses: input.guesses?.foundation ?? 0, movable: false })
+    rows.push({ slot: 'foundation', title: 'First version', chips: foundation, state: stateOf(foundation, null), proof: foundationLanded ? 'tests' : 'none', guesses: input.guesses?.foundation ?? 0, movable: false })
   }
 
   const goalRows = wanted.map((goal, order) => {
@@ -163,7 +163,7 @@ export function deriveGoalBoard(input: GoalBoardInput): GoalBoardModel {
     const chips = own.map((x) => x.chip)
     if (!chips.length && via) {
       const least = foundation.reduce((m, c) => (STAGE_ORDER[c.stage] < STAGE_ORDER[m] ? c.stage : m), 'landed' as GoalStage)
-      chips.push({ key: `via:${goal.id}`, title: 'Foundation', stage: least, needsYou: false, via: true })
+      chips.push({ key: `via:${goal.id}`, title: 'In the first version', stage: least, needsYou: false, via: true })
     }
     const state = stateOf(chips, via ? foundation : null)
     const check = input.checks?.[goal.id]
@@ -288,4 +288,13 @@ export function reorderByGoals(text: string, order: readonly string[], started: 
   }
   out.push(...lines.slice(at))
   return { text: out.join(eol), changed: true }
+}
+
+/**
+ * How far a goal has come, as one stage: as far as its least finished task (a goal is shipped only when all
+ * of it is). Null when nothing in the plan builds it yet.
+ */
+export function rowStage(row: Pick<GoalRow, 'chips'>): GoalStage | null {
+  if (!row.chips.length) return null
+  return row.chips.reduce((m, c) => (STAGE_ORDER[c.stage] < STAGE_ORDER[m] ? c.stage : m), 'landed' as GoalStage)
 }

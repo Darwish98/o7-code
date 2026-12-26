@@ -5,6 +5,8 @@ export interface BoardStats {
   needs: number
   running: number
   ready: number
+  /** Today's work at API prices, already formatted. */
+  spentToday?: string
 }
 
 /** Every move Pip has, in the order a click steps through them. The last one turns its head all the way round. */
@@ -15,7 +17,7 @@ const MOVE_NAMES: Record<PipState | 'look', string> = {
   'running-right': 'running',
   'running-left': 'running back',
   waving: 'hello!',
-  jumping: 'landed!',
+  jumping: 'shipped!',
   failed: 'oops',
   waiting: 'waiting',
   working: 'typing',
@@ -29,7 +31,7 @@ const SHOW_MS = 2600
 function moodOf(s: BoardStats): { state: PipState; tone: PipTone; says: string } {
   if (s.needs) return { state: 'waiting', tone: 'needs', says: `${s.needs} waiting on you` }
   if (s.running) return { state: 'working', tone: 'running', says: `${s.running} running` }
-  if (s.ready) return { state: 'review', tone: 'ready', says: `${s.ready} ready to land` }
+  if (s.ready) return { state: 'review', tone: 'ready', says: `${s.ready} ready to ship` }
   return { state: 'idle', tone: 'done', says: 'all quiet' }
 }
 
@@ -80,26 +82,8 @@ export function RailPip({ stats }: { stats: BoardStats }): JSX.Element {
         {/* Keyed by move so each click restarts the animation from its first frame. */}
         <Pip key={move ?? 'mood'} state={current && current !== 'look' ? current : mood.state} look={current === 'look' ? look : undefined} size={48} />
       </button>
-      {current ? (
-        <span className="rail-pip-move">{says}</span>
-      ) : stats.needs || stats.running || stats.ready ? (
-        <span className="rail-pip-stats" title={says}>
-          {stats.needs > 0 && <Count lane="needs" n={stats.needs} label="need you" />}
-          {stats.running > 0 && <Count lane="running" n={stats.running} label="running" />}
-          {stats.ready > 0 && <Count lane="ready" n={stats.ready} label="to land" />}
-        </span>
-      ) : (
-        <span className="rail-pip-move rail-pip-quiet">all quiet</span>
-      )}
+      {/* Pip's mood already says how the board is; words show only while it plays a move. */}
+      {current && <span className="rail-pip-move">{says}</span>}
     </div>
-  )
-}
-
-function Count({ lane, n, label }: { lane: string; n: number; label: string }): JSX.Element {
-  return (
-    <span className="rail-pip-count" title={`${n} ${label}`}>
-      <span className={`fl-lane-dot fl-lane-dot-${lane}`} />
-      {n}
-    </span>
   )
 }

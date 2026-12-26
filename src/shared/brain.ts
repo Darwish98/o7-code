@@ -1,6 +1,7 @@
-// What a step's agent can be given beyond its prompt: Agent Ship's brain (a
-// Claude Code plugin of skills, a reviewer subagent and a test guard, in
-// `brain/`) and MCP servers from a short, vetted catalogue.
+// What a step's agent can be given beyond its prompt: the toolkit (a Claude
+// Code plugin of skills, a second-look helper agent and a test guard, in
+// `agents/toolkit`; "brain" in code and saved flows) and MCP servers from a
+// short, vetted catalogue.
 import { MCP_SERVERS } from '../../config/providers'
 
 export type McpId = 'docs' | 'browser'

@@ -45,7 +45,7 @@ export const PLAN_TEMPLATE: readonly PlanDoc[] = [
     sections: [
       { id: 'goal', title: 'Goal', hint: 'What this is and the problem it solves, in a few sentences.', required: true },
       { id: 'users', title: 'Users', hint: 'Who uses it and what they are trying to do.', required: true },
-      { id: 'must-haves', title: 'Must-haves', hint: 'What has to work for this to be worth shipping, as a numbered list: plan items name them M1, M2 … in this order.', required: true },
+      { id: 'must-haves', title: 'Must-haves', hint: 'What has to work for this to be worth shipping, as a numbered list. Start each with a short plain name of what a person can do, in bold, then a colon (**Add a to-do:** …). Plan items name them M1, M2 … in this order.', required: true },
       { id: 'non-goals', title: 'Non-goals', hint: 'What this deliberately will not do. The boundary of the first version.', required: true },
       { id: 'done-when', title: 'Done when', hint: 'Observable, checkable criteria for the whole project being finished.', required: true },
       { id: 'roadmap', title: 'Roadmap', hint: 'Phases in order, each independently useful.', required: true },
@@ -59,7 +59,7 @@ export const PLAN_TEMPLATE: readonly PlanDoc[] = [
     purpose: 'What makes this one worth using: the concept, the look and the feel that everything built must match.',
     sections: [
       { id: 'concept', title: 'Concept', hint: 'The idea in one line, and what makes it different from every other one like it.', required: true },
-      { id: 'moments', title: 'Signature moments', hint: 'The three to five moments people will remember, described as they happen, as a list: plan items name them D1, D2 … in this order.', required: true },
+      { id: 'moments', title: 'Signature moments', hint: 'The three to five moments people will remember, described as they happen, as a list. Start each with a short plain name that says what happens, in bold, then a colon (**Ticking draws an ink line:** …, not a poetic title like **The pen stroke:**). Plan items name them D1, D2 … in this order.', required: true },
       { id: 'look', title: 'Look', hint: 'Mood, palette (hex), type, lighting and materials, and references by name.', required: true },
       { id: 'feel', title: 'Feel', hint: 'How it answers every action: motion, feedback, sound, pacing.', required: true },
       { id: 'first-minute', title: 'First minute', hint: 'What a newcomer sees and does first, and how they learn without a manual.', required: true },
@@ -82,7 +82,7 @@ export const PLAN_TEMPLATE: readonly PlanDoc[] = [
     id: 'plan',
     file: PLAN_FILE,
     title: 'Plan',
-    purpose: 'What is left, in build order. The file Autopilot works from, one item at a time.',
+    purpose: 'What is left, in build order. The agents build from it, one task at a time.',
     sections: [
       { id: 'items', title: 'Items', hint: 'Numbered, independently buildable and landable, earlier items unblocking later ones.', required: true },
       { id: 'out-of-loop', title: 'Not part of this build loop', hint: 'Things that need a person, not a build/test/land cycle.', required: false }

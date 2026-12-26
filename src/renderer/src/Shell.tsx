@@ -1,3 +1,4 @@
+import { SignInHost } from './components/SignIn'
 import { useCallback, useMemo, useState, type JSX } from 'react'
 import { ConfirmHost } from './components/Confirm'
 import { BlueprintEditor } from './blueprint/BlueprintEditor'
@@ -9,17 +10,24 @@ import { Live } from './live/Live'
 import { ControlProvider, useControl } from './live/useLive'
 import { Floor } from './floor/Floor'
 import { WorldProvider } from './hooks/world'
-import { NavContext, type FlowFocus, type Mode, type Nav } from './nav'
+import { NavContext, type FloorCmd, type FloorCmdKind, type FloorScreen, type FlowFocus, type Mode, type Nav } from './nav'
+import { UsageRing } from './components/UsageGauge'
 import { RunDialog, type RunTarget } from './runs/RunDialog'
 import { SettingsPanel, type SettingsTab } from './components/SettingsPanel'
 import { useUpdateState } from './components/UpdatesPanel'
 import { RunsProvider, useRuns } from './runs/RunsProvider'
 
-// The code still says Floor and Blueprint; people see Board and Playbooks.
-const MODES: { id: Mode; label: string; icon: IconName }[] = [
-  { id: 'floor', label: 'Board', icon: 'board' },
-  { id: 'live', label: 'Live', icon: 'eye' },
-  { id: 'blueprint', label: 'Playbooks', icon: 'playbook' }
+/**
+ * The rail follows a project's journey: its plan, the board where it is built and checked, the app itself,
+ * and the agents at work. The code still says Floor and Live; people see Board and Watch. Playbooks, the
+ * workflow editor for developers, lives in Settings.
+ */
+type RailItem = { label: string; icon: IconName; hint: string } & ({ mode: Mode } | { cmd: FloorCmdKind })
+const RAIL: RailItem[] = [
+  { cmd: 'plan', label: 'Plan', icon: 'list', hint: 'Describe what you want and see the plan' },
+  { mode: 'floor', label: 'Board', icon: 'board', hint: 'Your goals: what is built, checked, and what needs you' },
+  { cmd: 'preview', label: 'Preview', icon: 'monitor', hint: 'Use your app, point at any part and change it' },
+  { mode: 'live', label: 'Watch', icon: 'eye', hint: 'Watch each agent at work, pause it, or send it a note' }
 ]
 
 /** Mode switcher. Both views stay mounted and only one is shown: the Floor
@@ -46,6 +54,8 @@ function ShellInner(): JSX.Element {
   const update = useUpdateState()
   const updateDot = update?.status === 'ready' ? 'ready' : update?.status === 'available' || update?.status === 'downloading' ? 'new' : ''
   const [stats, setStats] = useState<BoardStats>({ needs: 0, running: 0, ready: 0 })
+  const [floorCmd, setFloorCmd] = useState<FloorCmd | null>(null)
+  const [screen, setScreen] = useState<FloorScreen>(null)
   const { runs } = useRuns()
   const control = useControl()
 
@@ -66,9 +76,15 @@ function ShellInner(): JSX.Element {
         setMode('live')
       },
       liveFocus,
-      clearLiveFocus
+      clearLiveFocus,
+      sendFloor: (kind) => {
+        setFloorCmd({ kind, nonce: Date.now() })
+        setMode('floor')
+      },
+      floorCmd,
+      clearFloorCmd: () => setFloorCmd(null)
     }),
-    [mode, focus, liveFocus, clearLiveFocus]
+    [mode, focus, liveFocus, clearLiveFocus, floorCmd]
   )
   const closeRun = useCallback(() => setRunTarget(null), [])
 
@@ -83,24 +99,34 @@ function ShellInner(): JSX.Element {
       <div className="shell">
         <nav className="rail" aria-label="Views">
           <RailPip stats={stats} />
-          {MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={`rail-btn${mode === m.id ? ' rail-btn-on' : ''}`}
-              onClick={() => setMode(m.id)}
-              title={m.label}
-              aria-current={mode === m.id ? 'page' : undefined}
-            >
-              <Icon name={m.icon} size={20} />
-              <span className="rail-label">{m.label}</span>
-              {m.id === 'floor' && waiting > 0 && <span className="rail-badge">{waiting}</span>}
-              {m.id === 'live' && held > 0 && <span className="rail-badge">{held}</span>}
-            </button>
-          ))}
+          {RAIL.map((m) => {
+            // Plan and Preview open full screens over the Board; the rail stays, and lights the one in view.
+            const on = 'mode' in m ? mode === m.mode && (m.mode !== 'floor' || !screen) : mode === 'floor' && screen === m.cmd
+            const badge = 'mode' in m ? (m.mode === 'floor' ? waiting + stats.needs : m.mode === 'live' ? held : 0) : 0
+            return (
+              <button
+                key={m.label}
+                type="button"
+                className={`rail-btn${on ? ' rail-btn-on' : ''}`}
+                onClick={() => ('mode' in m ? (m.mode === 'floor' ? nav.sendFloor('board') : setMode(m.mode)) : nav.sendFloor(m.cmd))}
+                title={m.hint}
+                aria-current={on ? 'page' : undefined}
+              >
+                <Icon name={m.icon} size={20} />
+                <span className="rail-label">{m.label}</span>
+                {badge > 0 && (
+                  <span className="rail-badge" aria-label={`${badge} need you`}>
+                    {badge}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+          <span className="rail-gap" />
+          <UsageRing spentToday={stats.spentToday} />
           <button
             type="button"
-            className={`rail-btn rail-settings${settingsOpen ? ' rail-btn-on' : ''}`}
+            className={`rail-btn${settingsOpen ? ' rail-btn-on' : ''}`}
             onClick={() => setSettingsOpen(updateDot ? 'updates' : 'models')}
             title={updateDot ? `Settings: version ${update?.latest} is out` : 'Settings: models, appearance, updates'}
             aria-label={updateDot ? `Settings: version ${update?.latest} is out` : 'Settings'}
@@ -113,7 +139,7 @@ function ShellInner(): JSX.Element {
 
         <div className="shell-view" hidden={mode !== 'floor'}>
           <ErrorBoundary label="The floor">
-            <Floor active={mode === 'floor'} onStats={setStats} />
+            <Floor active={mode === 'floor'} onStats={setStats} onScreen={setScreen} />
           </ErrorBoundary>
         </div>
         <div className="shell-view" hidden={mode !== 'live'}>
@@ -128,7 +154,17 @@ function ShellInner(): JSX.Element {
         </div>
 
         {runTarget && <RunDialog target={runTarget} onClose={closeRun} />}
-        {settingsOpen && <SettingsPanel initial={settingsOpen} onClose={() => setSettingsOpen(null)} />}
+        {settingsOpen && (
+          <SettingsPanel
+            initial={settingsOpen}
+            onClose={() => setSettingsOpen(null)}
+            onOpenPlaybooks={() => {
+              setSettingsOpen(null)
+              setMode('blueprint')
+            }}
+          />
+        )}
+        <SignInHost />
         <Hibernate />
         <ConfirmHost />
       </div>

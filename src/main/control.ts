@@ -1,6 +1,6 @@
 // Taking the wheel: a person's notes, pauses and stops for a live Claude Code
 // session, delivered through the hook that already runs on every tool call
-// (hooks/bridge.js). Claude Code reads what a hook prints:
+// (src/bridge/bridge.js). Claude Code reads what a hook prints:
 //   - `additionalContext` reaches the agent as a note after its current step;
 //   - `permissionDecision: deny` refuses the call it was about to make;
 //   - `continue: false` ends its turn.

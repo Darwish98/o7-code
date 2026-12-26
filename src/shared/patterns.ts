@@ -1,8 +1,9 @@
 // Shipped blueprints. "Supervisor" and "Land a branch" are the two behaviours
 // the app once hard-coded (a fixed orchestrator card and a merge agent),
 // re-expressed as data the engine runs.
-import { DESIGN_FILE, DIRECTION_FILE, OVERVIEW_FILE, PLAN_FILE, PLAN_RULES, PLANNING_DIR, templateForPrompt } from './planTemplate'
+import { PLAN_FILE, PLAN_RULES, templateForPrompt } from './planTemplate'
 import { SCHEMA_VERSION } from './blueprint'
+import { brief } from './crew'
 import type { ModelTier, Quality, TaskKind, TaskSize } from './router'
 import { FIXED_MODELS } from '../../config/models'
 import type { Blueprint, BlueprintEdge, BlueprintNode, RouteConfig } from './schema'
@@ -80,19 +81,7 @@ const SUPERVISOR: Blueprint = {
 
 /** Brief for the agent that resolves conflicts. It only runs when a merge
  *  actually conflicts; a clean merge never calls an agent. */
-export const RESOLVER_PROMPT = [
-  'A git merge of "{{branch}}" into "{{baseBranch}}" stopped with conflicts.',
-  'You are in a scratch copy of the repository with the merge in progress.',
-  '',
-  'Conflicted files:',
-  '{{conflicts}}',
-  '',
-  'Resolve every conflict so the intent of BOTH sides survives. Never resolve by',
-  "blindly taking one side, and never delete another change's work to make a",
-  'conflict go away. Remove all conflict markers, then `git add` the resolved files.',
-  'Do NOT commit, push, rebase, or switch branches; the caller finishes the merge.',
-  'If a file cannot be resolved safely, leave it conflicted and say why.'
-].join('\n')
+export const RESOLVER_PROMPT = brief('merger', 'resolve')
 
 export const LAND_FLOW = '__land__'
 
@@ -124,30 +113,9 @@ export const LAND_REPAIR_ATTEMPTS = ROUNDS.landRepairs
  *  place the tests ran, so it also has to tell a real failure from an
  *  environmental one (a timeout or a locked temp file on a loaded machine). */
 function repairPrompt(base: string, tests: string): string {
-  return [
-    `The branch "{{branch}}" has been merged into a scratch copy of "${base}" (your working directory;`,
-    `nothing is committed to "${base}" yet) and the tests FAIL on the merged result.`,
-    '',
-    tests ? `First run \`${tests}\` yourself and look at what fails. Then decide which of these is true:` : 'Look at what fails, then decide which of these is true:',
-    '0. Nothing is wrong with the code or the tests. The failure was environmental: a timeout on a slow machine,',
-    '   a locked or half-deleted temp file (EPERM, EBUSY), a port already in use. If the tests pass when you run them',
-    '   again, or the failing assertion is only about elapsed time, change NOTHING and say so.',
-    '1. The code is wrong. The failing test describes behaviour that should still hold. Fix the code.',
-    '2. The test is out of date. The change intentionally altered what the test asserts. Update the test.',
-    '',
-    'To decide between 1 and 2, find out what the change was for: `git diff HEAD^1 HEAD` shows what the branch',
-    `changed against "${base}"; \`git log\` shows its commits. Read the project's intent too: planning/PLAN.md (or a`,
-    'root PLAN.md) and any other markdown under planning/ or docs/, if they exist.',
-    '',
-    'Rules:',
-    '- Prefer fixing the code whenever the test reflects behaviour the plan still wants.',
-    '- Update a test only when the change deliberately changed what it checks, and keep it as strict as it was.',
-    '- Never delete a test, skip it, loosen an assertion, or special-case the test to make it pass.',
-    '- Make the smallest change that makes the tests honestly pass. Do not refactor anything else.',
-    '- Do not commit, push, rebase or switch branches; the caller commits your edits.',
-    '',
-    'Reply with one short paragraph: which tests failed, whether you changed the code, the tests, or nothing, and why.'
-  ]
+  const firstStep = tests ? brief('merger', 'repair-run-tests', { tests }) : brief('merger', 'repair-no-tests')
+  return brief('merger', 'repair', { base, firstStep })
+    .split('\n')
     .filter((l, i, a) => !(l === '' && a[i - 1] === ''))
     .join('\n')
 }
@@ -365,75 +333,16 @@ export { DESIGN_FILE, LEGACY_PLAN_FILE, OVERVIEW_FILE, PLAN_FILE, PLANNING_DIR }
 
 /** Brief for the builder. It does one task at a time, completely; the ENGINE asks the same session for the
  *  next one, so a session is a run of tasks with one context, not a model deciding when to stop. The skills
- *  it names come from Agent Ship's brain (`brain/`), loaded into this step. */
-const AUTOPILOT_BUILD_PROMPT = [
-  'You are building the project described by the plan at {{plan}}, in your own branch. First read the plan,',
-  'planning/LESSONS.md if it exists (rules this project learned from its mistakes: follow them), and look at',
-  'the repository and recent commits to see what is already done.',
-  '',
-  'Work on the FIRST task that is not ticked yet, and do it properly, using your skills: spec-first (turn its',
-  '"Done when" line into a failing test, then build), verify-before-done (run `{{test}}` and the task\'s own',
-  '`Check:` command if it has one, and read the output, before you tick it), debug-systematically when',
-  'something fails, current-docs before using a library API this repository does not already use, and',
-  'check-in-browser for anything a user sees. When the task is built and verified, tick it in the plan',
-  '(change its `- [ ]` to `- [x]`, nothing else) and reply in two sentences saying what you verified and how.',
-  'You will be asked to continue with the next task straight away, so do not start on it yourself.',
-  '',
-  'If you fixed a mistake this project could make again, add one rule to planning/LESSONS.md',
-  '(learn-from-mistakes). When the plan leaves a decision open, build on your best choice and say in your reply',
-  'what you chose. If something outside the code stops you (a missing key, account or access), do not tick the',
-  'task, and say exactly what is missing.',
-  '',
-  'Commands: you have a normal shell in your own branch (install, build, test, scripts, pipes, `&&`).',
-  'Keep what comes back small: when a test or build prints a lot, read the end of it first (for example',
-  '`{{test}} 2>&1 | tail -40`) and the whole of it only when something fails. `git push`, switching',
-  'branches and rewriting history are refused, and nothing can approve a refused command. If you are',
-  'unsure a package or version exists, look it up (for npm: `npm view <package> versions`) instead of',
-  'guessing. Your work is committed for you.',
-  '',
-  'How your work is checked afterwards: `{{test}}` runs on your branch and FAILS if no tests run at all;',
-  'then an independent reviewer reads your diff against each ticked task\'s "Done when" and LESSONS.md, and',
-  'sends back what it does not accept; then the merged result is tested again before it lands. So the',
-  'project needs a working test setup and real tests for what you built. Declare every package you import',
-  'in package.json; the engine installs from it. Never edit the test script or switch tests off: such edits',
-  'are refused.',
-  '',
-  'If the plan has no tick-boxes yet, first rewrite EVERY item as `- [ ] N. ...` (keeping its text exactly),',
-  'ticking the ones already done.',
-  'If every item is already ticked but a check below says something is missing, build what it reports, and',
-  'un-tick (or add) the matching item so the plan tells the truth.'
-].join('\n')
+ *  it names come from the toolkit (`agents/toolkit`, the "brain" in code), loaded into this step. */
+const AUTOPILOT_BUILD_PROMPT = brief('builder', 'autopilot')
 
 /** Brief for the reviewer: a fresh, read-only agent that judges the builder's branch. Self-grading skews
  *  positive; this is the separate evaluator. Its "no" is a repair of the builder's own session. */
-const AUTOPILOT_REVIEW_PROMPT = [
-  'You are the reviewer. Another agent just worked on this branch. You did not write it and you change',
-  'nothing: judge only what is on disk.',
-  '',
-  '1. The tasks: in {{plan}}, the tasks ticked on this branch (`git diff {{base}}...HEAD -- {{plan}}`). Read',
-  '   each one\'s "Done when" line. Read planning/LESSONS.md if it exists.',
-  '2. The change: `git diff {{base}}...HEAD --stat`, then the diff itself (`git diff {{base}}...HEAD`).',
-  '3. Accept only if, for every ticked task: the change does what its "Done when" says; there are tests that',
-  '   would fail without the change; no test was weakened, skipped or deleted; no rule in LESSONS.md is broken;',
-  '   and nothing is dangerous (secrets in code, destructive commands, swallowed errors).',
-  '   Real changes but nothing ticked: judge them against the first unticked task. Nothing changed: accept.',
-  '',
-  'Reply with JSON {"done": boolean, "reason": string}. done = true when there are no blockers. When false,',
-  'reason lists each blocker with its file and what to do, briefly. Do not praise and do not restate the diff.'
-].join('\n')
+const AUTOPILOT_REVIEW_PROMPT = brief('reviewer', 'autopilot')
 
 /** Brief for the loop's own stopping condition: an honest, structured yes/no
  *  the retry loop already built for gates is driven by. */
-const AUTOPILOT_CHECK_PROMPT = [
-  'Read the plan at {{plan}} and compare it against the current state of the',
-  'repository (recent commits, existing files, what the builder just said:',
-  '{{build.result}}).',
-  '',
-  'Has EVERY item in the plan now been fully implemented and landed (meeting',
-  'its "Done when" line where it has one)? Do not',
-  'guess - look. Reply with JSON: {"done": boolean, "reason": "one or two',
-  'sentences saying what, if anything, is still missing"}.'
-].join('\n')
+const AUTOPILOT_CHECK_PROMPT = brief('checker')
 
 /** Bumped when the shipped Autopilot changes shape. v2: the merged result is tested and repaired before landing.
  *  v3: progress is read from the plan's tick-boxes (no agent call per item) and each item gets a fresh session.
@@ -551,95 +460,11 @@ export const PLAN_FLOW = '__plan__'
 export const PLAN_TASK_FLOW = '__plantask__'
 
 /** The same for every task, and free of anything that varies, so it stays one cached prefix across all of them. */
-const TASK_BUILD_SYSTEM = [
-  'You are building one task of a larger plan (or a short chain of them, in',
-  'order) in your own branch. Other agents build other tasks at the same time: keep your changes to what your task',
-  'needs, and do not restructure code that other tasks own.',
-  '',
-  'Know the product before you touch it. Read planning/OVERVIEW.md (what this is and for whom), planning/DIRECTION.md',
-  'if it exists (the concept, look and feel everything must match), planning/LESSONS.md if it exists (rules this',
-  'project learned from its mistakes: follow them), and planning/DESIGN.md when your task depends on how the pieces',
-  'fit. "Earlier work" in your prompt says what already exists.',
-  '',
-  'The bar is a person using it, not the tests. Tests are the floor: turn the "Done when" line into a failing test',
-  'first, then build until it passes. Then make the result good. Anything a person sees should look deliberate and',
-  'match DIRECTION.md, respond to what they do, and make it obvious what to do next. When the task has an "In the',
-  'app" line, that is what a person must be able to do and see. Do not stop at the literal minimum when a small,',
-  'in-scope touch makes it clearly better, and never hand over something you would be embarrassed to show.',
-  '',
-  'See it before you call it done. For anything a person sees: start the app with its dev command using the Bash',
-  "tool's run_in_background option (never `&`), open it with the browser tools, do what the \"In the app\" line says,",
-  'take a screenshot and look at it critically: layout, contrast, scale, motion, and whether a newcomer would know',
-  'what to do. Read the console for errors. Fix what is wrong and look again. When you are done, stop the server',
-  'with TaskStop: your session cannot end while it runs.',
-  '',
-  'Use what helps. Your skills: spec-first, verify-before-done, debug-systematically, current-docs, check-in-browser,',
-  'and for what people see, design-taste, make-it-feel-good and free-assets. Web search, for techniques and',
-  'references. Subagents, for research that would otherwise fill your context. Free assets whose licence allows it',
-  '(CC0 textures, HDRIs, models and sounds, open fonts) are welcome when DIRECTION.md asks for a look code alone will',
-  "not reach: put them in the project's assets folder and record each source and licence in ASSETS.md.",
-  '',
-  'When a task is built and verified, tick it in the plan file (change its `- [ ]` to `- [x]`, nothing else in that',
-  'file) before starting the next one you were given. End with a handoff of at most five sentences: what you built and',
-  'where it lives, how to use or extend it, and what you verified and how (what you saw in the browser, too). Later',
-  'tasks are told exactly this. If you fixed a mistake this project could make again, add one rule to',
-  'planning/LESSONS.md.',
-  '',
-  'Decisions the plan left open: when you had to decide something a person will notice in the product (what it does,',
-  'what it shows, how it behaves; not code structure or naming) and planning/OVERVIEW.md, planning/DIRECTION.md and',
-  'your task do not settle it, build on your best choice and add one line per decision after your handoff, at most',
-  'three: `GUESS: <the decision, in product words>: <what you built> | <a real alternative> | <another>`. For example',
-  '`GUESS: Shared lists are: read-only | editable by anyone with the link`. A decision the Assumptions in OVERVIEW.md',
-  'already settle is not a guess. No open decisions: no GUESS lines. A guess never stops you.',
-  '',
-  'If something outside the code stops you (a missing key, account or access), do not tick the task, and say',
-  'exactly what is missing in your handoff.',
-  '',
-  "Commands: you have a normal shell in your own branch (install, build, test, scripts, pipes, `&&`). Keep what",
-  'comes back small, because everything a command prints stays in your context for the rest of the session: when a',
-  'test or build prints a lot, read the end of it first (add `2>&1 | tail -40` to the command) and the whole of it only when',
-  'something fails; search files instead of printing them. `git push`, switching branches and rewriting history are',
-  'refused. If you are unsure a package or version exists, look it up instead of guessing. Your work is committed',
-  'for you.',
-  '',
-  'How your work is checked afterwards: the test command runs on your branch and FAILS if no tests run at all; an',
-  'independent reviewer reads your diff and, for anything a person sees, opens it in a browser; the merged result is',
-  'tested again before it lands. Declare every package you import. Never edit the test script or switch tests off:',
-  'such edits are refused.'
-].join('\n')
+const TASK_BUILD_SYSTEM = brief('builder', 'task-system')
 
-const TASK_BUILD_PROMPT = [
-  'The plan file is {{plan}}. The test command is `{{test}}`.',
-  '',
-  'Earlier work (what already exists; the tasks yours needs come first):',
-  '{{handoff}}',
-  '',
-  'YOUR TASK, OR TASKS IN ORDER:',
-  '{{task}}'
-].join('\n')
+const TASK_BUILD_PROMPT = brief('builder', 'task')
 
-const TASK_REVIEW_PROMPT = [
-  'You are the reviewer. Another agent just built this on this branch. You did not write it and you change nothing:',
-  'judge only what is on disk and what the app does.',
-  '',
-  'The task, or tasks in order:',
-  '{{task}}',
-  '',
-  'The tests already passed on this branch. Read planning/OVERVIEW.md, and planning/DIRECTION.md and',
-  'planning/LESSONS.md if they exist. Look at `git diff {{base}}...HEAD --stat`, then the diff itself.',
-  '',
-  "If the change is something a person sees and you have browser tools, look at it. {{running}} Do what the task's",
-  '"In the app" line says, and take a screenshot. If you started a server yourself, stop it with TaskStop before you answer.',
-  '',
-  'Reject when: it does not do what "Done when" and "In the app" say; no test would fail without the change; a test',
-  'was weakened, skipped or deleted; a rule in LESSONS.md is broken; it is dangerous (secrets in code, destructive',
-  'commands, swallowed errors); or, in the browser, it is broken, logs errors, is confusing to use, or clearly clashes',
-  'with DIRECTION.md. Nothing changed at all: reject. Do not reject over taste alone when it is in line with the',
-  'direction.',
-  '',
-  'Reply with JSON {"done": boolean, "reason": string}. done = true when there are no blockers. When false, reason',
-  'lists each blocker with its file and what to do, briefly. Do not praise and do not restate the diff.'
-].join('\n')
+const TASK_REVIEW_PROMPT = brief('reviewer', 'task')
 
 /** How a plan task is built and checked: the router's inputs, and whether a person sees the result. */
 export interface TaskBuildOptions {
@@ -736,42 +561,7 @@ export const PLAN_QA_FLOW = '__planqa__'
 /** Flows Agent Ship runs itself (landing, planning, plan tasks, trying out): there is no flow file to open or edit. */
 export const isBuiltInFlow = (slug: string): boolean => slug.startsWith('__')
 
-const QA_PROMPT = [
-  'Every task in the plan has been built and landed. Use the real thing as the person it is for would, judge it',
-  'against their own words, and say what stands between it and something people love.',
-  '',
-  'Read planning/OVERVIEW.md (the promise), planning/DIRECTION.md if it exists (the concept, look and feel), and',
-  '{{plan}} (what was built).',
-  '{{previous}}',
-  '',
-  'Then use it. {{running}} Go through it as a first-time user would: the first minute, every must-have in OVERVIEW.md,',
-  'and the signature moments in DIRECTION.md. Take screenshots and look at them hard. Read the console. If it does',
-  'not start at all, that is the first thing to fix. If you started a server yourself, stop it with TaskStop before you answer.',
-  '',
-  'Score three things from 1 to 10 as a demanding user would, not as the author:',
-  '- works: everything promised works, with no errors, dead ends or confusing steps;',
-  '- looks: deliberate and consistent with DIRECTION.md, nothing generic, placeholder or unfinished;',
-  '- feels: responsive and satisfying, with the moments people will remember.',
-  'Ask yourself: what feels generic? What is the one thing a person will remember? What would a great studio add?',
-  '',
-  '"ship" only when every score is 8 or more and nothing important is missing. Otherwise "polish", with at most',
-  '{{maxTasks}} tasks, the most valuable first: fix what is broken, then the first minute, then the signature',
-  'moments, then finish. Each task is small enough for one agent in one session and concrete (name the screen, file',
-  'or behaviour), with a "doneWhen" a test can check and an "inApp" saying what a person will see. Give each a kind',
-  '(polish, ui, feature, integration, or mechanical for a rote fix) and a size (S or M: anything bigger is two tasks).',
-  'Give each task the goal it fixes in "goal": a must-have (M1, M2 …) or a signature moment (D1 …), or "none".',
-  '',
-  "Then check each goal in the person's own words: the must-haves in planning/OVERVIEW.md are M1, M2 … in their",
-  'order, the signature moments in planning/DIRECTION.md are D1, D2 … Leave out any marked (dropped). For each, in',
-  '"goals": "pass" only when you did it in the running app and it held, exactly as written; "fail" when it did not;',
-  '"unsure" when you could not try it. "saw" is one plain sentence of what you saw, for the person.',
-  'A goal holds only where the whole product must work: if "Done when" in OVERVIEW.md names a phone width, keyboard',
-  'alone, reduced motion or the like, try each goal there too, and fail it if it breaks there, saying where in "saw".',
-  '{{focus}}',
-  '',
-  'Reply only with the JSON the schema asks for. "summary" is three sentences at most, for the person who asked for',
-  'this product: how it is now, and what the next round would change.'
-].join('\n')
+const QA_PROMPT = brief('tester')
 
 const QA_SCHEMA = JSON.stringify({
   type: 'object',
@@ -856,44 +646,7 @@ export function buildQaBlueprint(o: { quality?: Quality; maxTasks: number }): Bl
  * project broadly, and here the "broad" touch is exactly one new file.
  */
 export function buildPlanBlueprint(): Blueprint {
-  const prompt = [
-    `First, check whether ${PLANNING_DIR}/ already holds real planning documents`,
-    `(Glob for ${PLANNING_DIR}/*.md and read what is there). If it does, read them`,
-    `and write ${PLAN_FILE} as a distilled, actionable summary of what they already`,
-    'say - do not overwrite or contradict them, and do not invent a new idea when',
-    'one is already recorded.',
-    '',
-    'Otherwise, this is a new project with nothing written down yet. From the idea',
-    'below, write the standard planning package, using the Write tool. These are',
-    'the files and the sections each one has:',
-    '',
-    templateForPrompt(),
-    '',
-    'Keep every document proportional to the idea - a small idea gets short',
-    `documents, not padding. Skip ${DESIGN_FILE} only if the idea is too small to`,
-    'have a "design" (e.g. a single script). Be specific in the plan: name real',
-    'files, commands and behaviour, not vague goals.',
-    '',
-    `Judge the idea as well as the engineering. ${DIRECTION_FILE} says what`,
-    'makes this one worth using: a concept with a hook, the signature moments people',
-    'will remember, a look (palette in hex, type, lighting and materials, real',
-    'references), a feel, and the first minute. Make it bold and specific: every',
-    'builder reads it before touching anything. Free, properly licensed assets',
-    '(CC0 textures, HDRIs, models, sounds, open fonts) are available to the builders.',
-    '',
-    PLAN_RULES,
-    '',
-    'Write each item as `- [ ] N. **Title.**` with its lines indented under it, and a',
-    'blank line between items.',
-    '',
-    'If the idea is ambiguous, record the assumption you made under Assumptions in',
-    `${OVERVIEW_FILE} rather than leaving it open.`,
-    '',
-    'The idea:',
-    '{{idea}}',
-    '',
-    'When you are done, reply with a one-line confirmation of which files you wrote.'
-  ].join('\n')
+  const prompt = brief('planner', 'write', { template: templateForPrompt(), rules: PLAN_RULES })
   // The plan decides what the builders can make: the router gives it the strongest planning setup.
   const write = withMinutes(agent('write', 'Planner', prompt, 1, { edit: true, maxTokens: 2_000_000, maxUsd: 4, tools: ['WebSearch', 'WebFetch'] }), 30)
   if (write.kind === 'agent') write.config = { ...write.config, route: { role: 'planner' } }

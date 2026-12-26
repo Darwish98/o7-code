@@ -3,7 +3,7 @@
 // stand-in that notes any call, so a step that still goes to Claude shows up. Isolated: its own user-data dir,
 // a throwaway project; nothing of yours is touched.
 //
-//   npm run build && node scripts/e2e-codex.mjs [--minutes 25]
+//   npm run build && node scripts/checks/e2e-codex.mjs [--minutes 25]
 //
 // Passes when the task is built on its own branch, passes its tests and the independent review, and lands on
 // main, all by Codex.
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 /** The session-to-thread map in Agent Ship's codex-threads.json (older files are the map alone). */
 const sessionsOf = (v) => (v && typeof v.threads === 'object' ? v.threads : v) ?? {}
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const minutes = Number(process.argv[process.argv.indexOf('--minutes') + 1]) || 25
 const CDP_PORT = 9337
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-e2e-codex-'))

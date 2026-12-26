@@ -447,6 +447,14 @@ function transcriptOf(prompt: string, script: Step[], n: number, t0: number): st
 let settings: Settings = { weeklyTokenBudget: 50_000_000 }
 let hiddenIds: string[] = []
 let hiddenProjectPaths: string[] = []
+type MockSignIn = Awaited<ReturnType<Window['agentShip']['signInState']>>
+let mockSignIn: MockSignIn = { needed: location.search.includes('signedout'), login: { phase: 'idle', url: null, wantsCode: false, error: '' } }
+const signInSubs = new Set<(s: MockSignIn) => void>()
+const setMockSignIn = (p: Partial<MockSignIn>): void => {
+  mockSignIn = { ...mockSignIn, ...p }
+  signInSubs.forEach((f) => f(mockSignIn))
+}
+
 export function installDevMock(): void {
   const listeners: ((e: AgentEvent) => void)[] = []
 
@@ -760,6 +768,25 @@ export function installDevMock(): void {
     },
     // `?limit` in the preview's address shows the app waiting out a usage limit, an hour and a half to go.
     usageWait: async () => mockUsageWait,
+    setAppMuted: async () => undefined,
+    onAppAudible: () => () => undefined,
+    // Voice: in the browser preview the model comes straight from Hugging Face (the app reads it from disk).
+    voiceStatus: async (live: boolean) => (localStorage.getItem('mock.voice') ? { state: 'ready' as const } : { state: 'missing' as const, mb: live ? 112 : 80 }),
+    downloadVoice: async () => {
+      localStorage.setItem('mock.voice', '1')
+      return { ok: true as const }
+    },
+    cancelVoice: async () => undefined,
+    voiceFile: async (name: string) => {
+      const [model, ...file] = name.split('/')
+      const repo = model === 'moonshine-tiny' ? 'moonshine-tiny-ONNX' : model
+      // A local copy (a dev server path in `mock.voiceBase`) lets voice be tried without the app.
+      const base = localStorage.getItem('mock.voiceBase')
+      const r = await fetch(base ? `${base}${name}` : `https://huggingface.co/onnx-community/${repo}/resolve/main/${file.join('/')}`)
+      return r.ok ? new Uint8Array(await r.arrayBuffer()) : null
+    },
+    removeVoice: async () => localStorage.removeItem('mock.voice'),
+    onVoiceProgress: () => () => undefined,
     planUsage: async () => ({ fiveHour: { used: mockUsageWait ? 1 : 0.42, resetsAt: Date.now() + 2.2 * 3_600_000, status: mockUsageWait ? 'rejected' : 'allowed' }, sevenDay: { used: 0.33, resetsAt: Date.now() + 3.4 * 86_400_000, status: 'allowed' }, at: Date.now() - 4 * 60_000 }),
     onPlanUsage: () => () => undefined,
     onUsageWait: (cb) => {
@@ -835,6 +862,7 @@ export function installDevMock(): void {
       simulatePlan(projectId)
     },
     addTaskToPlan: async (projectId, task) => {
+      if (mockSignIn.needed) return { ok: false as const, error: 'The planner could not place it: Your Claude sign-in has expired. Sign in again, then try once more.' }
       for (const line of ['Reading PLAN.md', 'Reading OVERVIEW.md', 'Looking through the project', 'Writing PLAN.md']) {
         for (const cb of mockPlanAddListeners) cb({ projectId, line })
         await new Promise((r) => setTimeout(r, 700))
@@ -982,13 +1010,33 @@ export function installDevMock(): void {
     getModels: async () => mockModels,
     setModels: async (m) => (mockModels = m),
     modelStatus: async () => [
-      { id: 'anthropic', state: 'ready' },
+      { id: 'anthropic', state: mockSignIn.needed ? 'signed-out' : 'ready' },
       { id: 'openai', state: 'signed-out' },
       { id: 'google', state: 'coming' },
       { id: 'openrouter', state: 'coming' },
       { id: 'local', state: 'coming' }
     ],
     openModelTerminal: async () => ({ ok: true }),
+    // `?signedout` in the preview's address starts signed out; signing in "finishes" a few seconds later
+    // (`?signincode` asks for a code first).
+    signInState: async () => mockSignIn,
+    checkSignIn: async () => (mockSignIn.needed ? 'out' : 'in'),
+    startSignIn: async () => {
+      setMockSignIn({ login: { phase: 'waiting', url: 'https://claude.ai/oauth/authorize?code=true', wantsCode: false, error: '' } })
+      if (location.search.includes('signincode')) setTimeout(() => setMockSignIn({ login: { ...mockSignIn.login, wantsCode: true } }), 1500)
+      else setTimeout(() => mockSignIn.login.phase === 'waiting' && setMockSignIn({ needed: false, login: { ...mockSignIn.login, phase: 'done' } }), 4000)
+      return mockSignIn.login
+    },
+    sendSignInCode: async () => {
+      setTimeout(() => setMockSignIn({ needed: false, login: { ...mockSignIn.login, phase: 'done' } }), 800)
+      return true
+    },
+    cancelSignIn: async () => setMockSignIn({ login: { phase: 'idle', url: null, wantsCode: false, error: '' } }),
+    openSignInPage: async () => undefined,
+    onSignInState: (cb) => {
+      signInSubs.add(cb)
+      return () => signInSubs.delete(cb)
+    },
     listModels: async (id) =>
       id === 'openai'
         ? [
@@ -1127,7 +1175,7 @@ export function installDevMock(): void {
       { type: 'node.started', at: t + 6, runId: id, nodeId: 'build', attempt: 2, cwd: '/w', sessionId: 'seed-b2' },
       { type: 'node.finished', at: t + 7, runId: id, nodeId: 'build', attempt: 2, status: 'passed', costUsd: 0.4, tokens: 50000, summary: 'attempted a fix' },
       { type: 'gate.result', at: t + 8, runId: id, nodeId: 'tests', attempt: 2, pass: false, by: 'command', detail: 'exit 1\nFAIL rate-limit.test.ts: expected 429, got 200' },
-      { type: 'run.finished', at: t + 9, runId: id, status: 'failed', reason: 'Gate "Tests pass" still failing after 2 attempts (retry cap 1).', branch: 'agentship/9f8e7d6c-build' }
+      { type: 'run.finished', at: t + 9, runId: id, status: 'failed', reason: '"Tests pass" still failed after 2 tries, the most it may try.', branch: 'agentship/9f8e7d6c-build' }
     ])
   }
   // 3. One that is running right now, and keeps going while you watch.

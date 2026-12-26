@@ -1,6 +1,10 @@
+import { ErrorNote } from '../components/SignIn'
 import { useEffect, useState, type JSX } from "react";
 import { PLAN_FILE, PLANNING_DIR } from "../../../shared/patterns";
 import { InterviewPane } from "./InterviewPane";
+import { Journey } from "./Journey";
+import { Icon } from "../components/Icon";
+import { journeyOf, type JourneyStep } from "../../../shared/journey";
 import { templateMarkdown } from "../../../shared/planTemplate";
 import type { RunEvent } from "../../../shared/runs";
 
@@ -57,6 +61,8 @@ export function PlanSetupDialog({
   onReady: () => void;
 }): JSX.Element {
   const [tab, setTab] = useState<"interview" | "idea" | "paste">("interview");
+  /** The step of the journey the interview is on. */
+  const [step, setStep] = useState<JourneyStep>("describe");
   const [idea, setIdea] = useState("");
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState(false);
@@ -106,21 +112,17 @@ export function PlanSetupDialog({
   }
 
   return (
-    <div
-      className="modal"
-      role="dialog"
-      aria-modal="true"
-      onMouseDown={(e) =>
-        e.target === e.currentTarget &&
-        !locked &&
-        tab !== "interview" &&
-        onClose()
-      }
-    >
-      <div className={`modal-box rdlg${tab === "interview" ? " ps-wide" : ""}`}>
-        <h3>Plan {target.projectName}</h3>
-
-        <div className="ps-tabs" role="tablist">
+    <div className="ps" role="dialog" aria-modal="true" aria-label={`Plan ${target.projectName}`}>
+      <header className="ps-head">
+        <h2>{target.projectName}</h2>
+        <Journey journey={journeyOf({ hasPlan: false, run: null, at: tab === "interview" ? step : "describe" })} />
+        <button type="button" className="btn btn-ghost pm-close" aria-label="Close" title={locked ? "Busy: wait a moment" : "Close"} disabled={locked} onClick={onClose}>
+          <Icon name="x" size={16} />
+        </button>
+      </header>
+      <div className={`ps-body${tab === "interview" && step !== "describe" ? " ps-body-wide" : ""}`}>
+        {(tab !== "interview" || step === "describe") && (
+        <div className="ps-tabs" role="tablist" aria-label="How to start">
           <button
             type="button"
             role="tab"
@@ -139,7 +141,7 @@ export function PlanSetupDialog({
             disabled={locked}
             onClick={() => setTab("idea")}
           >
-            Describe the idea
+            Skip the questions
           </button>
           <button
             type="button"
@@ -149,9 +151,10 @@ export function PlanSetupDialog({
             disabled={locked}
             onClick={() => setTab("paste")}
           >
-            Paste a plan
+            I have a plan
           </button>
         </div>
+        )}
 
         {/* Stays mounted behind the other tabs so a half-done interview survives a look at them. */}
         <div hidden={tab !== "interview"}>
@@ -161,17 +164,18 @@ export function PlanSetupDialog({
             onBusy={setIvBusy}
             onWritten={onReady}
             onClose={onClose}
+            onPhase={(ph) => setStep(ph === "intro" ? "describe" : ph === "chat" ? "pick" : "plan")}
           />
         </div>
 
         {tab === "interview" ? null : tab === "idea" ? (
           <>
             <p className="rd-note">
-              An agent expands this into <code>{PLAN_FILE}</code> -
-              independently gated, landable items, in order. For a new project
-              it also writes the fuller record behind it, in{" "}
-              <code>{PLANNING_DIR}/</code> (an overview and a design doc). It is
-              a normal run: capped at $2, visible on the Floor while it works.
+              No questions: an agent turns your description into a plan of
+              small tasks, each tested before it ships, and writes the overview
+              and design notes behind it in <code>{PLANNING_DIR}/</code>. It
+              costs at most $2 of your usage. You approve the plan before
+              anything is built.
             </p>
             <label className="modal-field">
               The idea
@@ -187,8 +191,8 @@ export function PlanSetupDialog({
         ) : (
           <>
             <p className="rd-note">
-              Saved to <code>{PLAN_FILE}</code> exactly as written. Nothing is
-              generated or changed.{" "}
+              Saved as your plan (<code>{PLAN_FILE}</code>) exactly as written.
+              Nothing is generated or changed.{" "}
               <button
                 type="button"
                 className="btn"
@@ -215,7 +219,7 @@ export function PlanSetupDialog({
 
         {tab !== "interview" && stage && <p className="rd-note">{stage}</p>}
         {tab !== "interview" && error && (
-          <div className="modal-error">{error}</div>
+          <ErrorNote text={error} />
         )}
 
         {tab !== "interview" && (

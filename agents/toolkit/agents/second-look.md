@@ -1,5 +1,5 @@
 ---
-name: reviewer
+name: second-look
 description: Independent review of the current branch's changes against the task they were meant to do. Use before ticking a task or ending your turn, for a second pair of eyes with a fresh context. Read-only.
 tools: Read, Glob, Grep, Bash
 model: sonnet

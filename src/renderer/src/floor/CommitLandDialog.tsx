@@ -51,7 +51,7 @@ export function CommitLandDialog({ target, onClose }: { target: CommitLandTarget
   return (
     <div className="modal" role="dialog" aria-modal="true" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal-box rdlg">
-        <h3>Commit &amp; land</h3>
+        <h3>Commit &amp; ship</h3>
         <div className="modal-subtitle">
           {target.sessionName} · {target.projectName}
         </div>
@@ -77,7 +77,7 @@ export function CommitLandDialog({ target, onClose }: { target: CommitLandTarget
                 )}
                 <li>
                   <strong>Merge</strong> into a scratch copy of <code>{plan.baseBranch}</code>
-                  {resolve ? '; an agent resolves conflicts if there are any (up to $1).' : '; if it conflicts, landing stops.'}
+                  {resolve ? '; an agent resolves conflicts if there are any (up to $1).' : '; if it conflicts, shipping stops.'}
                 </li>
                 <li>
                   <strong>Test the merged result</strong>
@@ -92,11 +92,11 @@ export function CommitLandDialog({ target, onClose }: { target: CommitLandTarget
                   {tests && resolve
                     ? ' If it fails, an agent works out whether the code or an out-of-date test is wrong, fixes it in the scratch copy, and it is tested again (up to 2 repairs, up to $1 each).'
                     : tests
-                      ? ' If it fails, landing stops and nothing changes.'
+                      ? ' If it fails, shipping stops and nothing changes.'
                       : ''}
                 </li>
                 <li>
-                  <strong>Land</strong>: only now does <code>{plan.baseBranch}</code> move.{' '}
+                  <strong>Ship</strong>: only now does <code>{plan.baseBranch}</code> move.{' '}
                   {plan.mode === 'on-base'
                     ? 'Your files are already the tested result, so the branch and your working files simply become the same commit.'
                     : 'Your working files are not affected.'}
@@ -104,7 +104,7 @@ export function CommitLandDialog({ target, onClose }: { target: CommitLandTarget
               </ol>
               <p className="rd-note">
                 If any step fails, {plan.baseBranch} is left exactly as it is.{' '}
-                {plan.mode === 'on-base' && 'If you edit a file while this runs, landing stops rather than guess (your edit is kept).'}
+                {plan.mode === 'on-base' && 'If you edit a file while this runs, shipping stops rather than guess (your edit is kept).'}
               </p>
             </div>
 
@@ -115,7 +115,7 @@ export function CommitLandDialog({ target, onClose }: { target: CommitLandTarget
 
             <label className="modal-field">
               Test command
-              <input value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder="e.g. npm test (leave empty to land without tests)" />
+              <input value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder="e.g. npm test (leave empty to ship without tests)" />
             </label>
             <p className="rd-note ld-hint">
               {plan.testSource ? `Detected from ${plan.testSource}. ` : 'Nothing detected for this project. '}
@@ -137,7 +137,7 @@ export function CommitLandDialog({ target, onClose }: { target: CommitLandTarget
             Cancel
           </button>
           <button type="button" className="btn btn-primary" disabled={busy || !plan?.ok} onClick={() => void go()}>
-            {busy ? 'Starting…' : 'Commit & land'}
+            {busy ? 'Starting…' : 'Commit & ship'}
           </button>
         </div>
       </div>

@@ -34,7 +34,7 @@ describe('what happens after building', () => {
     expect(wantsQa(run)).toBe(true)
     const waiting: PlanRunState = { ...run, status: 'finished', qa: { ...run.qa!, round: 1, status: 'review', scores: { works: 7, looks: 5, feels: 6 }, suggested: [fix('A'), fix('B')] } }
     expect(wantsQa(waiting)).toBe(false)
-    expect(statusLine(waiting)).toBe('All 1 landed. Rated works 7, looks 5, feels 6 of 10. 2 fixes suggested: pick which to build')
+    expect(statusLine(waiting)).toBe('All 1 shipped. Rated works 7, looks 5, feels 6 of 10. 2 fixes suggested: pick which to build')
   })
 
   it('only the fixes picked, by their place in the list', () => {

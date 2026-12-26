@@ -1,3 +1,5 @@
+import { ErrorNote } from '../components/SignIn'
+import { Composer } from '../voice/Composer'
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { slugify } from '../../../shared/blueprint'
 import { fromPattern, PATTERNS } from '../../../shared/patterns'
@@ -19,12 +21,12 @@ interface Mode {
 }
 
 /** Offered only for a project with a plan, and chosen first there: the work belongs with the rest. */
-const PLAN_MODE: Mode = { id: 'plan', title: 'Into the plan', blurb: 'Placed after what it needs, the plan updated. Built with the rest.', icon: 'list' }
+const PLAN_MODE: Mode = { id: 'plan', title: 'Into the plan', blurb: 'built with the rest', icon: 'list' }
 
 const MODES: Mode[] = [
-  { id: 'verified', title: 'Verified', blurb: 'Own branch. Your tests must pass, then a reviewer signs off.', icon: 'shield', pattern: PATTERNS[2] },
-  { id: 'best', title: 'Best of 3', blurb: 'Three agents compete. A judge keeps the best passing branch.', icon: 'trophy', pattern: PATTERNS[3] },
-  { id: 'quick', title: 'Quick', blurb: 'A plain Claude Code session. No branch, gate or limit.', icon: 'terminal' }
+  { id: 'verified', title: 'Verified', blurb: 'tests must pass, then a review', icon: 'shield', pattern: PATTERNS[2] },
+  { id: 'best', title: 'Best of 3', blurb: 'three try, the best one is kept', icon: 'trophy', pattern: PATTERNS[3] },
+  { id: 'quick', title: 'Quick', blurb: 'a plain session, no checks', icon: 'terminal' }
 ]
 
 /**
@@ -32,7 +34,23 @@ const MODES: Mode[] = [
  * Playbooks stay underneath; a verified or best-of task still goes through the
  * normal run confirmation, which states exactly what will execute.
  */
-export function NewTaskDialog({ rooms, projectId, onClose, onOpenPlan }: { rooms: Room[]; projectId: string | null; onClose: () => void; onOpenPlan: (projectId: string) => void }): JSX.Element {
+export function NewTaskDialog({
+  rooms,
+  projectId,
+  asGoal = false,
+  onClose,
+  onAdded,
+  onOpenPlan
+}: {
+  rooms: Room[]
+  projectId: string | null
+  /** Opened as "something you want": it goes into the plan as a new goal, with the task that builds it. */
+  asGoal?: boolean
+  onClose: () => void
+  /** A plan was changed. */
+  onAdded?: () => void
+  onOpenPlan: (projectId: string) => void
+}): JSX.Element {
   const world = useWorld()
   const nav = useNav()
   const [project, setProject] = useState(projectId ?? rooms.find((r) => !r.ephemeral)?.id ?? rooms[0]?.id ?? '')
@@ -46,7 +64,11 @@ export function NewTaskDialog({ rooms, projectId, onClose, onOpenPlan }: { rooms
   const picked = useRef(false)
   /** What the planner is doing while it places the task, then what it did. */
   const [doing, setDoing] = useState('')
-  const [placed, setPlaced] = useState<{ id: string; title: string; summary: string; action: 'added' | 'extended' } | null>(null)
+  const [placed, setPlaced] = useState<{ id: string; title: string; summary: string; action: 'added' | 'extended'; goal?: string } | null>(null)
+  /** Into the plan as one of the person's goals (its own line on the plan, its own card on the board), not only a task. */
+  const [goal, setGoal] = useState(asGoal)
+  /** The ways besides the default, shown on request. */
+  const [more, setMore] = useState(false)
 
   useEffect(() => {
     const room = rooms.find((r) => r.id === project)
@@ -104,9 +126,16 @@ export function NewTaskDialog({ rooms, projectId, onClose, onOpenPlan }: { rooms
       }
       if (mode === 'plan') {
         setDoing('Reading the plan')
-        const r = await window.agentShip.addTaskToPlan(id, task.trim())
-        if (!r.ok) return setError(r.error)
-        setPlaced(r)
+        if (goal) {
+          const r = await window.agentShip.addGoal(id, task.trim())
+          if (!r.ok) return setError(r.error)
+          setPlaced({ id: r.id, title: r.title, summary: r.summary, action: 'added', goal: r.goal })
+        } else {
+          const r = await window.agentShip.addTaskToPlan(id, task.trim())
+          if (!r.ok) return setError(r.error)
+          setPlaced(r)
+        }
+        onAdded?.()
         return
       }
       if (mode === 'playbook') {
@@ -140,7 +169,7 @@ export function NewTaskDialog({ rooms, projectId, onClose, onOpenPlan }: { rooms
           <div className="nt-head">
             <Pip state="jumping" size={58} title="Pip placed it in the plan" />
             <div>
-              <h3>{placed.action === 'added' ? `Added as task ${placed.id}` : `Folded into task ${placed.id}`}</h3>
+              <h3>{placed.goal ? `A new goal, built by task ${placed.id}` : placed.action === 'added' ? `Added as task ${placed.id}` : `Folded into task ${placed.id}`}</h3>
               <div className="modal-subtitle">{placed.title}</div>
             </div>
           </div>
@@ -165,85 +194,97 @@ export function NewTaskDialog({ rooms, projectId, onClose, onOpenPlan }: { rooms
     )
   }
 
+  const current = mode === 'playbook' ? null : (modes.find((m) => m.id === mode) ?? modes[0])
+  const pickMode = (id: Mode['id']): void => {
+    picked.current = true
+    setMode(id)
+  }
   return (
     <div className="modal" role="dialog" aria-modal="true" aria-label="New task" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="modal-box nt">
         <div className="nt-head">
-          <Pip state="waving" size={58} title="Pip is ready" />
-          <div>
-            <h3>New task</h3>
-            <div className="modal-subtitle">Describe the outcome. Agent Ship runs it, proves it and prices it.</div>
+          <Pip state={task.trim() ? 'review' : 'waving'} size={54} title="Pip is ready" />
+          <div className="nt-head-text">
+            <h3>{asGoal ? 'Something you want' : 'New task'}</h3>
+            <div className="modal-subtitle">{asGoal ? 'Say it your way. It becomes one of your goals.' : 'Say what you want done.'}</div>
           </div>
-        </div>
-
-        <label className="modal-field">
-          Project
-          <select value={project} onChange={(e) => setProject(e.target.value)}>
-            {rooms.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-                {r.ephemeral ? ' (not added yet)' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="modal-field">
-          What should get done?
-          <textarea
-            ref={field}
-            rows={4}
-            value={task}
-            placeholder="e.g. Add rate limiting to the login route, with tests"
-            onChange={(e) => setTask(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void submit()
-            }}
-          />
-        </label>
-
-        <div className={`nt-modes nt-modes-${modes.length}`} role="radiogroup" aria-label="How should it be done?">
-          {modes.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              role="radio"
-              aria-checked={mode === m.id}
-              className={`nt-mode${mode === m.id ? ' nt-mode-on' : ''}`}
-              onClick={() => {
-                picked.current = true
-                setMode(m.id)
-              }}
-            >
-              <span className="nt-mode-head">
-                <Icon name={m.icon} size={15} />
-                {m.title}
-              </span>
-              <span className="nt-mode-blurb">{m.blurb}</span>
-            </button>
-          ))}
-        </div>
-
-        {playbooks.length > 0 && (
-          <label className={`nt-playbook${mode === 'playbook' ? ' nt-playbook-on' : ''}`}>
-            <Icon name="playbook" size={15} />
-            <span>Or one of your playbooks</span>
-            <select
-              value={mode === 'playbook' ? playbook : ''}
-              onChange={(e) => {
-                picked.current = true
-                setPlaybook(e.target.value)
-                setMode(e.target.value ? 'playbook' : hasPlan ? 'plan' : 'verified')
-              }}
-            >
-              <option value="">Choose…</option>
-              {playbooks.map((f) => (
-                <option key={f.slug} value={f.slug}>
-                  {f.name}
+          <label className="nt-project" title="The project it is for">
+            <Icon name="folder" size={13} />
+            <select value={project} aria-label="Project" onChange={(e) => setProject(e.target.value)}>
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                  {r.ephemeral ? ' (not added yet)' : ''}
                 </option>
               ))}
             </select>
+            <Icon name="chevron" size={12} />
           </label>
+        </div>
+
+        <Composer
+          id="new-task"
+          value={task}
+          onChange={setTask}
+          fieldRef={field}
+          rows={4}
+          ariaLabel={asGoal ? 'What you want' : 'What should get done'}
+          placeholder={asGoal ? 'e.g. Export a list as a PDF' : 'e.g. Add rate limiting to the login route, with tests'}
+          onSubmit={() => void submit()}
+          end={
+            <span className="nt-hint">
+              <span className="kbd">Ctrl</span> <span className="kbd">Enter</span>
+            </span>
+          }
+        />
+
+        <div className="nt-how">
+          <span className="nt-how-icon">
+            <Icon name={current?.icon ?? 'playbook'} size={15} />
+          </span>
+          <span className="nt-how-text">
+            <b>{current?.title ?? playbooks.find((f) => f.slug === playbook)?.name ?? 'Playbook'}</b>
+            {current && <span> · {current.blurb}</span>}
+          </span>
+          {mode === 'plan' && (
+            <button type="button" className={`nt-goal-chip${goal ? ' nt-goal-chip-on' : ''}`} aria-pressed={goal} onClick={() => setGoal((g) => !g)} title="One of your goals: its own line on the plan and its own card on the board">
+              <Icon name={goal ? 'check' : 'flag'} size={12} strokeWidth={goal ? 3 : 2} /> As a goal
+            </button>
+          )}
+          <button type="button" className="nt-how-more" aria-expanded={more} onClick={() => setMore((m) => !m)}>
+            Other ways <Icon name="chevron" size={12} />
+          </button>
+        </div>
+
+        {more && (
+          <div className="nt-ways" role="radiogroup" aria-label="How should it be done?">
+            {modes.map((m) => (
+              <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} className={`nt-way${mode === m.id ? ' nt-way-on' : ''}`} title={m.blurb} onClick={() => pickMode(m.id)}>
+                <Icon name={m.icon} size={14} /> {m.title}
+              </button>
+            ))}
+            {playbooks.length > 0 && (
+              <label className={`nt-way nt-way-select${mode === 'playbook' ? ' nt-way-on' : ''}`}>
+                <Icon name="playbook" size={14} />
+                <select
+                  value={mode === 'playbook' ? playbook : ''}
+                  aria-label="One of your playbooks"
+                  onChange={(e) => {
+                    picked.current = true
+                    setPlaybook(e.target.value)
+                    setMode(e.target.value ? 'playbook' : hasPlan ? 'plan' : 'verified')
+                  }}
+                >
+                  <option value="">A playbook…</option>
+                  {playbooks.map((f) => (
+                    <option key={f.slug} value={f.slug}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
         )}
 
         {busy && mode === 'plan' && (
@@ -254,17 +295,14 @@ export function NewTaskDialog({ rooms, projectId, onClose, onOpenPlan }: { rooms
             </span>
           </div>
         )}
-        {error && <div className="modal-error">{error}</div>}
+        {error && <ErrorNote text={error} />}
 
         <div className="modal-actions">
-          <span className="nt-hint">
-            <span className="kbd">Ctrl</span> <span className="kbd">Enter</span>
-          </span>
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
             Cancel
           </button>
           <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={busy || !rooms.length}>
-            {busy ? (mode === 'plan' ? 'Placing it…' : 'Starting…') : mode === 'quick' ? 'Start session' : mode === 'plan' ? 'Add to the plan' : 'Review & run'}
+            {busy ? (mode === 'plan' ? 'Placing it…' : 'Starting…') : mode === 'quick' ? 'Start session' : mode === 'plan' ? (goal ? 'Add the goal' : 'Add to the plan') : 'Review & run'}
             {!busy && <Icon name="arrow" size={14} />}
           </button>
         </div>

@@ -1,3 +1,4 @@
+import { Composer as TalkBox } from '../voice/Composer'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react'
 import type { MindStep, MindView } from '../../../shared/mind'
 import { Icon, type IconName } from '../components/Icon'
@@ -460,24 +461,25 @@ function Composer({ sessionId, disabled }: { sessionId: string; disabled: boolea
     if (ok) setText('')
     else setError('Could not queue that note.')
   }
+  // Type or talk: the note reaches the agent after its current step.
   return (
     <div className="mind-composer">
-      <textarea
+      <TalkBox
+        id={`note:${sessionId}`}
         rows={1}
         value={text}
+        onChange={setText}
         disabled={disabled}
-        placeholder={disabled ? 'This session is not running, so it cannot be steered.' : 'Tell it something: a fact, a correction, a different direction…'}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault()
-            void send()
-          }
-        }}
+        enterSends
+        onSubmit={() => void send()}
+        ariaLabel="A note for the agent"
+        placeholder={disabled ? 'It is not running, so it cannot be steered.' : 'Tell it something: a fact, a correction, a new direction…'}
+        end={
+          <button type="button" className="btn btn-primary btn-sm" disabled={disabled || !text.trim()} onClick={() => void send()}>
+            <Icon name="arrow" size={13} /> Send
+          </button>
+        }
       />
-      <button type="button" className="btn btn-primary" disabled={disabled || !text.trim()} onClick={() => void send()}>
-        <Icon name="arrow" size={14} /> Send
-      </button>
       {error && <span className="rd-error">{error}</span>}
     </div>
   )

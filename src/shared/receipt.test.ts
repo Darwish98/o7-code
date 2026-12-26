@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { deriveFloor } from './floor'
 import { fromPattern, PATTERNS } from './patterns'
-import { prDraft } from './receipt'
+import { prDraft, readReceipt } from './receipt'
 import { foldRun, type RunEvent } from './runs'
 
 const NOW = Date.parse('2026-10-24T12:00:00Z')
@@ -45,5 +45,16 @@ describe('a task’s receipt as a pull request', () => {
     expect(d.body).toContain('Not verified by a gate')
     expect(d.body).toContain('| Built by | nova |')
     expect(d.body).not.toContain('Cost')
+  })
+})
+
+describe('a receipt read back for the Ship window', () => {
+  it('gives what was asked and each row, without the table syntax', () => {
+    const body = ['## What was asked', '', 'Rate-limit the login route', '', '## Receipt', '', '| | |', '|---|---|', '| Built by | QA suite |', '| Proof | a \\| b |', '', '<sub>Opened by Agent Ship</sub>'].join('\n')
+    expect(readReceipt(body)).toEqual({ asked: 'Rate-limit the login route', rows: [['Built by', 'QA suite'], ['Proof', 'a | b']] })
+  })
+
+  it('finds nothing in text that is not a receipt', () => {
+    expect(readReceipt('Just a description.')).toEqual({ asked: '', rows: [] })
   })
 })

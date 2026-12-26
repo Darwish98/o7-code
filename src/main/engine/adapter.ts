@@ -169,7 +169,7 @@ export function detectLean(): Promise<LeanFlags> {
 const toolName = (rule: string): string => rule.replace(/\(.*$/s, '')
 
 /** Exported for tests: the exact CLI surface the engine relies on (see
- *  planning/spikes/claude-cli.md). The prompt itself goes over stdin, never argv. */
+ *  planning/notes/claude-cli.md). The prompt itself goes over stdin, never argv. */
 export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN, stableFile?: string): string[] {
   // Streamed, the result is the last line; the lines before it say what the agent does.
   const args = lean.stream ? ['-p', '--output-format', 'stream-json', '--verbose'] : ['-p', '--output-format', 'json']
@@ -195,7 +195,7 @@ export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN, sta
   if (lean.strictMcp && (req.mcpConfig || !req.tools.some((t) => t.startsWith('mcp__')))) args.push('--strict-mcp-config')
   // A read-only step needs no Write/Edit/Task/Web tools. This also holds with a
   // JSON schema: the CLI delivers structured output through its own tool, which
-  // `--tools` leaves in place (measured by scripts/probe-tokens.mjs: ~21.8k ->
+  // `--tools` leaves in place (measured by scripts/checks/probe-tokens.mjs: ~21.8k ->
   // ~9.5k tokens of context per call, output still valid).
   if (lean.tools && req.access === 'read') {
     // `--tools` names built-in tools only; a server's tools come from --mcp-config, found through ToolSearch.
@@ -243,13 +243,24 @@ export const CLAUDE_MISSING = notInstalled('claude', 'Install Claude Code, then 
 /** The Claude sign-in has run out (an expired or revoked login): only the person can sign in again. */
 export const SIGNED_OUT = /failed to authenticate|oauth (session|token)[^.]*(expired|invalid|revoked)|not logged in|please run \/login|invalid api key|authentication_error/i
 
+export const SIGNED_OUT_SAID = 'Your Claude sign-in has expired. Sign in again, then try once more.'
+
+const signedOutHeard = new Set<() => void>()
+/** Called whenever a Claude call fails for an expired sign-in, so the app can offer to sign in again. */
+export function onSignedOut(f: () => void): () => void {
+  signedOutHeard.add(f)
+  return () => signedOutHeard.delete(f)
+}
+
 /**
  * A failure said so a person knows what to do. An expired sign-in is the one that needs them: nothing in
  * Agent Ship can fix it, and the raw message ("OAuth session expired and could not be refreshed") does not
- * say how.
+ * say how. Anyone listening (the app's sign-in bar) hears of it too.
  */
 export function plainError(raw: string): string {
-  return SIGNED_OUT.test(raw) ? 'Your Claude sign-in has expired. Run claude in a terminal, sign in again, then try once more.' : raw
+  if (!SIGNED_OUT.test(raw)) return raw
+  signedOutHeard.forEach((f) => f())
+  return SIGNED_OUT_SAID
 }
 
 export function killTree(pid: number | undefined): void {

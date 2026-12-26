@@ -82,7 +82,7 @@ describe('hook event server', () => {
 
   it('still receives events from the REAL hook bridge (it must not be caught by the browser defences)', async () => {
     const { port, events } = await boot()
-    const bridge = path.resolve(import.meta.dirname, '../../hooks/bridge.js')
+    const bridge = path.resolve(import.meta.dirname, '../bridge/bridge.js')
     const payload = JSON.stringify({ session_id: 'real-1', hook_event_name: 'PreToolUse', tool_name: 'Write', cwd: process.cwd() })
     // Async: this process hosts the server, so a synchronous spawn would block it from answering.
     const child = spawn(process.execPath, [bridge], { env: { ...process.env, AGENT_SHIP_PORT: String(port) } })
@@ -107,7 +107,7 @@ describe('hook event server', () => {
     await new Promise((r) => (server!.listening ? r(null) : server!.once('listening', () => r(null))))
     const run = (payload: object): Promise<{ code: number | null; out: string }> =>
       new Promise((resolve) => {
-        const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../../hooks/bridge.js')], { env: { ...process.env, AGENT_SHIP_PORT: String(port) } })
+        const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../bridge/bridge.js')], { env: { ...process.env, AGENT_SHIP_PORT: String(port) } })
         let out = ''
         child.stdout.on('data', (d) => (out += d))
         child.on('exit', (code) => resolve({ code, out }))
@@ -140,7 +140,7 @@ describe('hook event server', () => {
     await new Promise((r) => (server!.listening ? r(null) : server!.once('listening', () => r(null))))
     const run = (tool: string): Promise<string> =>
       new Promise((resolve) => {
-        const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../../hooks/bridge.js')], { env: { ...process.env, AGENT_SHIP_PORT: String(port) } })
+        const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../bridge/bridge.js')], { env: { ...process.env, AGENT_SHIP_PORT: String(port) } })
         let out = ''
         child.stdout.on('data', (d) => (out += d))
         child.on('exit', () => resolve(out))
@@ -163,7 +163,7 @@ describe('hook event server', () => {
       () => new Promise((r) => (release = r))
     )
     await new Promise((r) => (server!.listening ? r(null) : server!.once('listening', () => r(null))))
-    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../../hooks/bridge.js')], { env: { ...process.env, AGENT_SHIP_PORT: String(port) } })
+    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../bridge/bridge.js')], { env: { ...process.env, AGENT_SHIP_PORT: String(port) } })
     let out = ''
     child.stdout.on('data', (d) => (out += d))
     const exited = new Promise<number | null>((r) => child.on('exit', r))
@@ -188,7 +188,7 @@ describe('hook event server', () => {
       abandoned
     )
     await new Promise((r) => (server!.listening ? r(null) : server!.once('listening', () => r(null))))
-    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../../hooks/bridge.js')], { env: { ...process.env, AGENT_SHIP_PORT: String(port) } })
+    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../bridge/bridge.js')], { env: { ...process.env, AGENT_SHIP_PORT: String(port) } })
     child.stdin.end(JSON.stringify({ session_id: 'gone', hook_event_name: 'PreToolUse', tool_name: 'Bash' }))
     await new Promise((r) => setTimeout(r, 800))
     child.kill()
@@ -198,7 +198,7 @@ describe('hook event server', () => {
 
   it('the bridge exits 0 and does not hang when the app is not running', () => {
     const t0 = Date.now()
-    const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../hooks/bridge.js')], {
+    const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../bridge/bridge.js')], {
       input: '{}', env: { ...process.env, AGENT_SHIP_PORT: '1' }, encoding: 'utf8'
     })
     expect(r.status).toBe(0)

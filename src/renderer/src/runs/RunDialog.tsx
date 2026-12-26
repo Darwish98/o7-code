@@ -5,6 +5,8 @@ import { allowedMcp, DEFAULT_PRIVACY } from '../../../shared/privacy'
 import { formatUsd } from '../../../shared/runs'
 import type { Blueprint } from '../../../shared/schema'
 import { useRuns } from './RunsProvider'
+import { Icon, type IconName } from '../components/Icon'
+import { Composer as TalkBox } from '../voice/Composer'
 import { MONEY } from '../../../../config/limits'
 
 /** What a run may spend unless the person says otherwise. */
@@ -16,6 +18,56 @@ export interface RunTarget {
   slug: string
   /** Pre-fills matching input fields; still editable, still requires Start. */
   initialInputs?: Record<string, string>
+}
+
+interface StepTile {
+  icon: IconName
+  label: string
+  /** Two or three words. */
+  tag: string
+  /** The exact sentence, on hover. */
+  full: string
+  warn?: boolean
+}
+
+/** What will run, one tile per step, from the flow file on disk. */
+function stepsOf(summary: ReturnType<typeof summarizeRun>, privacy: typeof DEFAULT_PRIVACY): StepTile[] {
+  const out: StepTile[] = []
+  for (const p of summary.parallel) {
+    const then =
+      p.strategy === 'best'
+        ? 'a judge agent reads every passing branch and keeps the best; the other branches are deleted'
+        : p.strategy === 'first'
+          ? 'keeps the first to pass and stops the rest'
+          : p.strategy === 'quorum'
+            ? `continues once ${p.quorum} pass and stops the rest`
+            : 'waits for all of them'
+    out.push({ icon: 'split', label: p.label, tag: `${p.copies} copies`, full: `Runs ${p.copies} copies of ${p.steps.join(' → ') || 'its chain'} (at most 4 at a time, each in its own branch), then ${then}.` })
+  }
+  for (const a of summary.agents) {
+    const tools = allowedMcp(a.mcp, privacy)
+    const where = a.ownBranch ? ', in its own git branch (your checkout is untouched)' : a.inScratch ? ", in the merge step's scratch copy (your checkout is untouched)" : a.edits ? ', directly in the working directory it is given' : ''
+    out.push({
+      icon: a.edits ? 'pencil' : 'eye',
+      label: a.label,
+      tag: [a.edits ? (a.ownBranch ? 'edits a branch' : 'edits') : 'reads', a.model !== 'default' ? a.model : ''].filter(Boolean).join(' · '),
+      full:
+        `${a.edits ? 'Can modify files' : 'Read-only'}${where}${a.model !== 'default' ? ` · ${a.model}` : ''}.` +
+        (a.brain ? " With Agent Ship's brain: test first, verify before done, ask when stuck, learn from mistakes; edits that switch tests off are refused." : '') +
+        (tools.length ? ` Tools: ${tools.map((m) => MCP_CATALOG[m as McpId]?.label ?? m).join(', ')} (via npx, downloaded on first use).` : '')
+    })
+  }
+  for (const g of summary.questionGates) out.push({ icon: 'user', label: g, tag: 'if it asks', full: 'Pauses only if the builder asks you a question; your answer goes back to it.' })
+  for (const r of summary.reviewers)
+    out.push({ icon: 'check', label: r.label, tag: `reviews · ${r.maxRetries}×`, full: `A separate, read-only agent${r.model !== 'default' ? ` (${r.model})` : ''} reviews the work before it merges; what it rejects goes back to the builder, up to ${r.maxRetries} time${r.maxRetries === 1 ? '' : 's'}.` })
+  for (const c of summary.commands) out.push({ icon: 'terminal', label: c.label, tag: c.command || '(empty command)', full: `Runs ${c.command || '(empty command)'} on your machine.` })
+  for (const m of summary.merges)
+    out.push({ icon: 'merge', label: m.label, tag: `into ${m.base || '?'} · scratch`, full: `Merges the branch into ${m.base || '(no branch set)'} in a scratch copy${m.agentOnConflict ? '; an agent resolves conflicts if there are any' : ''}. Nothing in your checkout changes yet.` })
+  for (const l of summary.lands) out.push({ icon: 'flag', label: l.label, tag: `moves ${l.base || '?'}`, full: `Moves your ${l.base || '(no branch set)'} branch to the result that was just tested. This changes your repository.`, warn: true })
+  for (const g of summary.humanGates) out.push({ icon: 'pause', label: g, tag: 'waits for you', full: 'Pauses for your approval.' })
+  for (const g of summary.agentGates)
+    out.push({ icon: 'retry', label: g.label, tag: `up to ${g.maxRetries}×`, full: `An agent judges whether to continue, up to ${g.maxRetries} time${g.maxRetries === 1 ? '' : 's'} (its loop cap)${g.maxUsd !== null ? `, at most ${formatUsd(g.maxUsd)} each time` : ''}.` })
+  return out
 }
 
 /** The last thing between a click and real spending. It states, from the file
@@ -99,83 +151,25 @@ export function RunDialog({ target, onClose }: { target: RunTarget; onClose: () 
 
         {bp && summary && (
           <>
-            <div className="rdlg-plan">
-              <h4>This run will</h4>
-              <ul>
-                {summary.parallel.map((p, i) => (
-                  <li key={`p${i}`}>
-                    <strong>{p.label}</strong>: runs <strong>{p.copies} copies</strong> of {p.steps.join(' → ') || 'its chain'} (at most 4 at a
-                    time, each in its own branch), then{' '}
-                    {p.strategy === 'best'
-                      ? 'a judge agent reads every passing branch and keeps the best; the other branches are deleted'
-                      : p.strategy === 'first'
-                        ? 'keeps the first to pass and stops the rest'
-                        : p.strategy === 'quorum'
-                          ? `continues once ${p.quorum} pass and stops the rest`
-                          : 'waits for all of them'}
-                  </li>
-                ))}
-                {summary.agents.map((a, i) => (
-                  <li key={i}>
-                    <strong>{a.label}</strong>: {a.edits ? 'can modify files' : 'read-only'}
-                    {a.ownBranch
-                      ? ', in its own git branch (your checkout is untouched)'
-                      : a.inScratch
-                        ? ", in the merge step's scratch copy (your checkout is untouched)"
-                        : a.edits
-                          ? ', directly in the working directory it is given'
-                          : ''}
-                    {a.model !== 'default' ? ` · ${a.model}` : ''}
-                    {a.brain && ". With Agent Ship's brain: test first, verify before done, ask when stuck, learn from mistakes; edits that switch tests off are refused"}
-                    {allowedMcp(a.mcp, privacy).length > 0 && `. Tools: ${allowedMcp(a.mcp, privacy).map((m) => MCP_CATALOG[m as McpId]?.label ?? m).join(', ')} (via npx, downloaded on first use)`}
-                  </li>
-                ))}
-                {summary.questionGates.map((g, i) => (
-                  <li key={`q${i}`}>
-                    <strong>{g}</strong>: pauses only if the builder asks you a question; your answer goes back to it
-                  </li>
-                ))}
-                {summary.reviewers.map((r, i) => (
-                  <li key={`r${i}`}>
-                    <strong>{r.label}</strong>: a separate, read-only agent{r.model !== 'default' ? ` (${r.model})` : ''} reviews the work before it merges; what it rejects goes
-                    back to the builder, up to {r.maxRetries} time{r.maxRetries === 1 ? '' : 's'}
-                  </li>
-                ))}
-                {summary.commands.map((c, i) => (
-                  <li key={`c${i}`}>
-                    <strong>{c.label}</strong>: runs <code>{c.command || '(empty command)'}</code> on your machine
-                  </li>
-                ))}
-                {summary.merges.map((m, i) => (
-                  <li key={`m${i}`}>
-                    <strong>{m.label}</strong>: merges the branch into <code>{m.base || '(no branch set)'}</code> in a scratch copy
-                    {m.agentOnConflict ? '; an agent resolves conflicts if there are any' : ''}. Nothing in your checkout changes yet.
-                  </li>
-                ))}
-                {summary.lands.map((l, i) => (
-                  <li key={`l${i}`}>
-                    <strong>{l.label}</strong>: <strong>moves your <code>{l.base || '(no branch set)'}</code> branch</strong> to the result that was just
-                    tested. This changes your repository.
-                  </li>
-                ))}
-                {summary.humanGates.map((g, i) => (
-                  <li key={`h${i}`}>
-                    <strong>{g}</strong>: pauses for your approval
-                  </li>
-                ))}
-                {summary.agentGates.map((g, i) => (
-                  <li key={`ag${i}`}>
-                    <strong>{g.label}</strong>: an agent judges whether to continue, up to <strong>{g.maxRetries}</strong> time
-                    {g.maxRetries === 1 ? '' : 's'} (its loop cap){g.maxUsd !== null ? `, at most ${formatUsd(g.maxUsd)} each time` : ''}
-                  </li>
-                ))}
-                <li>
-                  Spends at most <strong>{effectiveLimit !== null ? formatUsd(effectiveLimit) : 'unbounded'}</strong>: the run stops when it reaches
-                  your limit below. The CLI checks it after each model call, so a step may exceed it by one call.
+            {/* Every step, at a glance; the exact sentence about each is on hover. What changes your repository is said in words. */}
+            <ul className="rdlg-steps" aria-label="This run will">
+              {stepsOf(summary, privacy).map((t, i) => (
+                <li key={i} className={`rdlg-step${t.warn ? ' rdlg-step-warn' : ''}`} title={t.full}>
+                  <Icon name={t.icon} size={15} />
+                  <b>{t.label}</b>
+                  <span>{t.tag}</span>
                 </li>
-                {summary.merges.length === 0 && summary.lands.length === 0 && <li>Merges nothing. The result is a branch you review and land yourself.</li>}
-              </ul>
-            </div>
+              ))}
+            </ul>
+            {summary.lands.length > 0 ? (
+              <p className="rdlg-safe rdlg-safe-warn">
+                <Icon name="alert" size={13} /> Moves your <code>{summary.lands[0].base || 'base'}</code> branch to the tested result
+              </p>
+            ) : (
+              <p className="rdlg-safe" title="Every edit happens in its own branch or a scratch copy.">
+                <Icon name="shield" size={13} /> Your checkout is untouched{summary.merges.length === 0 ? ' · you land the result yourself' : ''}
+              </p>
+            )}
 
             {reasons.length > 0 ? (
               <div className="modal-error">
@@ -191,11 +185,17 @@ export function RunDialog({ target, onClose }: { target: RunTarget; onClose: () 
                 {bp.inputs.map((input) => (
                   <label className="modal-field" key={input.name}>
                     {input.label || input.name}
-                    <textarea
-                      rows={input.name === 'test' || input.name === 'base' ? 1 : 3}
-                      value={inputs[input.name] ?? ''}
-                      onChange={(e) => setInputs((prev) => ({ ...prev, [input.name]: e.target.value }))}
-                    />
+                    {input.name === 'test' || input.name === 'base' ? (
+                      <input value={inputs[input.name] ?? ''} spellCheck={false} onChange={(e) => setInputs((prev) => ({ ...prev, [input.name]: e.target.value }))} />
+                    ) : (
+                      <TalkBox
+                        id={`run:${input.name}`}
+                        rows={3}
+                        value={inputs[input.name] ?? ''}
+                        onChange={(next) => setInputs((prev) => ({ ...prev, [input.name]: typeof next === 'function' ? next(prev[input.name] ?? '') : next }))}
+                        onSubmit={() => void go()}
+                      />
+                    )}
                     {input.name === 'test' && toolCheck && !toolCheck.found && (
                       <span className="modal-error">
                         &quot;{toolCheck.tool}&quot; was not found on this machine, so the tests cannot run. Install it, or change this command.
@@ -204,10 +204,12 @@ export function RunDialog({ target, onClose }: { target: RunTarget; onClose: () 
                   </label>
                 ))}
                 {worstCase !== null && (
-                  <label className="modal-field">
-                    Stop the run after spending (USD)
-                    <input type="number" min={MIN_LIMIT_USD} step="0.5" value={limit} onChange={(e) => setLimit(e.target.value)} />
-                    <span className="rd-note">A hard stop for the whole run: it ends, with whatever it has landed so far, once it has spent this much.</span>
+                  <label
+                    className="rdlg-limit"
+                    title={`Spends at most ${effectiveLimit !== null ? formatUsd(effectiveLimit) : 'what you set'}. A hard stop for the whole run: it ends, with whatever it has landed so far, once it has spent this much. The CLI checks it after each model call, so a step may go over by one call.`}
+                  >
+                    <Icon name="receipt" size={14} /> Stops at <span className="rdlg-usd">$</span>
+                    <input type="number" min={MIN_LIMIT_USD} step="0.5" value={limit} onChange={(e) => setLimit(e.target.value)} aria-label="Stop the run after spending (USD)" />
                   </label>
                 )}
               </>

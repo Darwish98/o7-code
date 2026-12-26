@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RESET_MARGIN_MS, UNKNOWN_RESET_MS, usageLimitReset } from './usageLimit'
+import { RESET_MARGIN_MS, UNKNOWN_RESET_MS, codexUsageFromServer, usageLimitReset } from './usageLimit'
 
 // 6 Nov 2026, 10:00 in Stockholm (UTC+1 in November).
 const NOW = Date.UTC(2026, 10, 6, 9, 0)
@@ -34,5 +34,20 @@ describe('reading when the usage limit resets', () => {
     expect(usageLimitReset('"Builder" hit its dollar limit.', NOW)).toBeNull()
     expect(usageLimitReset('Tests failed', NOW)).toBeNull()
     expect(usageLimitReset('', NOW)).toBeNull()
+  })
+})
+
+describe("Codex's plan, as its app-server reports it", () => {
+  it('reads a free plan’s month window, with the reset in ms', () => {
+    const u = codexUsageFromServer(
+      { rateLimits: { primary: { usedPercent: 50, windowDurationMins: 43200, resetsAt: 1798361008 }, secondary: null, planType: 'free', rateLimitReachedType: null } },
+      1
+    )
+    expect(u).toEqual({ windows: [{ used: 0.5, resetsAt: 1798361008000, status: 'allowed', label: 'Month', minutes: 43200 }], at: 1, plan: 'free' })
+  })
+
+  it('says nothing when it reports no limits', () => {
+    expect(codexUsageFromServer({ rateLimits: null }, 1)).toBeNull()
+    expect(codexUsageFromServer(null, 1)).toBeNull()
   })
 })

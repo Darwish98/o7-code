@@ -177,7 +177,7 @@ describe('run engine', () => {
     await engine.whenDone(r.runId)
     const v = finalView(events)
     expect(v.status).toBe('failed')
-    expect(v.reason).toMatch(/still failing after 2 attempts/)
+    expect(v.reason).toMatch(/still failed after 2 tries/)
     expect(fake.reqs.filter((q) => q.access === 'edit')).toHaveLength(2) // first try + 1 retry
     // No reviewer ran.
     expect(v.nodes.review.state).toBe('idle')
@@ -353,7 +353,7 @@ describe('run engine', () => {
       await engine.whenDone(r.runId)
       const v = finalView(events)
       expect(v.status).toBe('failed')
-      expect(v.reason).toBe('Gate "Plan done?" still failing after 3 attempts (retry cap 2).')
+      expect(v.reason).toBe('"Plan done?" still failed after 3 tries, the most it may try.')
     })
 
     it('never treats a missing or malformed answer as "done" (fails safe, does not crash)', async () => {

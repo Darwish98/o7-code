@@ -1,14 +1,34 @@
+import { ErrorNote } from '../components/SignIn'
+import { InterviewerPip } from './InterviewerPip'
+import { Composer } from '../voice/Composer'
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { PLAN_TEMPLATE } from '../../../shared/planTemplate'
 import { OptionPreview } from './OptionPreview'
 import { AssumptionList } from './AssumptionList'
-import { Pip } from '../components/Pip'
 import { Icon } from '../components/Icon'
 import { guessesOf, type AssumptionChange, type InterviewOption, type InterviewState, type PackageFile, type SectionState } from '../../../shared/interview'
 
 type Phase = 'intro' | 'chat' | 'preview'
 
 const STATUS_LABEL: Record<SectionState['status'], string> = { empty: 'Not yet', partial: 'In progress', ready: 'Settled' }
+
+/** The plan's documents, named for what they hold rather than their file names. */
+const DOC_LABEL: Record<string, string> = { overview: 'What it is', direction: 'How it looks and feels', design: 'How it is built', plan: 'The tasks' }
+
+/** A part's name in plain words; the plan files keep their own headings. */
+const PART_LABEL: Record<string, string> = {
+  'Non-goals': 'Not doing',
+  'Done when': 'Finished when',
+  Roadmap: 'Phases',
+  Assumptions: 'Guesses to confirm',
+  'Signature moments': 'Moments people remember',
+  'First minute': 'The first minute',
+  Stack: 'Tools and tech',
+  Constraints: 'Limits',
+  Items: 'Tasks',
+  'Not part of this build loop': 'Left for you to do'
+}
+const partName = (title: string): string => PART_LABEL[title] ?? title
 
 /**
  * The planning interview: an agent interviews the person, a "plan so far"
@@ -21,7 +41,8 @@ export function InterviewPane({
   projectName,
   onBusy,
   onWritten,
-  onClose
+  onClose,
+  onPhase
 }: {
   projectId: string
   projectName: string
@@ -29,10 +50,14 @@ export function InterviewPane({
   onBusy: (busy: boolean) => void
   onWritten: () => void
   onClose: () => void
+  /** Which step of the journey this is: describing, picking, or looking at the plan before it is written. */
+  onPhase?: (phase: Phase) => void
 }): JSX.Element {
   const [phase, setPhase] = useState<Phase>('intro')
   const [idea, setIdea] = useState('')
   const [st, setSt] = useState<InterviewState | null>(null)
+  const planned = Boolean(st?.planned)
+  useEffect(() => onPhase?.(phase === 'chat' && planned ? 'preview' : phase), [phase, planned, onPhase])
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState(false)
   /** The lead planner's closing pass is running: it takes minutes, not seconds, so say what it is doing. */
@@ -43,6 +68,8 @@ export function InterviewPane({
   const [existing, setExisting] = useState<string[]>([])
   const idRef = useRef<string | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
+  const ideaRef = useRef<HTMLTextAreaElement>(null)
+  const answerRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => onBusy(pending), [pending, onBusy])
   /** What the interviewer is doing this moment, as it streams in. */
@@ -160,68 +187,76 @@ export function InterviewPane({
 
   if (phase === 'intro') {
     return (
-      <>
-        <p className="rd-note">
-          Three concepts to pick from, then one question at a time, until {projectName} has a full plan. Usually $1 to $3 of work at API prices; it stops at $8. Nothing is written until you approve it.
-        </p>
-        <label className="modal-field">
-          What do you want to build?
-          <textarea rows={4} autoFocus placeholder="As rough as you like. e.g. A tool that tells me which of my branches are safe to delete." value={idea} onChange={(e) => setIdea(e.target.value)} />
-        </label>
-        <div className="modal-actions">
-          <button type="button" className="btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => void begin()}>
-            Start the interview
-          </button>
+      <div className="ivh">
+        <p className="ivh-kicker">1 · Describe it</p>
+        <h2>Say what you want, in your own words.</h2>
+        <p className="ivh-lead">No prompt craft. Agent Ship asks one question at a time and writes every answer down, so the builders never guess in silence.</p>
+        <div className="ivh-field">
+          <span id="ivh-idea-label">What do you want {projectName} to be?</span>
+          <Composer id={`idea:${projectId}`} value={idea} onChange={setIdea} fieldRef={ideaRef} rows={4} autoFocus ariaLabel={`What do you want ${projectName} to be?`} placeholder="As rough as you like. e.g. A to-do list that feels like a paper notebook." />
         </div>
-      </>
+        <div className="ivh-go">
+          <button type="button" className="btn btn-primary btn-lg" disabled={!idea.trim()} onClick={() => void begin()}>
+            Start the interview <Icon name="arrow" size={15} />
+          </button>
+          <span>Usually $1 to $3 of your usage, never more than $8. Nothing is written until you approve it.</span>
+        </div>
+      </div>
     )
   }
 
   if (phase === 'preview' && preview) {
     return (
       <>
-        <p className="rd-note">This is exactly what will be written to the project. Nothing has been saved yet.</p>
+        <div className="ivr-head">
+          <p className="ivh-kicker">3 · Your plan</p>
+          <h2>Read it over, then save it.</h2>
+          <p className="ivh-lead">This is exactly what goes into the project. Nothing is saved, and nothing is built, until you say so.</p>
+        </div>
         {preview.warnings.length > 0 && (
           <div className="iv-warn">
-            <strong>Not settled:</strong>
+            <strong>Still open:</strong>
             <ul>
               {preview.warnings.map((w) => (
                 <li key={w}>{w}</li>
               ))}
             </ul>
-            These are marked in the files. You can go back and keep talking, or write them as they are.
+            They are marked in the plan. Go back and keep talking, or save it as it is.
           </div>
         )}
-        <div className="iv-files">
-          {preview.files.map((f) => (
-            <details key={f.path} open={f.path.endsWith('PLAN.md')}>
-              <summary>
-                <code>{f.path}</code>
-              </summary>
-              <pre>{f.content}</pre>
-            </details>
-          ))}
+        <div className="ivr-files">
+          {preview.files.map((f) => {
+            const doc = /(OVERVIEW|DIRECTION|DESIGN|PLAN)\.md$/i.exec(f.path)?.[1]?.toLowerCase()
+            return (
+              <details key={f.path} className="ivr-file" open={f.path.endsWith('PLAN.md')}>
+                <summary>
+                  <Icon name="file" size={14} />
+                  <strong>{(doc && DOC_LABEL[doc]) || f.path}</strong>
+                  <code>{f.path}</code>
+                  <Icon name="chevron" size={12} className="iv-doc-chev" />
+                </summary>
+                <div className="ivr-body">{f.content.replace(/^#+\s*/gm, '').replace(/\*\*/g, '')}</div>
+              </details>
+            )
+          })}
         </div>
         {existing.length > 0 && (
           <div className="modal-error">
             {existing.join(', ')} already {existing.length === 1 ? 'exists' : 'exist'} in this project. Writing replaces {existing.length === 1 ? 'it' : 'them'}.
           </div>
         )}
-        {error && <div className="modal-error">{error}</div>}
+        {error && <ErrorNote text={error} />}
         <div className="modal-actions">
           <button type="button" className="btn" disabled={pending} onClick={() => setPhase('chat')}>
             Back to the interview
           </button>
           {existing.length > 0 ? (
             <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void write(true)}>
-              Replace and write
+              Replace and save
             </button>
           ) : (
             <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void write(false)}>
-              {pending ? 'Writing…' : 'Write these files'}
+              {pending ? 'Saving…' : 'Save the plan'}
             </button>
           )}
         </div>
@@ -252,7 +287,6 @@ export function InterviewPane({
             ))}
             {pending && (
               <div className="iv-msg iv-agent iv-thinking" role="status" aria-live="polite">
-                <Pip state="working" size={34} />
                 <span className="iv-doing">
                   <span key={doing} className="iv-doing-line">
                     {doing || (planning ? 'The lead planner is laying out the build' : 'Thinking it over')}
@@ -283,57 +317,69 @@ export function InterviewPane({
               ))}
             </div>
           )}
-          <div className={`iv-compose${canAnswer ? '' : ' iv-compose-off'}`}>
-            <textarea
-              className="iv-input"
-              rows={2}
-              aria-label="Your answer"
-              placeholder={ended ? 'This interview has ended.' : options.length ? 'Or say it in your own words…' : 'Your answer…'}
-              value={draft}
-              disabled={!canAnswer}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void send(draft)
-              }}
-            />
-            <button type="button" className="btn btn-primary btn-sm iv-send" disabled={!canAnswer || !draft.trim()} onClick={() => void send(draft)} title="Send (Ctrl+Enter)">
-              <Icon name="arrow" size={13} /> Send
-            </button>
+          <div className="iv-seat">
+          <InterviewerPip owner={`answer:${projectId}`} pending={pending} doing={planning ? 'Laying out the build' : ''} draft={draft} asked={st?.messages.filter((m) => m.role === 'agent').length ?? 0} ended={ended} />
+          <Composer
+            id={`answer:${projectId}`}
+            value={draft}
+            onChange={setDraft}
+            fieldRef={answerRef}
+            rows={2}
+            disabled={!canAnswer}
+            ariaLabel="Your answer"
+            placeholder={ended ? 'This interview has ended.' : options.length ? 'Or say it in your own words…' : 'Your answer…'}
+            onSubmit={() => void send(draft)}
+            end={
+              <button type="button" className="btn btn-primary btn-sm iv-send" disabled={!canAnswer || !draft.trim()} onClick={() => void send(draft)} title="Send (Ctrl+Enter)">
+                <Icon name="arrow" size={13} /> Send
+              </button>
+            }
+          />
           </div>
         </div>
 
-        <div className="iv-plan" aria-label="Plan so far">
-          <div className="iv-meter" title="Required sections settled">
+        <div className="iv-plan" aria-label="Your plan so far">
+          <h3 className="iv-plan-title">Your plan so far</h3>
+          <div className="iv-meter" title="Parts of the plan settled">
             <div className="iv-meter-fill" style={{ width: `${Math.round((st?.readiness ?? 0) * 100)}%` }} />
           </div>
           <div className="iv-meter-label">
-            {st?.buildable ? 'Buildable: every required section is settled' : `${readyCount} of ${required.length} required sections settled`}
-            {st ? ` · $${st.spentUsd.toFixed(2)} of $${st.capUsd.toFixed(2)}` : ''}
+            {st?.buildable ? 'Ready to build: every part is settled' : `${readyCount} of ${required.length} parts settled`}
+            {st ? <span title="What this interview has used so far, at API prices">{` · $${st.spentUsd.toFixed(2)} used`}</span> : ''}
           </div>
           {st?.planned && assumptionList}
-          {PLAN_TEMPLATE.map((doc) => (
-            <div key={doc.id} className="iv-doc">
-              <h4>{doc.title}</h4>
+          {PLAN_TEMPLATE.filter((doc) => st?.sections.some((x) => x.doc === doc.id && (x.content || editing?.key === x.key))).map((doc) => {
+            const mine = (st?.sections ?? []).filter((x) => x.doc === doc.id)
+            const settled = mine.filter((x) => x.status === 'ready').length
+            // A document whose every part is settled folds to one line; open it to read or edit.
+            const done = mine.every((x) => !x.required || x.status === 'ready') && !mine.some((x) => editing?.key === x.key)
+            return (
+            <details key={`${doc.id}:${done}`} className="iv-doc" open={!done}>
+              <summary className="iv-doc-head">
+                <h4>{DOC_LABEL[doc.id] ?? doc.title}</h4>
+                <span>{done ? `${settled} settled` : `${settled} of ${mine.length} settled`}</span>
+                <Icon name="chevron" size={12} className="iv-doc-chev" />
+              </summary>
               {st?.sections
-                .filter((s) => s.doc === doc.id)
-                .map((s) => (
-                  <div key={s.key} className={`iv-sec iv-${s.status}`}>
+                .filter((x) => x.doc === doc.id && (x.content || editing?.key === x.key))
+                .map((x) => (
+                  <div key={x.key} className={`iv-sec iv-${x.status}`}>
                     <div className="iv-sec-head">
                       <span className="iv-dot" aria-hidden />
                       <span className="iv-sec-title">
-                        {s.title}
-                        {s.required ? '' : ' (optional)'}
+                        {partName(x.title)}
+                        {x.required ? '' : ' (optional)'}
                       </span>
-                      <span className="iv-sec-status">{s.edited ? 'Yours' : STATUS_LABEL[s.status]}</span>
-                      {!ended && editing?.key !== s.key && (
-                        <button type="button" className="iv-edit" disabled={pending} onClick={() => setEditing({ key: s.key, text: s.content })}>
+                      <span className="iv-sec-status">{x.edited ? 'Yours' : STATUS_LABEL[x.status]}</span>
+                      {!ended && editing?.key !== x.key && (
+                        <button type="button" className="iv-edit" disabled={pending} onClick={() => setEditing({ key: x.key, text: x.content })}>
                           Edit
                         </button>
                       )}
                     </div>
-                    {editing?.key === s.key ? (
+                    {editing?.key === x.key ? (
                       <div className="iv-editor">
-                        <textarea rows={5} value={editing.text} onChange={(e) => setEditing({ key: s.key, text: e.target.value })} />
+                        <textarea rows={5} value={editing.text} onChange={(e) => setEditing({ key: x.key, text: e.target.value })} />
                         <div className="iv-editor-actions">
                           <button type="button" className="btn" onClick={() => setEditing(null)}>
                             Cancel
@@ -344,24 +390,45 @@ export function InterviewPane({
                         </div>
                       </div>
                     ) : (
-                      s.content && <div className="iv-sec-body">{s.content}</div>
+                      x.content && <div className="iv-sec-body">{x.content}</div>
                     )}
                   </div>
                 ))}
-            </div>
-          ))}
+            </details>
+            )
+          })}
+          {(() => {
+            const left = (st?.sections ?? []).filter((x) => !x.content && editing?.key !== x.key)
+            if (!left.length) return null
+            return (
+              <details className="iv-left">
+                <summary>
+                  {(() => {
+                    const need = left.filter((x) => x.required).length
+                    const extra = left.length - need
+                    return need ? `${need} part${need === 1 ? '' : 's'} not started yet${extra ? ` · ${extra} optional` : ''}` : `${extra} optional part${extra === 1 ? '' : 's'} left`
+                  })()}
+                  <span>{left.some((x) => x.required) ? 'The interview asks about these, or write one yourself' : 'Not needed to build. Write one in if you like'}</span>
+                </summary>
+                <p className="iv-open">
+                  {left.map((x) => (
+                    <button key={x.key} type="button" className="iv-open-chip" disabled={pending || ended} title="Write this part yourself" onClick={() => setEditing({ key: x.key, text: '' })}>
+                      {partName(x.title)}
+                    </button>
+                  ))}
+                </p>
+              </details>
+            )
+          })()}
           {!st?.planned && assumptionList}
         </div>
       </div>
 
-      {error && <div className="modal-error">{error}</div>}
+      {error && <ErrorNote text={error} />}
       <div className="modal-actions">
-        <button type="button" className="btn" disabled={pending} onClick={onClose} title="Closing ends the interview; nothing is written.">
-          Close
-        </button>
-        {!ended && (
+        {!ended && !st?.buildable && (
           <button type="button" className="btn" disabled={pending || !st?.turns} onClick={() => void enough()} title="The interviewer fills every remaining gap and marks what it assumed.">
-            Enough, fill in the rest
+            Write the rest for me
           </button>
         )}
         {(st?.buildable || ended) && (

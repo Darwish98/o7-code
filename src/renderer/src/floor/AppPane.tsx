@@ -82,7 +82,8 @@ export function AppPane({
   radius,
   onHoverTasks,
   onPlanChanged,
-  onClose
+  onClose,
+  closable = true
 }: {
   projectId: string
   tasks: PlanTask[]
@@ -93,6 +94,8 @@ export function AppPane({
   onHoverTasks: (ids: string[]) => void
   onPlanChanged: () => void
   onClose: () => void
+  /** False on Preview's own screen, whose header already closes it. */
+  closable?: boolean
 }): JSX.Element {
   const frame = useRef<HTMLIFrameElement>(null)
   const [url, setUrl] = useState('')
@@ -419,23 +422,25 @@ export function AppPane({
           {url ? new URL(url).host : error ? 'Not running' : 'Starting your app…'}
         </span>
         {url && via && (
-          <span className="ap-via" title={via === 'Vite' ? 'X-ray knows which line, and which task, made each part' : 'X-ray finds each part in the code from what the app says about it, then the task that wrote it'}>
+          <span className="ap-via" title={via === 'Vite' ? 'Agent Ship knows which line, and which task, made each part' : 'Agent Ship finds each part in the code from what the app says about it, then the task that wrote it'}>
             {via}
           </span>
         )}
-        <button type="button" className={`btn btn-sm${xray ? ' ap-on' : ''}`} aria-pressed={xray} title="Point at any part of the app to see why it is there" onClick={() => setXray((x) => !x)}>
-          <Icon name="search" size={13} /> X-ray
+        <button type="button" className={`btn btn-sm${xray ? ' ap-on' : ''}`} aria-pressed={xray} title="Point at any part of your app to see why it is there, and click it to ask for a change" onClick={() => setXray((x) => !x)}>
+          <Icon name="pencil" size={13} /> Pick a part
         </button>
         <button type="button" className="btn btn-sm btn-ghost" aria-label="Reload the app" title="Reload" disabled={!url} onClick={() => frame.current && url && (frame.current.src = url)}>
           <Icon name="retry" size={13} />
         </button>
-        <button type="button" className="btn btn-sm btn-ghost" aria-label="Close the app" title="Close" onClick={onClose}>
-          <Icon name="x" size={13} />
-        </button>
+        {closable && (
+          <button type="button" className="btn btn-sm btn-ghost" aria-label="Close the app" title="Close" onClick={onClose}>
+            <Icon name="x" size={13} />
+          </button>
+        )}
       </header>
       {xray && systems.length > 0 && (
         <div className="ap-systems" role="group" aria-label="Running every frame">
-          <span className="ap-systems-label" title="The app's own code that takes a real share of the time, sampled while X-ray is on">
+          <span className="ap-systems-label" title="The app's own code that takes a real share of the time, sampled while Pick a part is on">
             <Icon name="zap" size={12} /> Every frame
           </span>
           {systems.map((x) => (
@@ -493,7 +498,7 @@ export function AppPane({
           {recipeNote && <p className="ap-hint">{recipeNote}</p>}
         </div>
       ) : url ? (
-        <iframe ref={frame} className="ap-frame" src={url} title="Your app" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals" />
+        <iframe ref={frame} className="ap-frame" src={url} title="Your app" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals" allow="autoplay; fullscreen" />
       ) : (
         <StartingApp doing={doing} since={startedAt} />
       )}
@@ -501,7 +506,7 @@ export function AppPane({
         <div className={`ap-card${picked ? ' ap-card-picked' : ''}`} role="status">
           {!shown ? (
             <p className="ap-hint">
-              <Icon name="search" size={13} /> Point at any part of your app, or its sky, to see why it is there. Click to pick it; turn X-ray off to use the app.
+              <Icon name="search" size={13} /> Point at any part of your app, or its sky, to see why it is there. Click it to ask for a change. Turn off Pick a part to use the app as normal.
             </p>
           ) : (
             <>
@@ -572,7 +577,7 @@ export function AppPane({
               {!shown.src ? null : ids === undefined ? (
                 <p className="ap-hint">Looking it up…</p>
               ) : ids === null ? (
-                <p className="ap-hint">Not built by a task: the project’s own code, or a change not landed yet.</p>
+                <p className="ap-hint">Not built by a task: the project’s own code, or a change not shipped yet.</p>
               ) : !ids.length ? (
                 <p className="ap-hint">Built by an earlier plan run, before Agent Ship recorded which task made what.</p>
               ) : (

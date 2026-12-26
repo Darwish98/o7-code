@@ -208,7 +208,7 @@ of these are in `PLATFORM_PLAN.md` §7 and §13.
 
 Every project keeps its planning in one folder: `planning/PLAN.md` (this
 file: the actionable list), `planning/OVERVIEW.md` (the why),
-`planning/DESIGN.md` (the mechanism), `planning/spikes/`. Item A is done.
+`planning/DESIGN.md` (the mechanism), `planning/notes/`. Item A is done.
 
 A. ~~**One planning folder.**~~ Done: `PLAN.md` moved under `planning/`
    (`PLAN_FILE`, `src/shared/patterns.ts`); a root `PLAN.md` from before is

@@ -1,8 +1,8 @@
 {
   "name": "agent-ship",
-  "displayName": "Agent Ship brain",
+  "displayName": "Agent Ship toolkit",
   "version": "1.0.0",
-  "description": "How an Agent Ship builder works: test first, verify before done, debug systematically, ask instead of guessing, learn from mistakes, look APIs up, check UI in a browser. Plus a reviewer subagent and a hook that refuses edits switching tests off.",
+  "description": "How an Agent Ship builder works: test first, verify before done, debug systematically, ask instead of guessing, learn from mistakes, look APIs up, check UI in a browser. Plus a second-look helper agent and a hook that refuses edits switching tests off.",
   "author": { "name": "Agent Ship" },
   "license": "MIT",
   "keywords": ["agent-ship", "autopilot", "tdd", "verification"]

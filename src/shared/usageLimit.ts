@@ -180,6 +180,23 @@ export function codexUsageFrom(rateLimits: unknown, at: number): CodexUsage | nu
   return windows.length ? { windows, at, ...(typeof r.plan_type === 'string' ? { plan: r.plan_type } : {}) } : null
 }
 
+/**
+ * The same, from Codex's app-server (`account/rateLimits/read`), which names the fields in camelCase and
+ * puts them under `rateLimits`.
+ */
+export function codexUsageFromServer(result: unknown, at: number): CodexUsage | null {
+  const r = (result as { rateLimits?: unknown } | null)?.rateLimits as
+    | { primary?: unknown; secondary?: unknown; planType?: unknown; rateLimitReachedType?: unknown }
+    | null
+    | undefined
+  if (!r || typeof r !== 'object') return null
+  const win = (w: unknown): unknown => {
+    const x = w as { usedPercent?: unknown; windowDurationMins?: unknown; resetsAt?: unknown } | null
+    return x && typeof x === 'object' ? { used_percent: x.usedPercent, window_minutes: x.windowDurationMins, resets_at: x.resetsAt } : null
+  }
+  return codexUsageFrom({ primary: win(r.primary), secondary: win(r.secondary), plan_type: r.planType, rate_limit_reached_type: r.rateLimitReachedType ?? undefined }, at)
+}
+
 /** When Codex can work again, if a window is used up (with the safety margin). */
 export function codexBlockedUntil(u: CodexUsage | null | undefined, now = Date.now()): number | null {
   const out = (u?.windows ?? []).filter((w) => w.status === 'rejected' && w.resetsAt > now).map((w) => w.resetsAt)

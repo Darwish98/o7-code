@@ -18,8 +18,12 @@
   display: none;
 }
 
+:root {
+  --rail-w: 68px;
+}
+
 .rail {
-  flex: 0 0 68px;
+  flex: 0 0 var(--rail-w);
   display: flex;
   flex-direction: column;
   align-items: stretch;

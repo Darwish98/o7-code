@@ -45,7 +45,7 @@ posted as a comment. Creating a repository happens only on the person's click.
 
 ### 4. Token saving: shrink what every request carries
 
-See [`TOKENS.md`](TOKENS.md) for rules, evidence and measurements.
+See [`TOKENS.md`](../notes/TOKENS.md) for rules, evidence and measurements.
 
 ### 5. Visual interview options are data, not images
 

@@ -34,11 +34,11 @@ type RowState =
 const ROW_LABEL: Record<RowState, string> = {
   pending: 'Queued',
   planning: 'Checking…',
-  'plan-failed': 'Cannot land',
+  'plan-failed': 'Cannot ship',
   starting: 'Starting…',
   'start-failed': 'Could not start',
-  running: 'Landing…',
-  passed: 'Landed',
+  running: 'Shipping…',
+  passed: 'Shipped',
   failed: 'Failed',
   budget: 'Stopped at its budget',
   cancelled: 'Stopped',
@@ -153,7 +153,7 @@ export function LandAllDialog({ items, onClose }: { items: LandAllItem[]; onClos
   return (
     <div className="modal" role="dialog" aria-modal="true" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal-box rdlg">
-        <h3>Land all</h3>
+        <h3>Ship all</h3>
         <div className="modal-subtitle">
           {items.length} branch{items.length === 1 ? '' : 'es'}, one at a time. Each is tested, merged into a scratch copy of its base, re-tested (an agent repairs a failing merge, up to a cap), then landed -
           the same as landing it by hand.
@@ -177,13 +177,13 @@ export function LandAllDialog({ items, onClose }: { items: LandAllItem[]; onClos
         </ol>
 
         {started && !allDone && (
-          <p className="rd-note">Landing continues even if you close this. Already-started lands are not undone by "Stop queuing".</p>
+          <p className="rd-note">Shipping continues even if you close this. What already started is not undone by "Stop queuing".</p>
         )}
         {allDone && (
           <p className={failedCount ? 'modal-warning' : 'rd-note'}>
             {failedCount
-              ? `${items.length - failedCount} of ${items.length} landed. ${failedCount} did not - see above.`
-              : `All ${items.length} landed.`}
+              ? `${items.length - failedCount} of ${items.length} shipped. ${failedCount} did not - see above.`
+              : `All ${items.length} shipped.`}
           </p>
         )}
 

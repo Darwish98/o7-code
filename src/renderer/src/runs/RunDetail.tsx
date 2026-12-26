@@ -125,6 +125,8 @@ export function RunDetail({ run, onSelectNode, inEditor, summarized }: Props): J
         </>
       )}
 
+      {/* The board's drawer has its own stage strip above; a second one would say the same thing twice. */}
+      {!summarized && (
       <MiniFlow
         blueprint={run.blueprint}
         nodes={run.nodes}
@@ -135,6 +137,7 @@ export function RunDetail({ run, onSelectNode, inEditor, summarized }: Props): J
           onSelectNode?.(id)
         }}
       />
+      )}
 
       {run.status === 'awaiting' && asking && (
         <div className="rd-approve rd-question">
@@ -173,7 +176,7 @@ export function RunDetail({ run, onSelectNode, inEditor, summarized }: Props): J
         </div>
       )}
 
-      {run.branch && (
+      {run.branch && !summarized && (
         <p className="rd-branch">
           Result on <code>{run.branch}</code>
         </p>

@@ -4,8 +4,8 @@
 // With planning given to Codex, asking for a change to the plan must reach Codex and not Claude; the panel's
 // status call must answer for every company; and moving the job back to Claude must send the next ask there.
 //
-//   npm run build && node scripts/smoke-models.mjs
-//   REAL_CODEX=1 node scripts/smoke-models.mjs   # the real, signed-in Codex CLI instead of the fake (spends usage)
+//   npm run build && node scripts/checks/smoke-models.mjs
+//   REAL_CODEX=1 node scripts/checks/smoke-models.mjs   # the real, signed-in Codex CLI instead of the fake (spends usage)
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 /** The session-to-thread map in Agent Ship's codex-threads.json (older files are the map alone). */
 const sessionsOf = (v) => (v && typeof v.threads === 'object' ? v.threads : v) ?? {}
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const CDP_PORT = 9336
 const HOOK_PORT = 8993
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-models-'))

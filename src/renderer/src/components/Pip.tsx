@@ -27,7 +27,7 @@ export const PIP_SAYS: Record<PipState, string> = {
   'running-right': 'on the move',
   'running-left': 'on the move',
   waving: 'saying hello',
-  jumping: 'celebrating: it landed',
+  jumping: 'celebrating: it shipped',
   failed: 'stuck: something failed',
   waiting: 'waiting for you',
   working: 'working on it',

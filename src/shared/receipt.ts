@@ -50,3 +50,21 @@ export function prDraft(item: WorkItem, change?: { files: number; added: number;
   ]
   return { title, body: lines.join('\n') }
 }
+
+/**
+ * The receipt read back from a pull request's text, to show it as a card instead of Markdown. Rows the
+ * person wrote in the same `| name | value |` shape come along; anything else is left to the raw text.
+ */
+export function readReceipt(body: string): { asked: string; rows: [string, string][] } {
+  const lines = body.split(/\r?\n/)
+  const rows: [string, string][] = []
+  for (const line of lines) {
+    const m = /^\|\s*(.*?)\s*\|\s*(.*?)\s*\|\s*$/.exec(line.replace(/\\\|/g, '\u0000'))
+    if (!m || !m[1] || /^-+$/.test(m[1])) continue
+    rows.push([m[1].replace(/\u0000/g, '|'), m[2].replace(/\u0000/g, '|')])
+  }
+  const at = lines.findIndex((l) => /^##\s+What was asked/i.test(l))
+  const next = at < 0 ? -1 : lines.findIndex((l, i) => i > at && /^##\s/.test(l))
+  const asked = at < 0 ? '' : lines.slice(at + 1, next < 0 ? undefined : next).join('\n').trim()
+  return { asked, rows }
+}

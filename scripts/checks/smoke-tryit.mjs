@@ -6,14 +6,14 @@
 // mouse click inside the frame), checks the card shows a picture of it, asks for a change, and checks the
 // picture was committed with the plan and named in what the planner was asked.
 //
-//   npm run build && node scripts/smoke-tryit.mjs
+//   npm run build && node scripts/checks/smoke-tryit.mjs
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const CDP_PORT = 9334
 const HOOK_PORT = 8991
 

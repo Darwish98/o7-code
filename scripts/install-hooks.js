@@ -129,7 +129,7 @@ module.exports = { installHooks, uninstallHooks, mergeHooks, stripHooks, isOurs,
 
 if (require.main === module) {
   // Dev/manual CLI usage: `node scripts/install-hooks.js`
-  const bridgePath = path.join(__dirname, '..', 'hooks', 'bridge.js');
+  const bridgePath = path.join(__dirname, '..', 'src', 'bridge', 'bridge.js');
   const command = `node "${bridgePath}"`;
   const result = installHooks(command);
 

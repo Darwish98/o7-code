@@ -1,16 +1,21 @@
+import { isSignInError, SignInButton } from '../components/SignIn'
+import { VoiceButton, withSpoken } from '../voice/VoiceButton'
+import { Ink } from '../voice/Ink'
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { CheckGoals } from './GoalBoard'
 import { ask } from '../components/Confirm'
 import { DEFAULT_MODE, MODE_META, modeSettings, parseMode, RUN_MODES, type RunMode } from '../../../shared/mode'
 import { addTask, analyzeGraph, applyNeeds, editTask, normalizePlan, parsePlan, removeTask, type PlanTask, type TaskEdit } from '../../../shared/planGraph'
 import { defaultAfterBuild, landedOf, lookRounds, parseAfterBuild, SHIP_SCORE, spentOf, statusLine, tokensOf, type AfterBuild, type LandVia, type PlanRunState, type TaskRun, type TaskStatus } from '../../../shared/planRun'
-import { estimateLine, estimatePlan, limitTooLow, suggestedLimit, typicalTaskUsd } from '../../../shared/estimate'
+import { estimateLine, estimatePlan, estimateShort, limitTooLow, suggestedLimit, typicalTaskUsd } from '../../../shared/estimate'
+import { journeyOf } from '../../../shared/journey'
+import { Journey } from './Journey'
+import { PlanRoute, type StationLook } from './PlanRoute'
 import { askedFor, blastRadius, parseKnobs, setKnob, type Knob } from '../../../shared/knobs'
-import { goalOf, mixedNote } from '../../../shared/goals'
+import { goalName, goalOf, mixedNote } from '../../../shared/goals'
 import { parseQuality, type Quality } from '../../../shared/router'
 import { formatUsd } from '../../../shared/runs'
 import { Icon, type IconName } from '../components/Icon'
-import { AppPane } from './AppPane'
 import { PipBadge, type PipState, type PipTone } from '../components/Pip'
 
 /** What each quality spends on, in one line for the person choosing. */
@@ -22,42 +27,22 @@ const QUALITY_HINT: Record<Quality, string> = {
 
 /** What happens once every task has landed, in one line for the person choosing. */
 const AFTER_HINT: Record<AfterBuild, (rounds: number) => string> = {
-  off: () => 'Stop when every task has landed. Nothing more is spent.',
+  off: () => 'Stop when every task has shipped. Nothing more is spent.',
   suggest: (n) => `An agent uses the finished app, scores it and suggests fixes. Nothing is built until you pick. Up to ${n} look${n === 1 ? '' : 's'}.`,
   auto: (n) => `An agent uses the finished app, and the fixes it finds are built straight away. Up to ${n} looks, without asking.`
 }
 
 const AFTER_LABEL: Record<AfterBuild, string> = { off: "Don't try it out", suggest: 'Suggest fixes', auto: 'Fix automatically' }
 
-const COL_W = 252
-const ROW_H = 92
-const NODE_W = 216
-const NODE_H = 72
-const PAD = 20
-
 const LOOK: Record<TaskStatus | 'draft', { icon: IconName; label: string; tone: string }> = {
   draft: { icon: 'clock', label: 'Planned', tone: 'idle' },
   waiting: { icon: 'clock', label: 'Waiting', tone: 'idle' },
   running: { icon: 'code', label: 'Building', tone: 'run' },
-  landing: { icon: 'flag', label: 'Landing', tone: 'run' },
-  landed: { icon: 'check', label: 'Landed', tone: 'ok' },
+  landing: { icon: 'flag', label: 'Shipping', tone: 'run' },
+  landed: { icon: 'check', label: 'Shipped', tone: 'ok' },
   failed: { icon: 'alert', label: 'Failed', tone: 'bad' },
   blocked: { icon: 'alert', label: 'Blocked', tone: 'bad' },
   attention: { icon: 'user', label: 'Needs you', tone: 'needs' }
-}
-
-/**
- * A link between neighbouring columns is a plain curve. One that skips a column
- * runs along the gap under its starting row, so it never passes behind a task.
- */
-function linkPath(x1: number, y1: number, x2: number, y2: number): string {
-  if (x2 - x1 <= COL_W) {
-    const bend = Math.max(18, (x2 - x1) / 2)
-    return `M${x1} ${y1} C${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`
-  }
-  const gap = y1 + NODE_H / 2 + (ROW_H - NODE_H) / 2
-  const r = 14
-  return `M${x1} ${y1} C${x1 + r} ${y1}, ${x1 + r} ${gap}, ${x1 + r * 2} ${gap} L${x2 - r * 2} ${gap} C${x2 - r} ${gap}, ${x2 - r} ${y2}, ${x2} ${y2}`
 }
 
 function headPip(run: PlanRunState | null, cycle: boolean): { state: PipState; tone: PipTone } {
@@ -83,7 +68,7 @@ export function PlanMap({
   onInterview,
   onOpenRun,
   onStartOver,
-  openApp = false
+  onPreview
 }: {
   projectId: string
   projectName: string
@@ -94,8 +79,8 @@ export function PlanMap({
   onOpenRun: (key: string) => void
   /** The plan was started over: whatever is shown of its old run is gone. */
   onStartOver: () => void
-  /** Open with the project's app already running next to the plan. */
-  openApp?: boolean
+  /** Opens Preview: the project's app, running, on its own screen. */
+  onPreview: () => void
 }): JSX.Element {
   const [text, setText] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
@@ -109,6 +94,8 @@ export function PlanMap({
   /** The new work limit typed when the old one is used up. Empty until then: what the rest of the plan needs is offered. */
   const [raise, setRaise] = useState('')
   const [parallel, setParallel] = useState(2)
+  /** The run's settings, folded away until asked for: the plan, its cost and one button come first. */
+  const [showMore, setShowMore] = useState(false)
   const [quality, setQuality] = useState<Quality>(run?.quality ?? 'balanced')
   /** How much the person hands over, remembered per project. Its presets fill the settings below, which can still be changed. */
   const [mode, setModeState] = useState<RunMode>(() => run?.mode ?? parseMode(localStorage.getItem(`agentship.mode.${projectId}`)) ?? DEFAULT_MODE)
@@ -122,7 +109,6 @@ export function PlanMap({
   const [trial, setTrial] = useState<{ knob: string; value: string } | null>(null)
   const [flipping, setFlipping] = useState('')
   /** The project's own app, running next to the plan. */
-  const [showApp, setShowApp] = useState(openApp)
   /** Check each goal as soon as its own tasks land. Off unless chosen: each check uses a look. */
   const [checkGoals, setCheckGoals] = useState(run?.checkGoals ?? (run ? false : modeSettings(mode).checkGoals))
   const setMode = (m: RunMode): void => {
@@ -132,9 +118,6 @@ export function PlanMap({
     setAfterBuild(s.afterBuild)
     setCheckGoals(s.checkGoals)
   }
-  /** The tasks that built the part of the app being pointed at. */
-  const [pointed, setPointed] = useState<string[]>([])
-  const onPointed = useCallback((ids: string[]) => setPointed((p) => (p.join() === ids.join() ? p : ids)), [])
   const closeRef = useRef<HTMLButtonElement>(null)
   // Keyboard and screen reader users land inside the map, not behind it.
   useEffect(() => closeRef.current?.focus(), [])
@@ -232,19 +215,6 @@ export function PlanMap({
   const live = run && !['stopped', 'interrupted', 'budget', 'finished'].includes(run.status) ? run : null
   const statusOf = useCallback((t: PlanTask): TaskRun | undefined => run?.tasks.find((x) => x.id === t.id || x.key === t.key), [run])
 
-  // Columns are dependency depth; a column's tasks stack in plan order.
-  const place = useMemo(() => {
-    const rows = new Map<number, number>()
-    const out = new Map<string, { x: number; y: number }>()
-    for (const t of tasks) {
-      const col = graph.layer[t.id] ?? 0
-      const row = rows.get(col) ?? 0
-      rows.set(col, row + 1)
-      out.set(t.id, { x: PAD + col * COL_W, y: PAD + row * ROW_H })
-    }
-    return { out, width: PAD * 2 + (Math.max(0, ...rows.keys()) + 1) * COL_W, height: PAD * 2 + Math.max(1, ...rows.values()) * ROW_H }
-  }, [tasks, graph])
-
   const knobs = useMemo(() => (docs ? parseKnobs(docs.overview) : []), [docs])
   const why = useMemo(() => (docs ? askedFor(docs.overview, docs.direction) : {}), [docs])
   // A knob being tried: what it changes (with any knob it forces), which tasks rest on it, what follows from them.
@@ -262,7 +232,9 @@ export function PlanMap({
     const usd = 0.3 + (built.length ? typicalTaskUsd(change, run?.quality ?? 'balanced') : 0)
     return { changes, radius, built, usd }
   }, [trial, docs, tasks, statusOf, run?.quality])
-  const hit = new Set(preview?.radius.direct ?? [])
+  /** A decision the person points at in Choices: the tasks resting on it light up on the map. */
+  const [pointKnob, setPointKnob] = useState<string | null>(null)
+  const hit = new Set(preview?.radius.direct ?? (pointKnob ? tasks.filter((t) => t.restsOn?.includes(pointKnob)).map((t) => t.id) : []))
   const near = new Set(preview?.radius.downstream ?? [])
 
   async function applyFlip(): Promise<void> {
@@ -277,13 +249,6 @@ export function PlanMap({
     const p = await window.agentShip.readPlan(projectId)
     if (p) setText(normalizePlan(p.text))
     setNote([r.summary, r.added ? `Task ${r.added} will change what is already built.` : ''].filter(Boolean).join(' '))
-  }
-
-  const inCycle = (a: string, b: string): boolean => {
-    const c = graph.cycle
-    if (!c) return false
-    const i = c.indexOf(a)
-    return i >= 0 && c.includes(b) && (c[(i + 1) % c.length] === b || c[(i - 1 + c.length) % c.length] === b)
   }
 
   const edit = (id: string, change: TaskEdit): void => {
@@ -342,6 +307,30 @@ export function PlanMap({
         : 'No tasks yet.'
   const blockedByAccess = via === 'pr' && !run && !access?.ok
 
+  // Every goal, in the person's words: must-haves first, then the moments people remember.
+  const goals = useMemo(() => Object.keys(why).map((id) => ({ id, name: goalName(why[id]) })), [why])
+  const stationLook = useCallback(
+    (t: PlanTask): StationLook => {
+      const r = statusOf(t)
+      const status = r?.status ?? (t.done ? 'landed' : 'draft')
+      const lk = LOOK[status]
+      const detail = r?.reason ?? (r && !['waiting', 'landed'].includes(r.status) ? lk.label : !t.done && !t.doneWhen ? 'Say how to tell it is done' : '')
+      return {
+        tone: lk.tone as StationLook['tone'],
+        icon: lk.icon,
+        label: lk.label,
+        detail,
+        loop: graph.cycle?.includes(t.id),
+        fix: t.polishRound !== undefined,
+        hit: hit.has(t.id),
+        dim: Boolean(preview || pointKnob) && !hit.has(t.id) && !near.has(t.id)
+      }
+    },
+    // hit and near follow preview and pointKnob.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [statusOf, graph.cycle, preview, pointKnob]
+  )
+
   let action: JSX.Element | null = null
   if (live) {
     action = (
@@ -380,7 +369,7 @@ export function PlanMap({
   } else {
     action = open.length ? (
       <button type="button" className="btn btn-primary" disabled={busy || Boolean(graph.cycle) || !test.trim() || blockedByAccess} onClick={() => void approve()}>
-        <Icon name="check" size={14} /> {busy ? 'Starting…' : 'Approve and run'}
+        <Icon name="check" size={14} /> {busy ? 'Starting…' : 'Approve and build'}
       </button>
     ) : run ? (
       <button type="button" className="btn btn-primary" onClick={onClose}>
@@ -399,14 +388,15 @@ export function PlanMap({
             {line}
           </p>
         </div>
+        <Journey journey={journeyOf({ hasPlan: tasks.length > 0, run })} onStep={(st) => (st === 'preview' ? onPreview() : st === 'build' || st === 'check' ? onClose() : st === 'describe' || st === 'pick' ? onInterview() : undefined)} />
         {run && (
           <span className="pm-spend" title={`${tokensOf(run).toLocaleString()} tokens`}>
             {formatUsd(spentOf(run))}
             {landedOf(run) > 0 && <small>{formatUsd(spentOf(run) / landedOf(run))} per task</small>}
           </span>
         )}
-        <button type="button" className={`btn btn-ghost${showApp ? ' pm-app-on' : ''}`} aria-pressed={showApp} title="Run your app here, and point at any part of it to see why it is there" onClick={() => setShowApp((v) => !v)}>
-          <Icon name="eye" size={14} /> Try it
+        <button type="button" className="btn btn-ghost" title="Use your app, and point at any part of it to change it" onClick={onPreview}>
+          <Icon name="monitor" size={14} /> Preview
         </button>
         {!live && <CheckGoals run={run} projectId={projectId} onError={setError} size="md" />}
         {!live && (run || tasks.some((t) => t.done)) && (
@@ -430,14 +420,23 @@ export function PlanMap({
             ))}
           </div>
           <span className="pm-mode-line">{MODE_META[mode].line}</span>
+          {estimate.tasks > 0 && (
+            <span className={`pm-cost${tooLow ? ' pm-cost-low' : ''}`} role="status" title={`${estimateLine(estimate)}, at API prices. On a Pro or Max plan you are not charged this.`}>
+              <Icon name={tooLow ? 'alert' : 'receipt'} size={13} />
+              {estimateShort(estimate)} · never more than ${limit}
+            </span>
+          )}
+          <button type="button" className={`btn btn-ghost btn-sm${showMore ? ' pm-app-on' : ''}`} aria-expanded={showMore} onClick={() => setShowMore((v) => !v)} title="Where finished work goes, the test command, quality and the spending limit">
+            <Icon name="sliders" size={13} /> Settings
+          </button>
         </div>
       )}
-      {(!run || run.status === 'finished') && open.length > 0 && (
+      {(!run || run.status === 'finished') && open.length > 0 && (showMore || !test.trim() || tooLow) && (
         <div className="pm-settings">
           <div className="pm-seg" role="group" aria-label="Where finished work lands">
             {(['local', 'pr'] as const).map((v) => (
               <button key={v} type="button" aria-pressed={via === v} className={via === v ? 'pm-seg-on' : ''} onClick={() => setVia(v)}>
-                <Icon name={v === 'local' ? 'flag' : 'external'} size={13} /> {v === 'local' ? `Land on ${defaults?.base ?? 'base'}` : 'Through GitHub PRs'}
+                <Icon name={v === 'local' ? 'flag' : 'external'} size={13} /> {v === 'local' ? `Ship to ${defaults?.base ?? 'your branch'}` : 'Through GitHub pull requests'}
               </button>
             ))}
           </div>
@@ -471,12 +470,12 @@ export function PlanMap({
               ))}
             </select>
           </label>
-          <label className="pm-check" title="An agent uses the app to check each goal in your words as soon as its tasks have landed, not only at the end. Each check uses some of your usage, so it is off unless you turn it on.">
+          <label className="pm-check" title="An agent uses the app to check each goal in your words as soon as its tasks have shipped, not only at the end. Each check uses some of your usage, so it is off unless you turn it on.">
             <input type="checkbox" checked={checkGoals} onChange={(e) => setCheckGoals(e.target.checked)} />
             Check each goal as it lands
           </label>
           <label title="What the work would cost at API prices. On a Pro or Max plan you are not charged this: it caps how much work the run does, and the work uses your plan's allowance.">
-            Work limit ($, API prices)
+            Stop at ($)
             <input className="pm-short" type="number" min="1" value={limit} onChange={(e) => setLimit(e.target.value)} />
           </label>
           <label>
@@ -521,8 +520,10 @@ export function PlanMap({
       {run?.qa?.status === 'review' && <FixesCard key={`${run.qa.round}`} projectId={projectId} run={run} />}
 
       {knobs.length > 0 && (
-        <KnobStrip
+        <Choices
           knobs={knobs}
+          tasks={tasks}
+          onPoint={setPointKnob}
           tried={Object.fromEntries((preview?.changes ?? []).map((c) => [c.id, c.to]))}
           busy={Boolean(flipping)}
           onTry={(knob, value) => {
@@ -572,7 +573,13 @@ export function PlanMap({
 
       {(note || error) && (
         <p className={error ? 'pm-note pm-note-bad' : 'pm-note'} role={error ? 'alert' : undefined}>
-          {error || note}
+          {error && isSignInError(error) ? (
+            <>
+              Claude needs you to sign in again. <SignInButton small />
+            </>
+          ) : (
+            error || note
+          )}
         </p>
       )}
 
@@ -593,59 +600,13 @@ export function PlanMap({
               </div>
             </div>
           ) : (
-            <div className="pm-map" style={{ width: place.width, height: place.height }}>
-              <svg className="pm-links" width={place.width} height={place.height} aria-hidden="true">
-                {tasks.flatMap((t) =>
-                  (t.needs ?? []).flatMap((n) => {
-                    const a = place.out.get(n)
-                    const b = place.out.get(t.id)
-                    if (!a || !b) return []
-                    const x1 = a.x + NODE_W
-                    const y1 = a.y + NODE_H / 2
-                    const x2 = b.x
-                    const y2 = b.y + NODE_H / 2
-                    const from = run?.tasks.find((r) => r.id === n)?.status
-                    const cls = inCycle(n, t.id) ? 'pm-link-bad' : from === 'landed' ? 'pm-link-ok' : from === 'failed' || from === 'blocked' || from === 'attention' ? 'pm-link-bad' : ''
-                    return [<path key={`${n}-${t.id}`} className={`pm-link ${cls}`} d={linkPath(x1, y1, x2, y2)} />]
-                  })
-                )}
-              </svg>
-              {tasks.map((t) => {
-                const r = statusOf(t)
-                const status = r?.status ?? (t.done ? 'landed' : 'draft')
-                const look = LOOK[status]
-                const pos = place.out.get(t.id)!
-                const loop = graph.cycle?.includes(t.id)
-                const needs = t.needs ?? []
-                const detail = r?.reason ?? (r && r.status !== 'waiting' ? look.label : t.done ? 'Done' : !t.doneWhen ? 'Add how to tell it is done' : needs.length ? `Waits for ${needs.join(', ')}` : 'Can start right away')
-                return (
-                  <button
-                    key={t.key + t.id}
-                    type="button"
-                    className={`pm-node pm-tone-${loop ? 'bad' : look.tone}${selected === t.id ? ' pm-node-on' : ''}${hit.has(t.id) ? ' pm-node-hit' : near.has(t.id) ? ' pm-node-near' : preview ? ' pm-node-dim' : ''}${pointed.includes(t.id) ? ' pm-node-pointed' : ''}`}
-                    style={{ left: pos.x, top: pos.y, width: NODE_W, height: NODE_H }}
-                    aria-pressed={selected === t.id}
-                    aria-label={`Task ${t.id}, ${t.title}. ${look.label}.`}
-                    onClick={() => setSelected((s) => (s === t.id ? null : t.id))}
-                  >
-                    <span className="pm-node-icon">
-                      <Icon name={look.icon} size={14} />
-                    </span>
-                    <span className="pm-node-text">
-                      <strong>
-                        <em>{t.id}</em> {t.title}
-                      </strong>
-                      {t.polishRound !== undefined && (
-                        <i className="pm-node-fix" title={`A fix suggested by trying the result out (look ${t.polishRound})`}>
-                          <Icon name="sparkle" size={10} /> Fix
-                        </i>
-                      )}
-                      <span title={detail}>{detail}</span>
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
+            <>
+              <p className="pm-route-hint">
+                <span className="pm-route-key" aria-hidden="true" />
+                Each line is one of your goals. Follow it left to right: its stops are the tasks that build it. Point at a goal to see only its line.
+              </p>
+              <PlanRoute tasks={tasks} layer={graph.layer} goals={goals} look={stationLook} selected={selected} onSelect={(id) => setSelected((cur) => (cur === id ? null : id))} />
+            </>
           )}
           {tasks.length > 0 && (
             <button
@@ -663,18 +624,6 @@ export function PlanMap({
           )}
         </div>
 
-        {showApp && (
-          <AppPane
-            projectId={projectId}
-            tasks={tasks}
-            why={why}
-            knobs={knobs}
-            radius={preview?.radius ?? null}
-            onHoverTasks={onPointed}
-            onPlanChanged={() => void window.agentShip.readPlan(projectId).then((p) => p && setText(normalizePlan(p.text)))}
-            onClose={() => setShowApp(false)}
-          />
-        )}
 
         {current && (
           <aside className="pm-side" aria-label={`Task ${current.id}`}>
@@ -741,53 +690,87 @@ export function PlanMap({
 }
 
 /**
- * The decisions the plan rests on. Guesses show with their options, since they wait for the person; the ones the
- * person already made fold into one button, so a long list does not push the plan off the screen.
+ * The decisions the plan rests on, as a deck of small cards: each shows one decision and the option in use, whole.
+ * Folded, it is one line. Guesses wait for the person, so the deck opens on its own while any are left. A card opens
+ * to its other options; pointing at one lights the tasks resting on it on the map.
  */
-function KnobStrip({ knobs, tried, busy, onTry }: { knobs: Knob[]; tried: Record<string, string>; busy: boolean; onTry: (knob: string, value: string) => void }): JSX.Element {
-  const [all, setAll] = useState(false)
+function Choices({
+  knobs,
+  tasks,
+  tried,
+  busy,
+  onTry,
+  onPoint
+}: {
+  knobs: Knob[]
+  tasks: PlanTask[]
+  tried: Record<string, string>
+  busy: boolean
+  onTry: (knob: string, value: string) => void
+  onPoint: (knob: string | null) => void
+}): JSX.Element {
   const guessed = knobs.filter((k) => !k.settled).length
   const mine = knobs.length - guessed
-  // One being tried stays open, so the person sees what they picked.
-  const shown = knobs.filter((k) => all || !k.settled || k.id in tried)
+  const [show, setShow] = useState<boolean | null>(null)
+  const open = show ?? guessed > 0
+  const [card, setCard] = useState<string | null>(null)
+  const rests = (id: string): number => tasks.filter((t) => t.restsOn?.includes(id)).length
+  // Guesses first: they are the ones that wait for the person.
+  const order = [...knobs].sort((a, b) => Number(a.settled) - Number(b.settled))
   return (
-    <div className="pm-knobs" role="group" aria-label="Decisions this plan rests on">
-      <span className="pm-knobs-label" title="A tick is your choice; the rest were guessed for you. Click a guess's highlighted option to keep it, or another to see what it would change.">
-        <Icon name="layers" size={13} /> Decisions
-        {guessed > 0 && <span className="pm-knobs-guessed">{guessed} guessed</span>}
-      </span>
-      {mine > 0 && (
-        <button
-          type="button"
-          className="pm-knobs-mine"
-          aria-expanded={all}
-          onClick={() => setAll((v) => !v)}
-          title={all ? 'Fold the decisions you made' : knobs.filter((k) => k.settled).map((k) => `${k.name}: ${k.value}`).join('\n')}
-        >
-          <Icon name="check" size={11} strokeWidth={3} /> {mine} yours
-          <Icon name="chevron" size={11} className={all ? 'pm-knobs-open' : ''} />
-        </button>
-      )}
-      {shown.map((k) => (
-        <span key={k.id} className={`pm-knob${k.settled ? ' pm-knob-mine' : ''}`}>
-          <span className="pm-knob-name" title={`${k.id}: ${k.settled ? 'your choice' : 'guessed for you'}`}>
-            {k.settled ? <Icon name="check" size={11} strokeWidth={3} /> : <span className="pm-knob-q">?</span>}
-            {k.name}
+    <div className={`ch${open ? ' ch-open' : ''}`} role="group" aria-label="Decisions this plan rests on">
+      <button type="button" className="ch-bar" aria-expanded={open} onClick={() => setShow(!open)}>
+        <Icon name="sliders" size={14} />
+        <span className="ch-title">Choices</span>
+        {mine > 0 && (
+          <span className="ch-count ch-count-mine" title="Decisions you made">
+            <Icon name="check" size={11} strokeWidth={3} /> {mine} yours
           </span>
-          <span className="pm-seg">
-            {k.options.map((o) => {
-              // A knob the tried one forces shows its new value too.
-              const trying = tried[k.id] === o
-              const on = k.id in tried ? trying : k.value === o
-              return (
-                <button key={o} type="button" disabled={busy} aria-pressed={on} title={o} className={`${on ? 'pm-seg-on' : ''}${trying ? ' pm-seg-try' : ''}`} onClick={() => onTry(k.id, o)}>
-                  {o}
+        )}
+        {guessed > 0 && (
+          <span className="ch-count ch-count-guess" title="Picked for you: keep them or change them">
+            ? {guessed} to confirm
+          </span>
+        )}
+        <span className="ch-hint">{open ? 'Point at one to see the tasks that rest on it' : ''}</span>
+        <Icon name="chevron" size={13} className="ch-chev" />
+      </button>
+      {open && (
+        <div className="ch-deck" onMouseLeave={() => onPoint(null)}>
+          {order.map((k) => {
+            const trying = k.id in tried
+            const value = trying ? tried[k.id] : k.value
+            const n = rests(k.id)
+            const isOpen = card === k.id
+            return (
+              <div key={k.id} className={`ch-card${k.settled ? '' : ' ch-guess'}${trying ? ' ch-trying' : ''}${isOpen ? ' ch-card-open' : ''}`} onMouseEnter={() => onPoint(k.id)}>
+                <button type="button" className="ch-face" aria-expanded={isOpen} onClick={() => setCard(isOpen ? null : k.id)} title={k.settled ? 'Your choice. Click to see the other options.' : 'Picked for you. Click to keep it or pick another.'}>
+                  <span className="ch-name">
+                    {k.settled ? <Icon name="check" size={11} strokeWidth={3} /> : <span className="ch-q">?</span>}
+                    {k.name}
+                  </span>
+                  <span className="ch-value">{value}</span>
+                  {n > 0 && <span className="ch-rests">{n} task{n === 1 ? '' : 's'}</span>}
                 </button>
-              )
-            })}
-          </span>
-        </span>
-      ))}
+                {isOpen && (
+                  <div className="ch-options" role="radiogroup" aria-label={k.name}>
+                    {k.options.map((o) => {
+                      const on = o === value
+                      return (
+                        <button key={o} type="button" role="radio" aria-checked={on} disabled={busy} className={`ch-opt${on ? ' ch-opt-on' : ''}`} onClick={() => onTry(k.id, o)}>
+                          <span className="ch-dot" />
+                          <span className="ch-opt-text">{o}</span>
+                          {on && !k.settled && !trying && <span className="ch-keep">Keep</span>}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
@@ -799,6 +782,7 @@ function TaskWhy({ task, why, knobs }: { task: PlanTask; why: Record<string, str
   const rests = (task.restsOn ?? []).map((id) => knobs.find((k) => k.id === id)).filter((k): k is Knob => Boolean(k))
   return (
     <div className="pm-why">
+      <span className="pm-why-label">For your goal</span>
       {covers.length ? (
         covers.map((c) => (
           <p key={c} className="pm-why-words">
@@ -825,16 +809,30 @@ function TaskWhy({ task, why, knobs }: { task: PlanTask; why: Record<string, str
 
 function TaskEditor({ task, others, onEdit, onDelete }: { task: PlanTask; others: PlanTask[]; onEdit: (e: TaskEdit) => void; onDelete: () => void }): JSX.Element {
   const [title, setTitle] = useState(task.title)
+  const titleRef = useRef<HTMLInputElement>(null)
   const [doneWhen, setDoneWhen] = useState(task.doneWhen)
   const needs = task.needs ?? []
   return (
     <>
       <label className="modal-field">
-        Task {task.id}
-        <input value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => title.trim() && title !== task.title && onEdit({ title })} />
+        Task {task.id}: what it builds
+        <span className="ivh-box ivh-box-line">
+          <input ref={titleRef} value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => title.trim() && title !== task.title && onEdit({ title })} />
+          <Ink id={`task:${task.id}`} value={title} field={titleRef} />
+          <span className="ivh-mic">
+            <VoiceButton
+              id={`task:${task.id}`}
+              onText={(t) => {
+                const next = withSpoken(title, t)
+                setTitle(next)
+                onEdit({ title: next })
+              }}
+            />
+          </span>
+        </span>
       </label>
       <label className="modal-field">
-        Done when
+        Done when (how a builder proves it)
         <textarea rows={3} value={doneWhen} placeholder="Something you can check, like a test that passes" onChange={(e) => setDoneWhen(e.target.value)} onBlur={() => doneWhen !== task.doneWhen && onEdit({ doneWhen })} />
       </label>
       <fieldset className="pm-needs">
@@ -917,7 +915,7 @@ function FixesCard({ projectId, run }: { projectId: string; run: PlanRunState })
       </ul>
       <footer className="pm-fixes-foot">
         <span className={error ? 'pm-fixes-err' : 'pm-fixes-next'} role={error ? 'alert' : undefined}>
-          {error || (more ? 'After they land, it tries the result again.' : 'This was the last look.')}
+          {error || (more ? 'After they ship, it tries the result again.' : 'This was the last look.')}
         </span>
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void answer([])}>
           Done, ship it

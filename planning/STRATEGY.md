@@ -92,7 +92,7 @@ person at the right moment? If neither, it is plumbing, not the core.
    failure fails CI, as a Windows one does; macOS is tested in CI.
 2. **One real Hands-off plan** on a new small idea, in normal use: how many guesses the proxy answers and how
    many the author would have answered the same, how often a fix makes a check pass, and the plan's whole cost
-   against its estimate. The design and results so far are in [`GOAL_BOARD_PLAN.md`](GOAL_BOARD_PLAN.md).
+   against its estimate. The design and results so far are in [`GOAL_BOARD_PLAN.md`](notes/GOAL_BOARD_PLAN.md).
 3. **Run on a Mac.** Most people who use Claude Code are on macOS, and it has never been run there:
    process-tree killing, the hook command and Try it are written, not run. CI first (blocking once green),
    then one real run on a Mac.
