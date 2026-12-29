@@ -4,7 +4,7 @@ import { addTask, editTask, parsePlan, taskBrief } from './planGraph'
 import { afterBuildOf, defaultAfterBuild, initialRun, lookRounds, parseAfterBuild, pickFixes, statusLine, wantsQa, type PlanRunState, type SuggestedFix } from './planRun'
 
 const PLAN = '- [ ] 1. **Game.** Make it.\n      Needs: none\n'
-const OPTS = { projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local' as const, parallel: 2, limitUsd: 0 }
+const OPTS = { projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 0 }
 const fix = (title: string): SuggestedFix => ({ title, detail: '', doneWhen: 'it shows', inApp: '', kind: 'ui', size: 'S' })
 const landed = (r: PlanRunState): PlanRunState => ({ ...r, tasks: r.tasks.map((t) => ({ ...t, status: 'landed' as const })) })
 

@@ -13,7 +13,7 @@ Make planning/DIRECTION.md specific enough that a builder could match it exactly
 
 {{rules}}
 
-Check the plan before you return it: item 1 delivers every must-have in OVERVIEW (or the items straight after it finish them), no must-have waits behind a polish item, every signature moment in DIRECTION is delivered by some item, every item has a Covers line and a Rests on line, every knob in `assumptions` that changes what gets built is named by the items resting on it, the plan has no more items than the idea needs, and no item is a technical layer on its own.
+Check the plan before you return it: item 1 is usable on its own and the items straight after it finish the must-haves of OVERVIEW, every Needs line names only what the item cannot be built without, items in different areas can really be built side by side (if each item waits for the one before it, cut again), no must-have waits behind a polish item, every signature moment in DIRECTION is delivered by some item, every item has a Covers line and a Rests on line, every knob in `assumptions` that changes what gets built is named by the items resting on it, the plan has no more items than the idea needs, and no item is a technical layer on its own.
 Return every section you wrote, each with status "ready". Use `message` for a short summary: how many items, what the first usable version is, and what you assumed.
 
 <!-- part: write -->
@@ -65,7 +65,8 @@ planning/DESIGN.md where they exist, and look at how the project is laid out, so
 - If an open task (not ticked) already covers it, extend that task: add what is new to its text and its "Done when" line.
 - Otherwise add ONE new task at the end of the list, numbered after the last, in exactly the format the plan uses:
 {{itemFormat}}
-  Its Needs line names only the tasks it really builds on, ticked or not. If open tasks after it should wait for it,
+  Its Needs line names only the tasks it cannot be built without, ticked or not, and its Area line the part of the app
+  it changes, in the plan's own area names. If open tasks after it should wait for it,
   add its number to their Needs lines. Never make tasks wait for each other in a loop.
   Its Covers line names the ONE goal it serves (a must-have M… or a signature moment D…), or says none.
 - If it changes what the product is (a new must-have, screen or rule), say so in a sentence in OVERVIEW.md or DESIGN.md.
@@ -84,7 +85,7 @@ and look at the code, so you know what exists and what is planned.
 {{buildsOn?}}
 
 - Rewrite each affected item that is not built yet (its box is not ticked) so it builds the new choice: its text,
-  "Done when" and "In the app" lines. Keep its number, title, Needs and tick box.
+  "Done when" and "In the app" lines. Keep its number, title, Area, Needs and tick box.
 {{built}}
 - Never untick a built item, never renumber, and never make items wait for each other in a loop.
 - If the choice changes the design or the look, say so in a sentence in DESIGN.md or DIRECTION.md.

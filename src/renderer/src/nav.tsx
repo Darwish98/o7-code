@@ -1,13 +1,11 @@
 import { createContext, useContext } from 'react'
+import type { BoardAsk } from '../../shared/rail'
 
 export type Mode = 'floor' | 'live' | 'blueprint'
 
-/** What the rail asks the board to open, for the project in view (or one the person picks). */
-export type BoardCmdKind = 'plan' | 'preview' | 'build' | 'check' | 'board'
 /** Which full screen the Board has open over itself, so the rail can light the right button. */
-export type BoardScreen = 'plan' | 'preview' | null
-export interface BoardCmd {
-  kind: BoardCmdKind
+export type BoardScreen = 'plan' | 'preview' | 'launch' | null
+export interface BoardCmd extends BoardAsk {
   nonce: number
 }
 
@@ -19,7 +17,7 @@ export interface FlowFocus {
   nonce: number
 }
 
-/** How the Board, the Live tab and the Blueprint editor reach each other. */
+/** How the Board, the Agents screen and the Blueprint editor reach each other. */
 export interface Nav {
   mode: Mode
   setMode: (m: Mode) => void
@@ -31,12 +29,11 @@ export interface Nav {
   requestRun: (projectId: string, slug: string, initialInputs?: Record<string, string>) => void
   focus: FlowFocus | null
   clearFocus: () => void
-  /** Watch one session in the Live tab. */
+  /** Watch one session in the Agents screen. */
   openLive: (sessionId: string) => void
   liveFocus: { sessionId: string; nonce: number } | null
   clearLiveFocus: () => void
-  /** Ask the board to open a project's plan, its app, or one of its views. */
-  sendBoard: (kind: BoardCmdKind) => void
+  /** What the rail last asked the board to open. */
   boardCmd: BoardCmd | null
   clearBoardCmd: () => void
 }

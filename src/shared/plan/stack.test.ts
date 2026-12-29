@@ -19,20 +19,17 @@ describe('stackLayout', () => {
   const layer = { '1': 0, '2': 1, '3': 1, '4': 2, '5': 1 }
   const s = stackLayout(tasks, layer, goals)
 
-  it('puts tasks that can be built at the same time on one floor, from the ground up', () => {
-    expect(s.floors.map((f) => [f.n, f.ids.length])).toEqual([
+  it('puts tasks that can be built at the same time in one step, first to last', () => {
+    expect(s.steps.map((x) => [x.n, x.ids.length])).toEqual([
       [1, 1],
       [2, 3],
       [3, 1]
     ])
-    expect(s.floors[0].ids).toEqual(['1'])
-    expect(s.floors[2].ids).toEqual(['4'])
+    expect(s.steps[0].ids).toEqual(['1'])
+    expect(s.steps[2].ids).toEqual(['4'])
   })
 
-  it('flies each goal on the floor where the last task that builds it is', () => {
-    expect(s.floors[0].goals).toEqual([])
-    expect(s.floors[1].goals.sort()).toEqual(['M1', 'M2'])
-    expect(s.floors[2].goals).toEqual(['D1'])
+  it('says which goals nothing builds yet', () => {
     expect(s.unbuilt).toEqual(['M3'])
   })
 
@@ -45,8 +42,8 @@ describe('stackLayout', () => {
     expect(s.color.get('D1')).toBe(2)
   })
 
-  it('stands a task above what it rests on', () => {
-    // Floor 2 holds a, b; floor 3's y rests on b and x on a, so x comes first though it is later in the plan.
+  it('stands a task level with what it rests on', () => {
+    // The first step holds a, b; the second's y rests on b and x on a, so x comes first though it is later in the plan.
     const t = [
       { id: 'a', needs: [] },
       { id: 'b', needs: [] },
@@ -54,10 +51,10 @@ describe('stackLayout', () => {
       { id: 'x', needs: ['a'] }
     ]
     const r = stackLayout(t, { a: 0, b: 0, y: 1, x: 1 }, [])
-    expect(r.floors[1].ids).toEqual(['x', 'y'])
+    expect(r.steps[1].ids).toEqual(['x', 'y'])
   })
 
-  it('drops floors with nothing on them and ignores needs outside the plan', () => {
+  it('drops steps with nothing in them and ignores needs outside the plan', () => {
     const r = stackLayout(
       [
         { id: '1', needs: ['9'] },
@@ -66,13 +63,13 @@ describe('stackLayout', () => {
       { '1': 0, '2': 3 },
       []
     )
-    expect(r.floors.map((f) => f.ids)).toEqual([['1'], ['2']])
+    expect(r.steps.map((f) => f.ids)).toEqual([['1'], ['2']])
     expect(r.under.get('1')).toEqual([])
   })
 
-  it('lays out an empty plan as no floors', () => {
+  it('lays out an empty plan as no steps', () => {
     const r = stackLayout([], {}, goals)
-    expect(r.floors).toEqual([])
+    expect(r.steps).toEqual([])
     expect(r.unbuilt).toEqual(['M1', 'M2', 'D1', 'M3'])
   })
 })

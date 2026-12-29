@@ -1,0 +1,474 @@
+/* The rail: Pip, the places, and three marks at the foot (the project, usage, Settings). */
+.rail {
+  /* Exactly this wide, whatever a project is called: every full screen starts where it ends. */
+  flex: 0 0 var(--rail-w);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 8px 12px;
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+}
+
+.rail-pip {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 18px;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+
+.rail-pip:hover {
+  scale: 1.06;
+}
+
+/* What Pip says when pointed at: the next move, in two words and a line. */
+.rail-says {
+  max-width: 240px;
+  padding: 10px 14px;
+  color: var(--text-muted);
+  border-radius: 14px;
+}
+
+.rail-says strong {
+  margin-bottom: 1px;
+  color: var(--text);
+}
+
+.rail-places {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-self: stretch;
+  isolation: isolate;
+  anchor-scope: --chosen;
+}
+
+/* The place you are in: one soft tile that slides from place to place. */
+.rail-places::before,
+.set-nav::before {
+  --thumb: var(--track);
+  --shadow-thumb: none;
+}
+
+.rail-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 2px 7px;
+  font-family: inherit;
+  color: var(--text-faint);
+  background: none;
+  border: 0;
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+
+.rail-btn:hover {
+  color: var(--text);
+}
+
+.rail-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.rail-label {
+  font-size: var(--t-caption);
+  line-height: 14px;
+}
+
+.rail-btn-on .rail-label {
+  font-weight: 600;
+}
+
+.rail-badge {
+  position: absolute;
+  top: -6px;
+  left: 13px;
+  min-width: 17px;
+  padding: 0 5px;
+  font-size: var(--t-caption);
+  font-weight: 600;
+  line-height: 17px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--on-fill);
+  background: var(--needs);
+  border-radius: var(--r-full);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+/* Something new, or another project that waits. */
+.rail-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 9px;
+  height: 9px;
+  background: var(--needs);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.rail-dot-ready {
+  background: var(--ok);
+}
+
+/* Agents at work: a quiet pulse on Watch. */
+.rail-live,
+.sw-live {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--run);
+  animation: rail-pulse 1.8s ease-in-out infinite;
+}
+
+.rail-live {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+@keyframes rail-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.rail-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.rail-mark {
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 14px;
+}
+
+.rail-mark:hover,
+.rail-mark-on {
+  color: var(--text);
+  background: var(--hover);
+}
+
+/* The project's tile, with how much of it is built drawn around it. */
+.rail-tile {
+  position: relative;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  font: 600 var(--t-small) / 1 var(--font);
+  letter-spacing: 0.01em;
+  color: var(--text);
+  background: var(--track);
+  border-radius: 50%;
+}
+
+.rail-tile-new {
+  color: var(--text-muted);
+  background: none;
+  border: 1.5px dashed var(--border-strong);
+}
+
+.rail-goals {
+  position: absolute;
+  inset: -5px;
+  fill: none;
+  stroke: var(--track);
+  stroke-width: 2.5;
+}
+
+.rail-goals-in {
+  stroke: var(--text);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.9s var(--ease-out);
+}
+
+.rail-goals-all .rail-goals-in {
+  stroke: var(--ok);
+}
+
+/* Usage: a ring per company, one inside the other. */
+.ur {
+  --anthropic: #d97757;
+  --openai: #2fa98a;
+}
+
+.ur-anthropic {
+  --who: var(--anthropic);
+}
+
+.ur-openai {
+  --who: var(--openai);
+}
+
+.ur circle {
+  fill: none;
+  stroke-width: 4.5;
+}
+
+.ur .ur-track {
+  stroke: color-mix(in srgb, var(--who) 24%, transparent);
+}
+
+.ur .ur-fill {
+  stroke: var(--who);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.9s var(--ease-out);
+}
+
+.ur .ur-low .ur-fill {
+  stroke: var(--bad);
+}
+
+/* Panels beside the rail, in the browser's top layer: nothing in the window can cover them. */
+.above {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+}
+
+/* It moves in, but never starts invisible: a heavy app in App can hold back every animation. */
+@keyframes above-in {
+  from {
+    transform: translateX(-6px) scale(0.96);
+  }
+}
+
+.ur-pop {
+  width: 304px;
+  padding: 18px;
+  border-radius: var(--r-xl);
+  transform-origin: left bottom;
+  animation: above-in 0.35s var(--spring);
+}
+
+.usage-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.usage-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.usage-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-callout);
+  font-weight: 600;
+}
+
+.usage-mark {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.usage-mark-anthropic {
+  background: #d97757;
+}
+
+.usage-mark-openai {
+  background: #2fa98a;
+}
+
+.usage-plan {
+  margin-left: auto;
+  font-size: var(--t-small);
+  font-weight: 400;
+  color: var(--text-faint);
+}
+
+.usage-meter {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  font-size: var(--t-small);
+}
+
+.usage-label {
+  color: var(--text-muted);
+}
+
+.usage-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.usage-est {
+  color: var(--text-faint);
+}
+
+.usage-track {
+  grid-column: 1 / -1;
+  order: 1;
+  height: 6px;
+  overflow: hidden;
+  background: var(--track);
+  border-radius: var(--r-full);
+}
+
+.usage-fill {
+  display: block;
+  height: 100%;
+  background: var(--text);
+  border-radius: inherit;
+  transition: width 0.6s var(--ease-out);
+}
+
+.usage-warn .usage-fill {
+  background: var(--warn);
+}
+
+.usage-low .usage-fill {
+  background: var(--low);
+}
+
+.usage-stale .usage-track {
+  opacity: 0.5;
+}
+
+.usage-wait .usage-label {
+  color: var(--needs-ink);
+}
+
+.usage-notyet {
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.usage-spent {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 14px;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border);
+}
+
+.usage-spent strong {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Turning to another project. */
+.sw {
+  width: 280px;
+  padding: 8px;
+  border-radius: var(--r-xl);
+  transform-origin: left bottom;
+  animation: above-in 0.35s var(--spring);
+}
+
+.sw-list {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.sw-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 8px 12px 8px 8px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+
+.sw-row:hover {
+  background: var(--hover);
+}
+
+.sw-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sw-text strong,
+.sw-text small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sw-text strong {
+  font-size: var(--t-body);
+  font-weight: 600;
+}
+
+.sw-text small {
+  font-size: var(--t-small);
+  color: var(--text-faint);
+}
+
+.sw-needs {
+  min-width: 19px;
+  padding: 0 6px;
+  font: 600 var(--t-caption) / 19px var(--font);
+  text-align: center;
+  color: var(--on-fill);
+  background: var(--needs);
+  border-radius: var(--r-full);
+}
+
+.sw-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding: 6px 2px 0;
+  border-top: 1px solid var(--border);
+}
+
+/* A short window keeps every place and lets the names go. */
+@media (max-height: 640px) {
+  .rail-places .rail-label {
+    display: none;
+  }
+  .rail-btn {
+    padding: 10px 2px;
+  }
+  .rail-mark {
+    padding: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ur-pop,
+  .sw,
+  .rail-live,
+  .sw-live {
+    animation: none;
+  }
+}

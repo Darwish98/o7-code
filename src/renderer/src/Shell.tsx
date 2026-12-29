@@ -3,32 +3,22 @@ import { useCallback, useMemo, useState, type JSX } from 'react'
 import { ConfirmHost } from './components/Confirm'
 import { BlueprintEditor } from './blueprint/BlueprintEditor'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { TitleBar } from './components/TitleBar'
 import { Hibernate } from './components/Hibernate'
-import { Icon, type IconName } from './components/Icon'
-import { RailPip, type BoardStats } from './components/RailPip'
+import { Rail } from './rail/Rail'
+import { nextMove, type BoardAsk, type RailFacts } from '../../shared/rail'
 import { Live } from './live/Live'
 import { ControlProvider, useControl } from './live/useLive'
 import { Board } from './board/Board'
 import { WorldProvider } from './lib/world'
-import { NavContext, type BoardCmd, type BoardCmdKind, type BoardScreen, type FlowFocus, type Mode, type Nav } from './nav'
-import { UsageRing } from './components/UsageGauge'
+import { NavContext, type BoardCmd, type BoardScreen, type FlowFocus, type Mode, type Nav } from './nav'
 import { RunDialog, type RunTarget } from './runs/RunDialog'
 import { SettingsPanel, type SettingsTab } from './settings/SettingsPanel'
+import { useModelNews } from './components/useModelNews'
 import { useUpdateState } from './settings/UpdatesPanel'
 import { RunsProvider, useRuns } from './runs/RunsProvider'
 
-/**
- * The rail follows a project's journey: its plan, the board where it is built and checked, the app itself,
- * and the agents at work. The code still says Board and Live; people see Board and Watch. Playbooks, the
- * workflow editor for developers, lives in Settings.
- */
-type RailItem = { label: string; icon: IconName; hint: string } & ({ mode: Mode } | { cmd: BoardCmdKind })
-const RAIL: RailItem[] = [
-  { cmd: 'plan', label: 'Plan', icon: 'list', hint: 'Describe what you want and see the plan' },
-  { mode: 'floor', label: 'Board', icon: 'board', hint: 'Your goals: what is built, checked, and what needs you' },
-  { cmd: 'preview', label: 'Preview', icon: 'monitor', hint: 'Use your app, point at any part and change it' },
-  { mode: 'live', label: 'Watch', icon: 'eye', hint: 'Watch each agent at work, pause it, or send it a note' }
-]
+const NO_FACTS: RailFacts = { needs: 0, running: 0, ready: 0, move: nextMove({ projects: 1, waiting: null, project: null }), project: null, projects: [], goals: { built: 0, total: 0 } }
 
 /** Mode switcher. Both views stay mounted and only one is shown: the Board
  *  keeps receiving agent events while you edit, and the editor keeps its
@@ -53,7 +43,9 @@ function ShellInner(): JSX.Element {
   const [settingsOpen, setSettingsOpen] = useState<SettingsTab | null>(null)
   const update = useUpdateState()
   const updateDot = update?.status === 'ready' ? 'ready' : update?.status === 'available' || update?.status === 'downloading' ? 'new' : ''
-  const [stats, setStats] = useState<BoardStats>({ needs: 0, running: 0, ready: 0 })
+  // Newer models an old Claude Code keeps back: the dot on Settings, which then opens on Models.
+  const newModels = useModelNews().flatMap((n) => n.brings)
+  const [facts, setFacts] = useState<RailFacts>(NO_FACTS)
   const [boardCmd, setBoardCmd] = useState<BoardCmd | null>(null)
   const [screen, setScreen] = useState<BoardScreen>(null)
   const { runs } = useRuns()
@@ -77,15 +69,17 @@ function ShellInner(): JSX.Element {
       },
       liveFocus,
       clearLiveFocus,
-      sendBoard: (kind) => {
-        setBoardCmd({ kind, nonce: Date.now() })
-        setMode('floor')
-      },
       boardCmd,
       clearBoardCmd: () => setBoardCmd(null)
     }),
     [mode, focus, liveFocus, clearLiveFocus, boardCmd]
   )
+  /** Everything the rail offers: Watch is a view of its own, the rest are the board's to open. */
+  const ask = useCallback((a: BoardAsk): void => {
+    if (a.kind === 'watch') return setMode('live')
+    setBoardCmd({ ...a, nonce: Date.now() })
+    setMode('floor')
+  }, [])
   const closeRun = useCallback(() => setRunTarget(null), [])
 
   // The rail wears the same signal the Board's first lane does: a badge when a
@@ -94,52 +88,27 @@ function ShellInner(): JSX.Element {
   // Live wears a badge for agents held at a pause, waiting on a decision.
   const held = [...control.states.values()].filter((s) => s.pending.length > 0).length
 
+  const place = mode === 'live' ? 'Agents' : mode === 'blueprint' ? 'Playbooks' : screen === 'plan' ? 'Plan' : screen === 'preview' ? 'App' : screen === 'launch' ? 'Launch' : 'Board'
+
   return (
     <NavContext.Provider value={nav}>
+      <TitleBar facts={facts} place={place} onAsk={ask} onSettings={() => setSettingsOpen('models')} />
       <div className="shell">
-        <nav className="rail" aria-label="Views">
-          <RailPip stats={stats} />
-          {RAIL.map((m) => {
-            // Plan and Preview open full screens over the Board; the rail stays, and lights the one in view.
-            const on = 'mode' in m ? mode === m.mode && (m.mode !== 'floor' || !screen) : mode === 'floor' && screen === m.cmd
-            const badge = 'mode' in m ? (m.mode === 'floor' ? waiting + stats.needs : m.mode === 'live' ? held : 0) : 0
-            return (
-              <button
-                key={m.label}
-                type="button"
-                className={`rail-btn${on ? ' rail-btn-on' : ''}`}
-                onClick={() => ('mode' in m ? (m.mode === 'floor' ? nav.sendBoard('board') : setMode(m.mode)) : nav.sendBoard(m.cmd))}
-                title={m.hint}
-                aria-current={on ? 'page' : undefined}
-              >
-                <Icon name={m.icon} size={20} />
-                <span className="rail-label">{m.label}</span>
-                {badge > 0 && (
-                  <span className="rail-badge" aria-label={`${badge} need you`}>
-                    {badge}
-                  </span>
-                )}
-              </button>
-            )
-          })}
-          <span className="rail-gap" />
-          <UsageRing spentToday={stats.spentToday} />
-          <button
-            type="button"
-            className={`rail-btn${settingsOpen ? ' rail-btn-on' : ''}`}
-            onClick={() => setSettingsOpen(updateDot ? 'updates' : 'models')}
-            title={updateDot ? `Settings: version ${update?.latest} is out` : 'Settings: models, appearance, updates'}
-            aria-label={updateDot ? `Settings: version ${update?.latest} is out` : 'Settings'}
-          >
-            <Icon name="gear" size={19} />
-            <span className="rail-label">Settings</span>
-            {updateDot && <span className={`rail-version-dot rail-version-${updateDot}`} />}
-          </button>
-        </nav>
+        <Rail
+          facts={facts}
+          mode={mode}
+          screen={screen}
+          held={held}
+          awaiting={waiting}
+          update={{ dot: updateDot || (newModels.length ? 'new' : ''), what: updateDot ? `version ${update?.latest} is out` : newModels.length ? `update to get ${newModels.join(' and ')}` : undefined }}
+          settingsOpen={Boolean(settingsOpen)}
+          onAsk={ask}
+          onSettings={() => setSettingsOpen(updateDot ? 'updates' : 'models')}
+        />
 
         <div className="shell-view" hidden={mode !== 'floor'}>
           <ErrorBoundary label="The floor">
-            <Board active={mode === 'floor'} onStats={setStats} onScreen={setScreen} />
+            <Board active={mode === 'floor'} onFacts={setFacts} onScreen={setScreen} />
           </ErrorBoundary>
         </div>
         <div className="shell-view" hidden={mode !== 'live'}>

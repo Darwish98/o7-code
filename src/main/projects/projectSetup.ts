@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { identityArgs } from '../engine/gitops'
+import { identityArgs, inTurn } from '../engine/gitops'
 import { realExec, type Exec } from '../plan/pr'
 
 export interface ProjectState {
@@ -102,7 +102,12 @@ export async function projectRoot(dir: string, exec: Exec = realExec): Promise<s
   return sameFolder(root, dir) ? path.resolve(dir) : root
 }
 
-export async function commitPaths(dir: string, paths: string[], message: string, exec: Exec = realExec): Promise<{ ok: boolean; error?: string }> {
+/** Commits just these paths, taking turns with whatever else moves this checkout's branch (a landing). */
+export function commitPaths(dir: string, paths: string[], message: string, exec: Exec = realExec): Promise<{ ok: boolean; error?: string }> {
+  return inTurn(dir, () => commitNow(dir, paths, message, exec))
+}
+
+async function commitNow(dir: string, paths: string[], message: string, exec: Exec): Promise<{ ok: boolean; error?: string }> {
   const add = await exec('git', ['add', '--', ...paths], dir)
   if (add.code !== 0) return { ok: false, error: add.stderr.trim() }
   const staged = await exec('git', ['diff', '--cached', '--quiet', '--', ...paths], dir)

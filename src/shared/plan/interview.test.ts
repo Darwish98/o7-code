@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyTurn, compilePackage, emptySections, guessesOf, parseChanges, parsePreview, parseTurn, pickedOption, reviseAssumptions } from './interview'
+import { applyTurn, compilePackage, emptySections, guessesOf, mergeAssumptions, parseChanges, parsePreview, parseTurn, pickedOption, reviseAssumptions } from './interview'
 import { parseKnobs } from './knobs'
 
 
@@ -50,6 +50,49 @@ describe('assumptions written as knobs', () => {
     expect(state.assumptions).toEqual(['A1 Currency: $ | €', 'Dates use the local format.', 'A2 Data: this browser | synced'])
     const overview = compilePackage(state.sections, state.assumptions, 'Demo').files.find((f) => f.path.endsWith('OVERVIEW.md'))!.content
     expect(parseKnobs(overview).map((k) => `${k.id} ${k.value}`)).toEqual(['A1 $', 'A2 this browser'])
+  })
+})
+
+describe('each guess is listed once', () => {
+  const after = (turns: string[][], settled: string[] = []) => turns.reduce((list, t) => mergeAssumptions(list, t, settled), [] as string[])
+
+  it('a real interview that listed four guesses twice: the ✓ version takes the place of the guess', () => {
+    // What the interviewer sent, turn by turn (2026-12-26). Every ✓ line used to be added below its own guess.
+    const list = after([
+      ['The repo is empty.', 'A1 Platform: web app | desktop app', 'A3 AI model: Claude API | local model', 'A4 Providers in v1: Learn only | all three', 'A6 Language: English | multilingual'],
+      ['A4 Providers in v1: all three, Azure verified | Azure only'],
+      ['✓ A4 Providers in v1: all three, Azure verified | Azure only', 'A1 Platform: web app | desktop app'],
+      ['✓ A1 Platform: web app | desktop app', '✓ A3 AI model: Claude API | local model', '✓ A4 Providers in v1: all three, Azure verified | Azure only', 'A7 Timetable: dates | hours'],
+      ['A6 Language: English | multilingual', '✓ A7 Timetable: dates | hours']
+    ])
+    expect(list).toEqual([
+      'The repo is empty.',
+      '✓ A1 Platform: web app | desktop app',
+      '✓ A3 AI model: Claude API | local model',
+      '✓ A4 Providers in v1: all three, Azure verified | Azure only',
+      'A6 Language: English | multilingual',
+      '✓ A7 Timetable: dates | hours'
+    ])
+    expect(guessesOf(list)).toEqual(['The repo is empty.', 'A6 Language: English | multilingual'])
+  })
+
+  it('keeps a ✓ when the same choice is said again without one, and drops it when the choice changed', () => {
+    expect(after([['✓ A1 Data: local | synced'], ['A1 Data: local | synced']])).toEqual(['✓ A1 Data: local | synced'])
+    expect(after([['✓ A1 Data: local | synced'], ['A1 Data: synced | local']])).toEqual(['A1 Data: synced | local'])
+  })
+
+  it('the same topic under a new number keeps the number the plan already names', () => {
+    expect(after([['A1 Platform: web | desktop'], ['A9 Platform: desktop | web']])).toEqual(['A1 Platform: desktop | web'])
+    // Settled by the person: a new number is no way around it.
+    expect(mergeAssumptions(['A1 Platform: web | desktop'], ['A9 Platform: desktop | web'], ['A1=web'])).toEqual(['A1 Platform: web | desktop'])
+  })
+
+  it('a sentence said again in other punctuation, bold or with a ✓ is the same one; a different sentence is not', () => {
+    expect(after([['The repo is empty.'], ['the repo is **empty**'], ['✓ The repo is empty.'], ['Tests run offline.']])).toEqual(['✓ The repo is empty.', 'Tests run offline.'])
+  })
+
+  it('cleans up a list that already has doubles', () => {
+    expect(mergeAssumptions(['A1 Data: local | synced', '✓ A1 Data: local | synced'], [])).toEqual(['✓ A1 Data: local | synced'])
   })
 })
 

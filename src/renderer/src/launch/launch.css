@@ -1,0 +1,452 @@
+/* Launch: is it ready to be shown, and what to show it with. */
+.lh {
+  position: fixed;
+  inset: 0 0 0 var(--rail-w);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  animation: screen-in 0.28s var(--ease-out);
+}
+
+.lh-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
+}
+
+.lh-ready,
+.lh-show {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 26px 28px;
+}
+
+.lh-ready {
+  border-right: 1px solid var(--border);
+}
+
+.lh-score {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.lh-score h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--t-title2);
+}
+
+.lh-score p {
+  margin: 3px 0 0;
+  font-size: var(--t-body);
+  color: var(--text-muted);
+}
+
+.lh-dial circle {
+  fill: none;
+  stroke: var(--track);
+  stroke-width: 6;
+}
+
+.lh-dial .lh-dial-on {
+  stroke: var(--needs);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.6s var(--ease-out), scale var(--press);
+}
+
+.lh-dial-all .lh-dial-on {
+  stroke: var(--ok);
+}
+
+.lh-dial text {
+  font: 600 var(--t-headline)/1 var(--font);
+  fill: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.lh-all {
+  width: 100%;
+  justify-content: center;
+  margin-top: 20px;
+}
+
+.lh-group h4 {
+  margin: 24px 0 6px;
+  font-size: var(--t-small);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.lh-check {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 48px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.lh-mark {
+  flex: 0 0 18px;
+  display: grid;
+  place-items: center;
+  height: 18px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+}
+
+.lh-ok .lh-mark {
+  color: var(--on-fill);
+  background: var(--ok);
+  border-color: var(--ok);
+}
+
+.lh-what {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lh-what b,
+.lh-what small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lh-what b {
+  font-size: var(--t-body);
+  font-weight: 600;
+}
+
+.lh-ok .lh-what b {
+  font-weight: 500;
+}
+
+.lh-what small {
+  margin-top: 1px;
+  font-size: var(--t-small);
+  color: var(--text-muted);
+}
+
+.lh-link {
+  width: 100%;
+  margin-top: 4px;
+  padding: 5px 9px;
+  font: inherit;
+  font-size: var(--t-body);
+  color: var(--text);
+  background: var(--track);
+  border: 0;
+  border-radius: var(--r-sm);
+}
+
+.lh-error {
+  margin: 12px 0 0;
+  font-size: var(--t-body);
+  color: var(--bad-ink);
+}
+
+.lh-show {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+
+/* The film leads. The words and the picture sit under it, side by side. */
+.lf,
+.lh-pair {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.lh-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+  gap: 28px;
+  align-items: start;
+  padding-top: 26px;
+  border-top: 1px solid var(--border);
+}
+
+.lh-card,
+.lh-posts {
+  min-width: 0;
+}
+
+.lh-posts .lh-bar:first-child {
+  margin-top: 0;
+}
+
+.lf-screen {
+  position: relative;
+  display: grid;
+  place-items: center;
+  max-height: 62vh;
+  aspect-ratio: 16 / 9;
+  margin: 0 auto;
+  overflow: hidden;
+  color: #f5f3ef;
+  background: radial-gradient(circle at 50% 35%, #2b2927, #171615 70%);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-md);
+}
+
+.lf-screen video,
+.lf-screen img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.lf-none {
+  padding: 20px;
+  text-align: center;
+}
+
+.lf-none h3 {
+  margin: 20px 0 6px;
+  font-size: clamp(22px, 2.4vw, 34px);
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.lf-none p {
+  margin: 0;
+  font-size: var(--t-headline);
+  color: #aaa7a0;
+}
+
+.lf-play {
+  display: inline-grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  color: #171615;
+  background: #f4efe6;
+  border-radius: 50%;
+}
+
+.lf-now {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding: 34px 20px 16px;
+  font-size: var(--t-callout);
+  background: linear-gradient(transparent, rgb(0 0 0 / 72%));
+}
+
+.lf-now b {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The picture: the size every site shows one at, and its buttons under its words, for it is half as wide. */
+.lf-picture .lf-screen {
+  aspect-ratio: 1200 / 630;
+  border-radius: var(--r-lg);
+}
+
+.lf-picture .lf-none h3 {
+  margin: 14px 0 4px;
+  font-size: var(--t-title2);
+}
+
+.lf-picture .lf-none p {
+  font-size: var(--t-body);
+}
+
+.lf-picture .lf-play {
+  width: 52px;
+  height: 52px;
+}
+
+.lf-screen .lf-shot {
+  object-fit: cover;
+  object-position: top;
+}
+
+.lf-in {
+  animation: screen-in 0.5s var(--ease-out);
+}
+
+.lf-picture .lf-save {
+  margin-left: auto;
+}
+
+.lf-picture .lf-bar + .lf-bar {
+  margin-top: 10px;
+}
+
+.lf-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 0;
+}
+
+.lf-bar input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 11px 15px;
+  font: inherit;
+  font-size: var(--t-callout);
+  color: var(--text);
+  background: var(--track);
+  border: 0;
+  border-radius: var(--r-md);
+}
+
+.lf-bar .btn {
+  flex: none;
+  padding: 10px 16px;
+  font-size: var(--t-callout);
+}
+
+.lf-steps {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin: 0;
+  padding: 0;
+  font-size: var(--t-callout);
+  color: var(--text-faint);
+  list-style: none;
+}
+
+.lf-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lf-steps i {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+}
+
+.lf-steps .lf-done {
+  color: var(--text-muted);
+}
+
+.lf-steps .lf-done i {
+  color: var(--on-fill);
+  background: var(--ok);
+  border-color: var(--ok);
+}
+
+.lf-steps .lf-at {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.lf-steps .lf-at i {
+  border-color: var(--spark);
+  animation: lf-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes lf-pulse {
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--spark) 25%, transparent);
+  }
+}
+
+.lf-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  margin: 10px 2px 0;
+  font-size: var(--t-body);
+  color: var(--text-muted);
+}
+
+.lf-foot button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  font: inherit;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.lf-foot button:hover {
+  color: var(--text);
+}
+
+.lh-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.lh-bar-end {
+  justify-content: flex-end;
+  margin-bottom: 0;
+}
+
+.lh-posts textarea {
+  display: block;
+  width: 100%;
+  padding: 14px 16px;
+  font: inherit;
+  font-size: var(--t-callout);
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  resize: vertical;
+}
+
+.lh-posts textarea:focus {
+  border-color: var(--border-strong);
+}
+
+@media (max-width: 980px) {
+  .lh-body {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .lh-ready,
+  .lh-show {
+    overflow: visible;
+  }
+
+  .lh-ready {
+    border-right: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lh {
+    animation: none;
+  }
+
+  .lh-dial .lh-dial-on {
+    transition: none;
+  }
+
+  .lf-steps .lf-at i {
+    animation: none;
+  }
+}

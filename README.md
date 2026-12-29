@@ -21,13 +21,18 @@ With a coding agent you usually write prompts and hope it guesses the rest right
 3. **Pick the details.** One question at a time, the one that matters most next: the look, the screen layout, how it
    flows, who it is for, what to leave out. Where a choice is something you can see, each option shows a small
    picture, so you pick by looking. Had enough? **Enough, fill in the rest** and the planner completes the gaps.
-4. **See the plan.** Every task, what it waits for, which of your goals it delivers, and the likely cost.
-   Change anything, and choose how much you hand over (**Hands-off**, **Guided** or **Hands-on**). Nothing runs
-   until you approve.
+4. **See the plan.** A line to follow, like a metro map: every task, what it waits for, which of your goals it
+   finishes, and the likely cost. Where the line parts, agents build different parts of the app side by side.
+   Scroll to zoom and drag to move. Change anything, choose how much you hand over (**Hands-off**, **Guided** or
+   **Hands-on**), and set the quality and the most it may spend. The branch, the test command and how many agents
+   work at once are worked out for you. Nothing runs until you approve.
 5. **Watch each goal get built and checked.** Agents build each task in its own branch, tests and a reviewer check
    it, and only tested work lands. Then an agent uses the running app and checks each goal in your own words.
    Anything that needs a person comes to you. **Stop** pauses every task where it is; **Continue** picks up the
    same run.
+6. **Launch it.** See what a stranger would trip over (no link, a starter title, a key left in the code), have agents
+   fix it, and have one design a demo video of your real app (1080p MP4) and a picture to share, both of which you
+   change in words. A first post comes from your own plan. Agent Ship posts nothing: it opens a draft.
 
 Every pick is a decision the AI does not have to guess. Your choices are written word for word into the plan
 (`planning/OVERVIEW.md`, `DIRECTION.md`, `DESIGN.md`, `PLAN.md`), and the builders read it before they touch
@@ -105,12 +110,12 @@ pipeline, best of 3, a quick session, or one of your playbooks. `/` filters, `j`
 
 ## Everything else
 
-- **Live.** Every agent at work, and one up close: what it was asked, what it says, each tool call, its own todo list
+- **Agents.** Every agent at work, and one up close: what it was asked, what it says, each tool call, its own todo list
   and the files it touched. **Send it a note**, **pause** it before its next action and allow or refuse it, or
   **stop** it. Works for sessions you started yourself in Claude Code too.
 - **Land.** A branch is merged in a scratch copy and the merged result is tested (an agent repairs a failure) before
-  your base branch moves. Or go through GitHub: open a PR, wait for checks, and merge only the commit that was tested.
-  Agent Ship never uses `--admin` or force-push, so your branch protection decides.
+  your base branch moves. Or open a pull request for it, and merge it on GitHub yourself.
+  Agent Ship never force-pushes.
 - **Quality and cost.** Fast, Balanced or Best: a router picks each step's model and effort. The cost is estimated
   before you approve, and every run has a spending limit.
 - **Usage.** What is left of your Claude plan's 5-hour and weekly windows, and Codex's own limits. When a window runs
@@ -164,7 +169,7 @@ Why it is built this way: [`planning/decisions/ADR-001-plan-map.md`](planning/de
 
 ## Under the hood
 
-- **Live view.** Claude Code fires lifecycle events on stdin to any command configured in
+- **The Agents screen.** Claude Code fires lifecycle events on stdin to any command configured in
   `~/.claude/settings.json`. `src/bridge/bridge.js` forwards a small summary to a loopback server this app runs
   (`127.0.0.1:8934`, which refuses requests that carry an `Origin` header or a non-loopback `Host`). Session
   history is read from the transcripts Claude Code already writes under `~/.claude/projects/`.
@@ -179,10 +184,34 @@ Why it is built this way: [`planning/decisions/ADR-001-plan-map.md`](planning/de
   peer resolver (an old global npm does on some trees), the install is tried once more with `--legacy-peer-deps`,
   so a builder never spends its turns on npm's bugs. Commands and agents do not
   inherit Agent Ship's own `PATH` entries, `npm_*` variables or `NODE_ENV`.
+  A cache entry is never installed into again once agents use it: each copy gets its own `node_modules` folder with
+  links to the packages, so an `npm ci` in one copy cannot break another.
 - **Money.** A run's ceiling is the lower of the flow's own worst case and the limit you type in the run dialog.
-  The CLI checks a step's cap after each model call, so a step can overshoot by at most one call.
+  The CLI checks a step's cap after each model call, so a step can overshoot by at most one call. A plan's or a run's
+  limit can be changed at any moment, while it works or while it is stopped. A step that reaches its own cap carries
+  on in the same session while the run has money; what stopped at the limit carries on from there once you raise it.
+- **Git.** One landing at a time moves a project's base branch; the others wait their turn. A landing merges in a
+  scratch copy, tests the merged result, then moves the base only if it is still where the merge started. If it moved,
+  the landing takes the new work in and tests again by itself. Conflicts are settled in order of cost: git's own
+  merge, rules for files both sides only add to, answers it has seen before (`git rerere`), then an agent on the
+  files that are left, then a stronger one. What was settled is kept, so another try starts where the last one ended.
+  Before a task's own tests, its branch takes in what landed meanwhile, so most conflicts are met by the agent that
+  knows the change.
+- **Tests.** Each task is tested in its own copy, and again after merging, so one task or goal failing stops only what
+  depends on it. A project never runs two test suites at once, and the computer runs at most two. A failing run is
+  run once more before anyone is paid to look at it. Failures of the computer (a locked file, a missing tool, no
+  network) are put right or reported, never given to an agent to fix. If the base branch fails the same way without
+  the change, it says so.
+- **The orchestrator.** Agents building at the same time never talk to each other: everything goes through one place
+  (`src/main/plan/crewRadio.ts`), which sees when two change the same file, when a task lands and what it changed, and
+  what a builder reports (`echo "CREW: ..."`). An orchestrator agent ([agents/orchestrator.md](agents/orchestrator.md))
+  then decides who must hear it and says so to them alone, between their tool calls. It reads a few seconds' worth of
+  news in one short call, with no tools, and is not asked when there is nothing to decide. If it cannot answer, the
+  same news goes out by fixed rules. It cannot give out tasks: the plan's order does that.
+- **The window.** Agent Ship draws its own title bar; Windows draws only its three buttons, in the app's colours
+  (`src/main/window.ts`).
 
-- **Steering.** The hook is also how the Live tab steers: the app's answer to an event is printed back to
+- **Steering.** The hook is also how the Agents screen steers: the app's answer to an event is printed back to
   Claude Code (`additionalContext` for a note, `permissionDecision: deny` for a refused call, `continue: false`
   to stop). A paused session's hook is held open, for at most 9 minutes, after which the agent is stopped. When
   the app is not running, or nobody is steering a session, the bridge prints nothing and costs one local request.
@@ -254,16 +283,16 @@ Where things are:
 
 | Folder | What is in it |
 | --- | --- |
-| `agents/` | Every agent Agent Ship runs, one file each, and `toolkit/`, what builders carry into their session. See `agents/README.md`. |
-| `src/main/` | The Electron main process, by what the person is doing: `plan/` (interview, plan runs, landing), `preview/` (the app and X-ray), `live/` (watching sessions, the hook server), `accounts/` (sign-in and usage per company), `projects/`. `engine/` runs the CLIs. `ipc/` answers the window, one file per area. `index.ts` starts the app and holds its live objects (`appContext.ts` is what the rest may reach of them). |
-| `src/renderer/src/` | The window (React), one folder per screen, each with its own stylesheet: `board/`, `plan/` (the plan and the interview), `preview/`, `live/` (Watch), `runs/`, `blueprint/` (Playbooks), `settings/`, `voice/`. `components/` and `lib/` are shared; `base.css` and `shell.css` style every screen. |
-| `src/shared/` | Plain logic both sides use, with no Electron in it, so it is tested on its own. Grouped like `src/main/`: `plan/`, `preview/`, `live/`, `models/` (routing and providers), `flows/` (playbooks and runs). `crew.ts` reads `agents/`. |
-| `src/preload/` | The bridge between the two (`window.agentShip`). |
-| `src/bridge/` | The small program Claude Code's hooks run, so the app sees every session (Live, and your notes to it). |
+| `agents/` | Every agent Agent Ship runs, one file each, and `toolkit/`, what builders carry into their session, and `film-kit/`, what the filmmaker animates with. See `agents/README.md`. |
+| `src/main/` | The Electron main process, by what the person is doing: `plan/` (interview, plan runs, landing), `preview/` (the app and X-ray), `live/` (watching sessions, the hook server), `accounts/` (sign-in and usage per company), `film/` (the demo video and the picture to share: their agents, the camera, the encoder), `projects/`. `engine/` runs the CLIs. `ipc/` answers the window, one file per area. `index.ts` starts the app and holds its live objects (`appContext.ts` is what the rest may reach of them). |
+| `src/renderer/src/` | The window (React), one folder per screen, each with its own stylesheet: `board/`, `plan/` (the plan and the interview), `preview/` (App), `launch/` (showing it to people), `live/` (Agents), `rail/` (the bar beside every screen), `runs/`, `blueprint/` (Playbooks), `settings/`, `voice/`. `components/` and `lib/` are shared; `base.css` (colours, type, corners) and `shell.css` style every screen; `feel.css`, loaded last, is how things move and answer a click. |
+| `src/shared/` | Plain logic both sides use, with no Electron in it, so it is tested on its own. Grouped like `src/main/`: `plan/`, `preview/`, `live/`, `models/` (routing and providers), `flows/` (playbooks and runs), `film/`. `crew.ts` reads `agents/`. |
+| `src/preload/` | The bridge between the two (`window.agentShip`), and `film.ts`, the hidden window that encodes a demo video. |
+| `src/bridge/` | The small program Claude Code's hooks run, so the app sees every session (the Agents screen, and your notes to it). |
 | `config/` | Models, prices, routing and limits, as data. |
-| `scripts/` | Installing the Live hook (`npm install` does it), and in `checks/` the smoke and end-to-end tests below. |
+| `scripts/` | Installing the hook for the Agents screen (`npm install` does it), and in `checks/` the smoke and end-to-end tests below. |
 | `planning/` | Agent Ship's own plan and strategy, in the layout it gives every project; `decisions/` (ADRs) and `notes/`. |
-| `build/` | What the installer needs: icons, and the uninstall step that takes the Live hook back out. |
+| `build/` | What the installer needs: icons, and the uninstall step that takes the hook back out. |
 
 `out/` (the built app) and `dist/` (installers) are made by `npm run build` and `npm run dist:*`, and are not in git.
 
@@ -279,6 +308,7 @@ npm run smoke:models                # Settings, Models: a job given to Codex rea
 npm run e2e:codex                   # a whole plan task built, reviewed and landed by the REAL Codex CLI (spends Codex usage)
 npm run smoke:packaged -- <dir>     # an unpacked installer
 npm run smoke:tryit                 # Try it: the app starts behind the proxy, X-ray picks a part (fake CLI)
+npm run smoke:film                  # Launch: a demo video is written, repaired, filmed, played and changed, and the picture to share (fake CLI)
 npm run e2e:plan -- --journey sample   # the real app and the REAL claude CLI build a plan on a scratch project (spends usage)
 npm run probe:tokens                # what each headless step costs before it works (spends a little usage)
 AGENT_SHIP_LIVE=1 npx vitest run   # opt-in tests against the real CLI (spends usage)
@@ -304,10 +334,13 @@ Or push a `v*` tag to trigger `.github/workflows/build.yml`.
 
 ## Limitations
 
+- **Desktop apps in App.** An Electron project runs for real and its window is shown inside App. Tried on Windows only.
+  Its own message boxes and right-click menus open as normal windows over Agent Ship, and a date or colour picker
+  that opens outside the page is not shown.
 - Claude Code and Codex. Every agent step goes through one interface (`src/main/engine/adapter.ts`), and
   `src/main/engine/dispatch.ts` picks the company. Codex 0.172 has run for real (edits, carrying a session on, structured answers, a plan change
   through the app); OpenAI accepts only strict JSON schemas, so the adapter makes each step's schema strict and the
-  answer loose again. The Live view shows a Codex step from Codex's own session log (what it was asked, said and
+  answer loose again. The Agents screen shows a Codex step from Codex's own session log (what it was asked, said and
   thought, each command and change, the files it touched) and can stop it by stopping its run; pausing, notes and
   allowing or refusing an action need Claude Code's hooks, so they are for Claude Code steps only. Codex's Windows
   sandbox runs commands as another user, which git distrusts, so each Codex step gets a git config of its own that

@@ -175,8 +175,20 @@ describe('autopilot pipeline', () => {
 
 describe('a builder that changes nothing when sent back', () => {
   const flag = (): string => path.join(root, 'flag').split(path.sep).join('/')
-  /** Fails the first time it runs and passes after: an environmental flake. */
-  const flaky = (): string => `node -e "const fs=require('fs');if(fs.existsSync('${flag()}')){console.log('Tests  1 passed (1)');process.exit(0)}fs.writeFileSync('${flag()}','x');process.exit(1)"`
+  /** Fails until it has run `times` times and passes after: an environmental flake. */
+  const flaky = (times: number): string => `node -e "const fs=require('fs');if(fs.existsSync('${flag()}')&&fs.readFileSync('${flag()}','utf8').length>=${times}){console.log('Tests  1 passed (1)');process.exit(0)}fs.appendFileSync('${flag()}','x');process.exit(1)"`
+
+  it('a test that passes the second time it is run costs nobody anything', async () => {
+    const fake = new Fake((req) => {
+      if (isPlanCheck(req)) return ok({ structured: { done: true, reason: '' } })
+      if (isBuilder(req)) fs.writeFileSync(path.join(req.cwd, 'built.txt'), 'x')
+      return ok({ sessionId: req.sessionId })
+    })
+    const { events, v } = await run(fake, autopilot(needs('built.txt'), flaky(1)))
+    expect(v.status).toBe('passed')
+    expect(order(events)).toEqual(['build', 'tests', 'review', 'merge', 'verify', 'land', 'progress', 'plancheck'])
+    expect(v.nodes.verify.detail).toMatch(/Passed the second time it was run, on the same code/)
+  })
 
   it('once is fine: an environmental failure is re-run and passes, and it lands', async () => {
     const fake = new Fake((req) => {
@@ -184,7 +196,7 @@ describe('a builder that changes nothing when sent back', () => {
       if (isBuilder(req) && !req.resume) fs.writeFileSync(path.join(req.cwd, 'built.txt'), 'x')
       return ok({ sessionId: req.sessionId, result: 'Nothing is wrong; it was a timeout.' }) // sent back, it edits nothing
     })
-    const { events, v } = await run(fake, autopilot(needs('built.txt'), flaky()))
+    const { events, v } = await run(fake, autopilot(needs('built.txt'), flaky(2)))
     expect(v.status).toBe('passed')
     expect(order(events)).toEqual(['build', 'tests', 'review', 'merge', 'verify', 'build', 'tests', 'review', 'merge', 'verify', 'land', 'progress', 'plancheck'])
   })

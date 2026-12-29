@@ -346,7 +346,7 @@ function BranchPanel({
         {!landing && (
           <button type="button" className="btn btn-primary" onClick={() => actions.land(item)}>
             <Icon name="flag" size={14} />
-            {item.lane === 'needs' ? 'Try shipping again…' : item.verification?.state === 'failed' ? 'Ship anyway…' : 'Ship…'}
+            {item.lane === 'needs' || item.reasons.length ? 'Try shipping again…' : item.verification?.state === 'failed' ? 'Ship anyway…' : 'Ship…'}
           </button>
         )}
         {item.authors.some((a) => a.endsWith(' run')) && (

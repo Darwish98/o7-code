@@ -1,4 +1,5 @@
-import { openSignIn } from './SignIn'
+import { openSignIn } from '../components/SignIn'
+import { Above } from './Above'
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { type CodexUsage, type PlanUsage, type UsageWindow } from '../../../shared/models/usageLimit'
 import { providerFor, type ModelSettings } from '../../../shared/models/providers'
@@ -60,17 +61,15 @@ function Meter({ label, name, w, now }: { label: string; name: string; w: UsageW
         <span className="usage-fill" style={{ width: `${left * 100}%` }} />
       </span>
       <span className="usage-value">
-        {Math.round(left * 100)}% <span className="usage-est">· {untilText(w.resetsAt, now)}</span>
+        {Math.round(left * 100)}% left <span className="usage-est">· {untilText(w.resetsAt, now)}</span>
       </span>
     </span>
   )
 }
 
-/** Whose bars these are: the company's mark, as in Settings, Models. */
+/** Whose bars these are: the colour of its ring on the rail. */
 const Mark = ({ id, title }: { id: 'anthropic' | 'openai'; title: string }): JSX.Element => (
-  <span className={`usage-mark usage-mark-${id}`} title={title} aria-label={title}>
-    {id === 'anthropic' ? 'C' : 'O'}
-  </span>
+  <span className={`usage-mark usage-mark-${id}`} role="img" aria-label={title} />
 )
 
 /** Both plans' windows, kept fresh, with the clock they are read against. */
@@ -122,7 +121,7 @@ function UsageDetail({ spentToday }: { spentToday?: string }): JSX.Element {
     void window.agentShip.modelStatus().then((list) => setSigned(Object.fromEntries(list.map((x) => [x.id, x.state]))))
   }, [])
   const waiting = codex?.waitingUntil && codex.waitingUntil > now ? codex.waitingUntil : null
-  const plan = (p?: string): string => (p ? ` · ${p.charAt(0).toUpperCase()}${p.slice(1)} plan` : '')
+  const plan = (p?: string): string => (p ? `${p.charAt(0).toUpperCase()}${p.slice(1)} plan` : '')
   return (
     <div className="usage usage-detail">
       <span className="usage-group" title={claude ? `Your Claude plan, as Claude Code reported it ${ago(claude.at)}` : 'Shows after Agent Ship’s first call to Claude'}>
@@ -168,7 +167,6 @@ function UsageDetail({ spentToday }: { spentToday?: string }): JSX.Element {
           Today's work <strong>{spentToday}</strong>
         </span>
       )}
-      <span className="usage-note">Each bar is what is left, as of the last step that ran. The time is when it starts over.</span>
     </div>
   )
 }
@@ -208,49 +206,26 @@ function tightest(windows: (UsageWindow | undefined)[], now: number): number | n
 
 const toneOf = (left: number | null): string => (left === null ? 'none' : left <= 0.05 ? 'low' : left > 0.4 ? 'ok' : left > 0.15 ? 'warn' : 'low')
 
-/** One company's ring: what is left in its tightest window, with its mark beneath. */
-function MiniRing({ who, left, lead }: { who: Who; left: number | null; lead: boolean }): JSX.Element {
-  const R = 11
-  const C = 2 * Math.PI * R
+/** One company's ring: how much is left in its tightest window, in its own colour until that runs low. */
+function Ring({ who, left, r }: { who: Who; left: number | null; r: number }): JSX.Element {
+  const around = 2 * Math.PI * r
   return (
-    <span className={`ur-one ur-${toneOf(left)}${lead ? ' ur-lead' : ''}`}>
-      <svg width="27" height="27" viewBox="0 0 27 27" aria-hidden="true">
-        <circle className="ur-track" cx="13.5" cy="13.5" r={R} />
-        {left !== null && <circle className="ur-fill" cx="13.5" cy="13.5" r={R} strokeDasharray={C} strokeDashoffset={C * (1 - left)} transform="rotate(-90 13.5 13.5)" />}
-        <text x="13.5" y="13.5" textAnchor="middle" dominantBaseline="central">
-          {left === null ? '–' : Math.round(left * 100)}
-        </text>
-      </svg>
-      <span className={`ur-who ur-who-${who}`}>{who === 'anthropic' ? 'Claude' : 'Codex'}</span>
-    </span>
+    <g className={`ur-${who} ur-${toneOf(left)}`}>
+      <circle className="ur-track" cx="18" cy="18" r={r} />
+      {left !== null && left > 0 && <circle className="ur-fill" cx="18" cy="18" r={r} strokeDasharray={around} strokeDashoffset={around * (1 - left)} transform="rotate(-90 18 18)" />}
+    </g>
   )
 }
 
 /**
- * Usage at the foot of the rail: a ring per company, each what is left in its tightest window, so a glance
- * says whether there is room for more work with either. The company doing the builds comes first and bright.
- * A click opens every window, and today's spend.
+ * Usage at the foot of the rail: one ring inside the other, a company each, so a glance says whether there is room
+ * for more work with either. A click opens every window, and today's spend.
  */
 export function UsageRing({ spentToday }: { spentToday?: string }): JSX.Element {
   const { claude, codex, now } = useUsage()
   const builder = useBuilder()
   const [open, setOpen] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent): void => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    window.addEventListener('mousedown', onDown)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [open])
+  const at = useRef<HTMLButtonElement>(null)
   // Only windows read since they last started over: an old reading says nothing about now.
   const left: Record<Who, number | null> = {
     anthropic: tightest([claude?.fiveHour, claude?.sevenDay], now),
@@ -258,28 +233,27 @@ export function UsageRing({ spentToday }: { spentToday?: string }): JSX.Element 
   }
   // Codex shows once it has reported, or once it has a job; Claude always (it is where Agent Ship starts).
   const shown: Who[] = (['anthropic', 'openai'] as Who[]).filter((w) => w === 'anthropic' || codex || builder === 'openai')
-  const order = [...shown].sort((a, b) => (a === builder ? -1 : b === builder ? 1 : 0))
   const say = (w: Who): string => {
     const name = w === 'anthropic' ? 'Claude' : 'Codex'
     const l = left[w]
     const known = w === 'anthropic' ? claude : codex
     return `${name}: ${l === null ? (known ? 'started over since the last reading' : 'not reported yet') : `${Math.round(l * 100)}% left`}${w === builder ? ' (builds)' : ''}`
   }
-  const label = `Usage. ${order.map(say).join('. ')}. Click for every limit.`
+  const label = `Usage left. ${shown.map(say).join('. ')}`
   return (
-    <div className="ur" ref={box}>
-      <button type="button" className={`rail-btn ur-btn${order.length > 1 ? ' ur-two' : ''}${open ? ' rail-btn-on' : ''}`} aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((v) => !v)}>
-        <span className="ur-rings">
-          {order.map((w) => (
-            <MiniRing key={w} who={w} left={left[w]} lead={order.length > 1 && w === builder} />
+    <>
+      <button ref={at} type="button" className={`rail-btn rail-mark${open ? ' rail-mark-on' : ''}`} aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((v) => !v)}>
+        <svg className="ur" width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+          {shown.map((w, i) => (
+            <Ring key={w} who={w} left={left[w]} r={i ? 9 : 15} />
           ))}
-        </span>
+        </svg>
       </button>
       {open && (
-        <div className="ur-pop" role="dialog" aria-label="Usage">
+        <Above anchor={at} onClose={() => setOpen(false)} label="Usage" className="ur-pop">
           <UsageDetail spentToday={spentToday} />
-        </div>
+        </Above>
       )}
-    </div>
+    </>
   )
 }

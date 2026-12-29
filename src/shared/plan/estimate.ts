@@ -90,17 +90,19 @@ export function estimateLine(e: PlanEstimate): string {
   const usd = (n: number): string => (n >= 10 ? `$${Math.round(n)}` : `$${n.toFixed(n >= 1 ? 1 : 2).replace(/\.0$/, '')}`)
   const after = e.polishUsd > 0 ? `, plus up to ${usd(e.polishUsd)} of polish` : e.lookUsd > 0 ? `, plus about ${usd(e.lookUsd)} to try it out` : ''
   const checks = e.checkUsd ? `, and up to ${usd(e.checkUsd)} to check and fix each goal` : ''
-  return `Likely ${usd(e.lowUsd)} to ${usd(e.highUsd)}${after}${checks}`
+  return `${estimateShort(e)}${after}${checks}`
 }
 
 /**
  * What building the plan likely costs, as one short range. Polish and goal checks come on top, within the
  * person's limit; the long form (estimateLine) says what each part is.
  */
-export function estimateShort(e: PlanEstimate): string {
-  if (!e.tasks) return ''
-  const usd = (n: number): string => (n >= 10 ? `$${Math.round(n)}` : `$${n.toFixed(n >= 1 ? 1 : 2).replace(/\.0$/, '')}`)
-  return `Likely ${usd(e.lowUsd)} to ${usd(e.highUsd)}`
+export const estimateShort = (e: PlanEstimate): string => (e.tasks ? `Likely ${usdRange(e)}` : '')
+
+/** "$10 to $26". Cents only where they matter: a plan of tens of dollars is said in whole ones. */
+export function usdRange(e: PlanEstimate): string {
+  const usd = (n: number): string => (e.highUsd >= 10 ? `$${Math.max(1, Math.round(n))}` : `$${n.toFixed(n >= 1 ? 1 : 2).replace(/\.0$/, '')}`)
+  return `${usd(e.lowUsd)} to ${usd(e.highUsd)}`
 }
 
 /**

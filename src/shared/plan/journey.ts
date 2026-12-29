@@ -10,7 +10,7 @@ export const STEP_LABEL: Record<JourneyStep, string> = {
   plan: 'Plan',
   build: 'Build',
   check: 'Check',
-  preview: 'Preview'
+  preview: 'Use it'
 }
 
 /** What each step is, in one line: the tooltip, and what a screen reader says. */

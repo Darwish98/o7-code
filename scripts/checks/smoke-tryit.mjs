@@ -14,8 +14,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
-const CDP_PORT = 9334
-const HOOK_PORT = 8991
+const CDP_PORT = 9337
+const HOOK_PORT = 8994
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-tryit-'))
 const userData = path.join(tmp, 'userdata')
@@ -147,13 +147,19 @@ try {
   await until(`document.readyState === 'complete' && document.body.innerText.includes('corner-shop')`)
   check(await clickText('button.fl-proj', 'corner-shop'), 'opened the project')
   await sleep(500)
-  check(await until(`!!document.querySelector('button.fl-plan-open')`), 'its Plan button is there')
-  await evalJs(`document.querySelector('button.fl-plan-open').click()`)
-  check(await until(`[...document.querySelectorAll('button')].some(b => b.textContent.includes('Try it'))`), 'the plan map opened')
-  await clickText('button', 'Try it')
+  check(await clickText('.rail-btn', 'App'), 'opened App from the rail')
 
   check(await until(`!!document.querySelector('iframe.ap-frame')`, 30_000), 'the app started and shows in the pane')
   check(await evalJs(`document.querySelector('.ap-via')?.textContent`) === 'Static site', 'the pane says what the app is made with')
+
+  // Usage is read while the app runs: it opens above the app, and a click in the app puts it away.
+  await evalJs(`document.querySelector('.ur').closest('button').click()`)
+  check(await until(`(() => { const p = document.querySelector('.ur-pop'); if (!p) return false; const b = p.getBoundingClientRect(); return p.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)) })()`), 'the usage popup is above the running app')
+  const away = await evalJs(`(() => { const r = document.querySelector('iframe.ap-frame').getBoundingClientRect(); return { x: r.right - 60, y: r.top + r.height / 2 } })()`)
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...away, button: 'left', clickCount: 1 })
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...away, button: 'left', clickCount: 1 })
+  check(await until(`!document.querySelector('.ur-pop')`), 'and a click in the app closes it')
+
   const src = await evalJs(`document.querySelector('iframe.ap-frame').src`)
   const page = await (await fetch(src, { headers: { accept: 'text/html' } })).text()
   check(page.includes('/__agentship/xray.js'), 'the proxy added X-ray to the page')
@@ -198,6 +204,14 @@ try {
   check(prompt.includes('probably written at index.html:4') && prompt.includes('built by task 1'), 'and where it is written, and by which task')
   const committed = git('ls-files', 'planning/shots')
   check(Boolean(named) && committed.includes(path.basename(named ?? 'x')), 'the picture is committed with the plan')
+
+  // Snap: a picture of the app as it looks now goes onto its Launch card.
+  check(await clickText('.pv button', 'Snap'), 'pressed Snap')
+  check(await until(`!!document.querySelector('.lh') && [...document.querySelectorAll('.lh-card button')].some(b => b.textContent.includes('Retake'))`, 10_000), 'Launch opened with the picture on its card')
+  if (process.env.LAUNCH_OUT) {
+    await sleep(1200)
+    fs.writeFileSync(process.env.LAUNCH_OUT, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+  }
 } catch (err) {
   console.error(err)
   failures++

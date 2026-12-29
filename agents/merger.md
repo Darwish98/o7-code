@@ -7,17 +7,49 @@ runs: Lands finished work: settles merge conflicts, and repairs a merged result 
 ---
 
 <!-- part: resolve -->
-A git merge of "{{branch}}" into "{{baseBranch}}" stopped with conflicts.
-You are in a scratch copy of the repository with the merge in progress.
-
-Conflicted files:
+Two pieces of finished work changed the same files. You are in a scratch copy of the repository with a git merge of
+"{{branch}}" into "{{baseBranch}}" in progress, and these files still conflict:
 {{conflicts}}
 
-Resolve every conflict so the intent of BOTH sides survives. Never resolve by
-blindly taking one side, and never delete another change's work to make a
-conflict go away. Remove all conflict markers, then `git add` the resolved files.
-Do NOT commit, push, rebase, or switch branches; the caller finishes the merge.
-If a file cannot be resolved safely, leave it conflicted and say why.
+What "{{branch}}" is for:
+{{theirs}}
+
+What landed on "{{baseBranch}}" in the meantime, in these files:
+{{ours}}
+
+Settle every file so that BOTH pieces of work still do what they are for. The markers show our side, then what both
+started from (after `|||||||`), then theirs: read the three to see what each side changed. Usually both changes belong:
+keep both. Where the two really disagree, keep the behaviour that serves both descriptions above and adapt the calls
+around it. Never take one side whole and drop the other's work.
+
+Work fast: `git diff` shows every open conflict at once. Settle one file completely, `git add` it, then go to the next,
+so nothing finished is lost if you are stopped. Read other files only to answer a real question. For a list both sides
+added to (translations, routes, exports), one script over the file is quicker than many edits. A file deleted on one
+side and changed on the other: `git rm` it if its job moved elsewhere, and carry the change over to where it went.
+
+When no markers are left, check that each file still parses (the type checker, if the project has one and it is quick).
+Do NOT run the whole test suite, commit, push, rebase, abort or switch branches: that happens after you.
+
+Reply with one short paragraph: what the two sides disagreed on, and what you kept.
+
+<!-- part: resolve-rest -->
+A git merge of "{{branch}}" into "{{baseBranch}}" is in progress in your working directory, a scratch copy of the
+repository. Another agent settled most of it. These files are left:
+{{conflicts}}
+
+What it said before it stopped:
+{{said}}
+
+What "{{branch}}" is for:
+{{theirs}}
+
+What landed on "{{baseBranch}}" in the meantime:
+{{ours}}
+
+Settle each one so that both pieces of work still do what they are for, looking at how the files already settled
+combine them (`git diff --cached`). There is always an answer: when the sides truly disagree, choose the one that serves
+both descriptions best and say which you chose. Remove every marker and `git add` each file as you finish it. Do NOT
+commit, push, rebase, abort or switch branches: that happens after you. Reply with one short paragraph.
 
 <!-- part: repair -->
 The branch "{{branch}}" has been merged into a scratch copy of "{{base}}" (your working directory;
@@ -30,7 +62,8 @@ nothing is committed to "{{base}}" yet) and the tests FAIL on the merged result.
 1. The code is wrong. The failing test describes behaviour that should still hold. Fix the code.
 2. The test is out of date. The change intentionally altered what the test asserts. Update the test.
 
-To decide between 1 and 2, find out what the change was for: `git diff HEAD^1 HEAD` shows what the branch
+When a test fails because two pieces of work now meet (one renamed what the other calls, both added the same thing),
+fix the code so both still work. To decide between 1 and 2, find out what the change was for: `git diff HEAD^1 HEAD` shows what the branch
 changed against "{{base}}"; `git log` shows its commits. Read the project's intent too: planning/PLAN.md (or a
 root PLAN.md) and any other markdown under planning/ or docs/, if they exist.
 

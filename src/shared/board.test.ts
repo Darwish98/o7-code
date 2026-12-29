@@ -76,7 +76,7 @@ describe('lanes', () => {
 
   it('shows a plan task once: its failed try while it is the task, and only the task once it moves on', () => {
     const failed = { ...makeRun({ end: 'budget', buildFailed: true }), flowSlug: PLAN_TASK_FLOW }
-    const plan = initialRun(parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), { projectId: 'p1', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 5 }, 1)
+    const plan = initialRun(parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), { projectId: 'p1', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 1, limitUsd: 5 }, 1)
     const stuck = { ...plan, tasks: plan.tasks.map((t) => ({ ...t, status: 'failed' as const, runId: failed.runId })) }
     const now = derive({ runs: [failed], plans: [stuck] })
     expect(now.byLane.needs.map((i) => i.run?.runId)).toEqual([failed.runId])
@@ -88,7 +88,7 @@ describe('lanes', () => {
   })
 
   it('keeps a plan task one card through a pause and a continue: never in Done with errors, never twice', () => {
-    const plan = initialRun(parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), { projectId: 'p1', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 5 }, 1)
+    const plan = initialRun(parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), { projectId: 'p1', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 1, limitUsd: 5 }, 1)
     // Paused: its run was stopped, and the task waits again with no run.
     const stopped = { ...makeRun({ end: 'cancelled', buildFailed: true }), flowSlug: PLAN_TASK_FLOW }
     const paused = { ...plan, status: 'stopped' as const }
@@ -102,7 +102,7 @@ describe('lanes', () => {
   })
 
   it('shows a task paused mid-build as Paused in Planned, with no second card for its branch', () => {
-    const plan = initialRun(parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), { projectId: 'p1', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 5 }, 1)
+    const plan = initialRun(parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), { projectId: 'p1', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 1, limitUsd: 5 }, 1)
     const paused = { ...makeRun({ end: 'interrupted', branch: 'agentship/aaa-build' }), flowSlug: PLAN_TASK_FLOW }
     const state = { ...plan, status: 'stopped' as const, tasks: plan.tasks.map((t) => ({ ...t, status: 'running' as const, runId: paused.runId })) }
     const f = derive({ runs: [paused], plans: [state], branches: [branch({ branch: 'agentship/aaa-build' })] })
@@ -112,7 +112,7 @@ describe('lanes', () => {
   it('shows nothing of a project that is no longer on the Board', () => {
     const kept = makeRun({ end: 'failed', gatePass: false, project: 'p1' })
     const removed = makeRun({ end: 'failed', gatePass: false, project: 'gone' })
-    const plan = initialRun(parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), { projectId: 'gone', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 5 }, 1)
+    const plan = initialRun(parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), { projectId: 'gone', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 1, limitUsd: 5 }, 1)
     const all = derive({ runs: [kept, removed], plans: [plan], branches: [branch({ projectId: 'gone' })] })
     expect(all.items.some((i) => i.projectId === 'gone')).toBe(true)
     const onBoard = derive({ runs: [kept, removed], plans: [plan], branches: [branch({ projectId: 'gone' })], projects: new Set(['p1']) })
@@ -129,6 +129,13 @@ describe('lanes', () => {
     const f = derive({ sessions: [session({ needsInput: true, name: 'blocked' }), session({ name: 'busy' })] })
     expect(f.byLane.needs.map((i) => i.session?.name)).toEqual(['blocked'])
     expect(f.byLane.running.map((i) => i.session?.name)).toEqual(['busy'])
+  })
+
+  it('keeps work in progress in its place, whichever agent acted last', () => {
+    const [one, two] = [session({ name: 'one' }), session({ name: 'two' })]
+    const order = (first: number, second: number): (string | undefined)[] =>
+      derive({ sessions: [{ ...one, lastActive: NOW - first }, { ...two, lastActive: NOW - second }] }).byLane.running.map((i) => i.session?.name)
+    expect(order(1000, 60_000)).toEqual(order(60_000, 1000))
   })
 })
 
@@ -377,6 +384,11 @@ describe('the pipeline inside every task', () => {
     const g = derive({ runs: [lr], branches: [branch()], acknowledged: new Set([lr.runId]) })
     expect(g.byLane.needs).toHaveLength(0)
     expect(g.byLane.ready).toHaveLength(1)
+    // It still says it did not ship, so it can be tried again.
+    expect(g.byLane.ready[0].reasons[0]).toMatch(/feat\/x conflicts with main/)
+    // However old the branch is, it was just worked on: not hidden with old work.
+    const old = derive({ runs: [lr], branches: [{ ...branch(), lastCommitAt: NOW - 60 * 86_400_000 }], acknowledged: new Set([lr.runId]) })
+    expect(old.byLane.ready[0].stale).toBe(false)
   })
 
   it('tests that fail during landing mark the branch itself as failed', () => {
@@ -728,7 +740,7 @@ describe('a look at the running app', () => {
       ...(status === 'passed' ? [{ type: 'run.finished' as const, at: at + 5, runId, status: 'passed' as const, reason: '' }] : [])
     ])!
   const plan = (looks: { runId: string; total: number; pass: number; fail: number }[] = [], checks = {}) => ({
-    ...initialRun(parsePlan('- [ ] 1. **A.**\n      Needs: none\n'), { projectId: 'p1', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 5 }, 1),
+    ...initialRun(parsePlan('- [ ] 1. **A.**\n      Needs: none\n'), { projectId: 'p1', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 1, limitUsd: 5 }, 1),
     qa: { round: 1, maxRounds: 1, status: 'done' as const, spentUsd: 0, tokens: 0, checks, looks: looks.map((l) => ({ ...l, at: 0 })) }
   })
 

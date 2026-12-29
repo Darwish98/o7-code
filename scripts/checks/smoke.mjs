@@ -400,7 +400,7 @@ try {
 
   // --- 3. Blueprint editor ------------------------------------------------------
   console.log('Playbooks and the editor')
-  check(await clickText('.rail-btn', 'Settings'), 'opened Settings')
+  check(await evalJs(`(() => { const b = document.querySelector('.rail-btn[aria-label^="Settings"]'); b?.click(); return !!b })()`), 'opened Settings')
   check(await waitFor(() => clickText('.set-tab', 'Playbooks')), 'went to its Playbooks page')
   check(await waitFor(() => clickText('.set-pb .btn', 'Open the playbook editor')), 'opened the playbooks')
   check(await waitFor(() => count('.pb')), 'library is shown')
@@ -439,6 +439,19 @@ try {
   check(await clickText('.rail-btn', 'Board'), 'switched back to the Board')
   await sleep(1000)
   check((await count('.fl-lanes')) === 1 && (await count('.crash')) === 0, 'the Board is intact after the round trip')
+
+  // --- 5. The rail: Launch reads the real project, and nothing covers the usage popup -------
+  console.log('Launch and the usage popup')
+  check(await clickText('.rail-btn', 'Launch'), 'opened Launch')
+  check(await waitFor(() => evalJs(`document.querySelectorAll('.lh-check').length >= 5`)), 'it looked at the project and says what is ready')
+  check(await evalJs(`['Make the video', 'Design it'].every((t) => [...document.querySelectorAll('.lh-show button')].some((b) => b.textContent.includes(t)))`), 'a video and a picture can be asked for')
+  await evalJs(`document.querySelector('.ur').closest('button').click()`)
+  const onTop = `(() => { const p = document.querySelector('.ur-pop'); if (!p) return false; const b = p.getBoundingClientRect(); return p.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)) })()`
+  check(await waitFor(() => evalJs(onTop), 3000), 'the usage popup is above a full screen')
+  await shot('8-launch')
+  await evalJs(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  check(await waitFor(() => evalJs(`!document.querySelector('.ur-pop') && !!document.querySelector('.lh')`), 3000), 'Escape closes the popup and leaves the screen open')
+
   const logs = path.join(userData, 'logs', 'main.log')
   check(!fs.existsSync(logs) || !/ERROR/.test(fs.readFileSync(logs, 'utf8')), 'main-process log has no errors')
 } catch (err) {

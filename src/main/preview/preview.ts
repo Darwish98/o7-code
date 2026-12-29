@@ -15,8 +15,10 @@ import net from 'node:net'
 import path from 'node:path'
 import { killTree } from '../engine/adapter'
 import { stopDescendants, stopStrays, treeEnv } from '../engine/strays'
+import { hookFile } from './electronHook'
+import { openStage, type Stage } from './stage'
 import { serveStatic, startProxy, type Running } from './xrayProxy'
-import { addressIn, detectRecipe, pageServer, parseRecipe, picksPort, RECIPE_FILE, withPort, type ProjectFiles, type RunRecipe } from '../../shared/preview/runRecipe'
+import { addressIn, detectRecipe, electronRecipe, pageServer, parseRecipe, picksPort, RECIPE_FILE, withPort, type ProjectFiles, type RunRecipe } from '../../shared/preview/runRecipe'
 import { babylonAdapter, engineHook, phaserAdapter, pixiAdapter, playcanvasAdapter, tagJsx, tagThree, threeAdapter, xrayEngines, xrayOverlay, xraySystems } from '../../shared/preview/xrayTag'
 import { TIME } from '../../../config/limits'
 
@@ -121,6 +123,8 @@ type Pkg = { dependencies?: Record<string, string>; devDependencies?: Record<str
 export type RunPlan =
   | { kind: 'vite' }
   | { kind: 'recipe'; recipe: RunRecipe; own: boolean }
+  /** An app with windows of its own: run for real, its window shown (stage.ts). */
+  | { kind: 'electron'; recipe: RunRecipe }
   | { kind: 'blocked'; error: string; fix?: 'recipe' }
 
 export function howToRun(projectPath: string): RunPlan {
@@ -137,6 +141,8 @@ export function howToRun(projectPath: string): RunPlan {
   const deps = { ...pkg?.dependencies, ...pkg?.devDependencies }
   const installed = files.has('node_modules')
   const notInstalled = "Its packages are not installed yet: run npm install in the project, or let the plan's first task land."
+  const desktop = electronRecipe(files, own)
+  if (desktop) return installed ? { kind: 'electron', recipe: desktop } : { kind: 'blocked', error: notInstalled }
   // Vite in a Laravel, Rails or Django project only builds its assets: the framework's own server is the app.
   if (!own && 'vite' in deps && !pageServer(files, process.platform === 'win32')) return files.has('node_modules/vite/bin/vite.js') ? { kind: 'vite' } : { kind: 'blocked', error: notInstalled }
   const recipe = own ?? detectRecipe(files, process.platform === 'win32')
@@ -155,7 +161,7 @@ export function previewBlocker(projectPath: string): string | null {
 export const overlayScript = (): string => `(${xrayOverlay.toString()})();\n(${xraySystems.toString()})()`
 
 /** `via`: what the app is made with, as a person says it. `fix`: the start-up recipe is what needs fixing. */
-export type Started = { ok: true; url: string; via: string } | { ok: false; error: string; fix?: 'recipe' }
+export type Started = { ok: true; url: string; via: string; /** A desktop app: what is shown is its window. */ desktop?: boolean } | { ok: false; error: string; fix?: 'recipe' }
 
 /**
  * One entry per project from the moment its server is asked for, so a second ask while it starts gets the
@@ -167,6 +173,10 @@ interface Preview {
   /** The proxy in front of an app that is not Vite's, and the file server of a site with no server. */
   proxy?: Running
   files?: Running
+  /** Where an Electron app's window is shown. */
+  stage?: Stage
+  /** A person is there to hear it. */
+  loud?: boolean
   url: string
   ready: Promise<Started>
   stopTimer?: NodeJS.Timeout
@@ -390,6 +400,82 @@ export function startHint(command: string, said: string): string | null {
   return null
 }
 
+let sounded: ((on: boolean) => void) | null = null
+/** Told when a desktop app starts or stops making sound: it plays by itself, not through Agent Ship's window. */
+export function onPreviewSound(cb: (on: boolean) => void): void {
+  sounded = cb
+}
+
+/** Mutes the desktop apps App shows, now and later. */
+let mute = false
+export function mutePreviews(on: boolean): void {
+  mute = on
+  for (const e of previews.values()) e.stage?.send({ t: 'mute', on: on || !e.loud })
+}
+
+/** What the person closed themselves: nothing went wrong. */
+export const CLOSED = 'You closed the app.'
+
+/** Runs an Electron app for real, its windows kept off the screen and shown on a page of Agent Ship's. */
+async function runElectron(projectPath: string, recipe: RunRecipe, entry: Preview): Promise<Started> {
+  const stage = await openStage((on) => sounded?.(on))
+  entry.stage = stage
+  stage.send({ t: 'mute', on: mute || !entry.loud })
+  const dir = path.join(projectPath, 'node_modules', '.agentship-xray')
+  fs.mkdirSync(dir, { recursive: true })
+  const hook = path.join(dir, 'agentship-electron.cjs')
+  fs.writeFileSync(hook, hookFile(overlayScript()))
+  const env = await appEnv(recipe.env ?? {})
+  // Agent Ship may itself have been started by electron-vite: its own page is not this app's.
+  for (const k of Object.keys(env)) if (/^(ELECTRON_|NODE_ENV)/i.test(k)) delete env[k]
+  env.AGENT_SHIP_STAGE = stage.key
+  env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --require "${hook.replace(/\\/g, '/')}"`.trim()
+  const since = Date.now()
+  const child = spawn(recipe.command, {
+    cwd: recipe.cwd ? path.join(projectPath, recipe.cwd) : projectPath,
+    shell: true,
+    env: { ...env, ...treeEnv(since) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+    detached: process.platform !== 'win32'
+  })
+  entry.child = child
+  note(child.pid, since)
+  return new Promise((resolve) => {
+    let said = ''
+    let settled = false
+    const done = (r: Started): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(r)
+    }
+    entry.cancel = done
+    const timer = setTimeout(() => done({ ok: false, error: `It opened no window within ${Math.round(RECIPE_TIMEOUT_MS / 60_000)} minutes. ${failureOf(said)}`.trim(), fix: 'recipe' }), RECIPE_TIMEOUT_MS)
+    const read = (b: Buffer): void => {
+      said = (said + b.toString()).slice(-20_000)
+      const line = settled ? '' : progressLine(said)
+      if (line) for (const [id, e] of previews) if (e === entry) progressed?.(id, line)
+    }
+    child.stdout?.on('data', read)
+    child.stderr?.on('data', read)
+    child.on('error', (err) => done({ ok: false, error: `Could not run "${recipe.command}": ${err.message}`, fix: 'recipe' }))
+    child.on('exit', (code) => {
+      unnote(child.pid)
+      if (!settled) return done({ ok: false, error: code ? `${startHint(recipe.command, said) ?? `The app stopped (exit ${code}).`} ${failureOf(said)}`.trim() : 'It closed at once, without a window. If it is already open on this computer, close it there first.', fix: 'recipe' })
+      if (entry.stopped) return
+      entry.stopped = true
+      stage.close()
+      for (const [id, e] of previews) if (e === entry) previews.delete(id), exited?.(id, code ? `The app stopped (exit ${code}). ${failureOf(said)}`.trim() : CLOSED)
+    })
+    void stage.shown.then(() => {
+      if (settled) return
+      entry.url = stage.url
+      done({ ok: true, url: stage.url, via: 'Electron', desktop: true })
+    })
+  })
+}
+
 /** Starts an app by its recipe and waits until it answers. Gives the address of the app itself. */
 async function runRecipe(projectPath: string, recipe: RunRecipe, entry: Preview): Promise<{ ok: true; target: string } | { ok: false; error: string; fix?: 'recipe' }> {
   if (recipe.static !== undefined) {
@@ -483,7 +569,8 @@ const longPath = (p: string): string => {
   }
 }
 
-export function startPreview(projectId: string, given: string): Promise<Started> {
+/** `loud`: a person is there to hear it. A desktop app plays its sound itself, so one opened for a picture is muted. */
+export function startPreview(projectId: string, given: string, loud = false): Promise<Started> {
   const projectPath = longPath(given)
   const known = previews.get(projectId)
   if (known && !known.stopped) {
@@ -492,11 +579,16 @@ export function startPreview(projectId: string, given: string): Promise<Started>
     known.stopTimer = undefined
     return known.ready
   }
-  const entry: Preview = { child: null, url: '', stopped: false, ready: Promise.resolve({ ok: false, error: '' }) }
+  const entry: Preview = { loud, child: null, url: '', stopped: false, ready: Promise.resolve({ ok: false, error: '' }) }
   previews.set(projectId, entry)
   entry.ready = (async (): Promise<Started> => {
     const plan = howToRun(projectPath)
     if (plan.kind === 'blocked') return { ok: false, error: plan.error, ...(plan.fix ? { fix: plan.fix } : {}) }
+    if (plan.kind === 'electron') {
+      const r = await runElectron(projectPath, plan.recipe, entry)
+      if (!r.ok) stopEntry(entry)
+      return r
+    }
     if (plan.kind === 'recipe') {
       const r = await runRecipe(projectPath, plan.recipe, entry)
       if (!r.ok) {
@@ -553,6 +645,7 @@ function stopEntry(entry: Preview): void {
   killTree(entry.child?.pid)
   entry.proxy?.close()
   entry.files?.close()
+  entry.stage?.close()
 }
 
 export function stopAllPreviews(): void {

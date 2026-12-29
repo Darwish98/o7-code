@@ -25,7 +25,9 @@ export default defineConfig({
     define: { __BUILD_ID__: JSON.stringify(buildId()) }
   },
   preload: {
-    plugins: [externalizeDepsPlugin()]
+    plugins: [externalizeDepsPlugin()],
+    // The app window's bridge, and the hidden window that encodes a demo video.
+    build: { rollupOptions: { input: { index: resolve('src/preload/index.ts'), film: resolve('src/preload/film.ts') } } }
   },
   renderer: {
     root: resolve('src/renderer'),

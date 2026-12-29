@@ -23,7 +23,7 @@ export interface BoardActions {
   /** Commit a session's uncommitted files and land them. */
   landWork: (item: WorkItem) => void
   stopRun: (runId: string) => void
-  /** Open the Live tab on a session: watch it, steer it. */
+  /** Open the Agents screen on a session: watch it, steer it. */
   watch: (sessionId: string) => void
   /** Open the project's plan map. */
   openPlan: (projectId: string) => void
@@ -53,20 +53,20 @@ interface CardProps {
 export function VerifyBadge({ v }: { v: Verification }): JSX.Element {
   if (v.state === 'verified') {
     return (
-      <span className="vb vb-ok" title={`A gate proved this: ${v.by}`}>
+      <span className="vfy vfy-ok" title={`A gate proved this: ${v.by}`}>
         <Icon name="shield" size={12} /> Verified
       </span>
     )
   }
   if (v.state === 'failed') {
     return (
-      <span className="vb vb-bad" title={`The gate "${v.by}" failed on this branch`}>
+      <span className="vfy vfy-bad" title={`The gate "${v.by}" failed on this branch`}>
         <Icon name="alert" size={12} /> Gate failed
       </span>
     )
   }
   return (
-    <span className="vb vb-none" title="No gate has checked this work. It may be fine; nothing has shown that it is.">
+    <span className="vfy vfy-none" title="No gate has checked this work. It may be fine; nothing has shown that it is.">
       Unverified
     </span>
   )
@@ -156,6 +156,7 @@ export function signalOf(item: WorkItem): { tone: Tone; icon: IconName; text: st
     return { tone: 'run', icon: 'clock', text: item.subtitle.replace(/^Step:\s*/, '') }
   }
   if (item.lane === 'ready') {
+    if (item.reasons[0]) return { tone: 'needs', icon: 'retry', text: item.reasons[0].replace(/^Shipping stopped:\s*/, 'Did not ship: ') }
     if (canCommitAndLand(item) || (s && pendingWork(s) && !item.branch)) return { tone: 'muted', icon: 'file', text: pendingWork(s!) }
     const v = item.verification ?? { state: 'unverified' as const }
     const commits = item.branch ? `${item.branch.ahead} commit${item.branch.ahead === 1 ? '' : 's'}` : ''
@@ -207,7 +208,7 @@ function primaryAction(item: WorkItem, actions: BoardActions): JSX.Element | nul
   if (item.kind === 'branch' && item.branch) {
     if (land && isActive(land.status) && land.status !== 'awaiting') return <Btn icon="stop" label="Stop shipping" onClick={() => actions.stopRun(land.runId)} />
     if (land?.status === 'awaiting') return <Btn primary label="Review" onClick={() => actions.select(item.id)} />
-    if (item.lane === 'needs' && land) return <Btn primary icon="retry" label="Try again" onClick={() => actions.land(item)} />
+    if ((item.lane === 'needs' || (item.lane === 'ready' && item.reasons.length)) && land) return <Btn primary icon="retry" label="Try again" onClick={() => actions.land(item)} />
     if (item.lane === 'ready') return <Btn primary icon="flag" label={item.verification?.state === 'failed' ? 'Ship anyway' : 'Ship'} onClick={() => actions.land(item)} />
   }
   return watch
@@ -298,7 +299,7 @@ export function WorkCard({ item, selected, projectName, actions, pr }: CardProps
           <button
             type="button"
             className="fc-dismiss"
-            title="Dismiss: you have seen it"
+            title="Dismiss: you have seen it. The work stays, and can be tried again."
             aria-label="Dismiss"
             onClick={(e) => {
               stop(e)

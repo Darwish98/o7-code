@@ -53,10 +53,10 @@ export function registerPlan(ctx: AppContext): void {
     await ctx.planRunner?.planEdited(project.id)
     return { ok: true }
   })
-  ipcMain.handle('plan:infer', async (_evt, a: { projectId: string; text: string }) => {
+  ipcMain.handle('plan:infer', async (_evt, a: { projectId: string; text: string; again?: boolean }) => {
     const project = projectById(a.projectId)
     if (!project) return null
-    return inferNeeds(workAdapter(), project.path, parsePlan(String(a.text ?? '')))
+    return inferNeeds(workAdapter(), project.path, parsePlan(String(a.text ?? '')), a.again === true)
   })
   // A task added on the board joins the plan: a planner places it, the plan documents are committed, and a running plan picks it up.
   ipcMain.handle('plan:addTask', async (_evt, a: { projectId: string; task: string; shot?: string }) => {
@@ -157,7 +157,10 @@ export function registerPlan(ctx: AppContext): void {
       if (!words) return { ok: false, error: 'Say what should change.' }
       const file = path.join(project.path, planFile)
       const title = words.split(/(?<=[.!?])\s/)[0].replace(/[.!?]+$/, '').slice(0, 80)
-      const added = addTask(fs.readFileSync(file, 'utf8'), title, `The person looks at it and it is what they asked for: ${words}`, [], {
+      const plan = fs.readFileSync(file, 'utf8')
+      // It changes what the goal's last built task made.
+      const last = parsePlan(plan).filter((t) => t.done && t.covers?.includes(goal)).at(-1)
+      const added = addTask(plan, title, `The person looks at it and it is what they asked for: ${words}`, last ? [last.id] : [], {
         detail: `The person looked at the built app and asked for this change: "${words}"`,
         inApp: words,
         kind: 'polish',

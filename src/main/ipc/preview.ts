@@ -1,7 +1,7 @@
 import { ipcMain, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { howToRun, onPreviewExit, onPreviewProgress, startPreview, stopPreview } from '../preview/preview'
+import { howToRun, onPreviewExit, onPreviewProgress, onPreviewSound, startPreview, stopPreview } from '../preview/preview'
 import { workOutRecipe } from '../preview/runAgent'
 import { RECIPE_FILE } from '../../shared/preview/runRecipe'
 import { tasksForLines } from '../preview/xray'
@@ -15,7 +15,7 @@ export function registerPreview(ctx: AppContext): void {
   ipcMain.handle('preview:start', async (_evt, projectId: string) => {
     const project = projectById(String(projectId))
     if (!project) return { ok: false, error: 'Unknown project.' }
-    return startPreview(project.id, project.path)
+    return startPreview(project.id, project.path, true)
   })
   ipcMain.handle('preview:stop', (_evt, projectId: string) => stopPreview(String(projectId)))
   // An app Agent Ship cannot start by itself: an agent reads the project and writes .agentship/run.json. The
@@ -26,7 +26,7 @@ export function registerPreview(ctx: AppContext): void {
     stopPreview(project.id, 0)
     const plan = howToRun(project.path)
     const adapter = workAdapter()
-    return workOutRecipe({ adapter, projectPath: project.path, failure: String(a.failure ?? ''), tried: plan.kind === 'recipe' ? plan.recipe : undefined, signal: new AbortController().signal })
+    return workOutRecipe({ adapter, projectPath: project.path, failure: String(a.failure ?? ''), tried: plan.kind === 'recipe' || plan.kind === 'electron' ? plan.recipe : undefined, signal: new AbortController().signal })
   })
   // The recipe as a file the person can change: written from what Agent Ship worked out, when there is none yet.
   ipcMain.handle('preview:editRecipe', async (_evt, projectId: string) => {
@@ -35,7 +35,7 @@ export function registerPreview(ctx: AppContext): void {
     const file = path.join(project.path, RECIPE_FILE)
     if (!fs.existsSync(file)) {
       const plan = howToRun(project.path)
-      const recipe = plan.kind === 'recipe' ? plan.recipe : { name: 'Custom', command: 'npm run dev', env: { PORT: '{port}' } }
+      const recipe = plan.kind === 'recipe' || plan.kind === 'electron' ? plan.recipe : { name: 'Custom', command: 'npm run dev', env: { PORT: '{port}' } }
       fs.mkdirSync(path.dirname(file), { recursive: true })
       fs.writeFileSync(file, `${JSON.stringify(recipe, null, 2)}\n`)
     }
@@ -59,6 +59,7 @@ export function registerPreview(ctx: AppContext): void {
   onPreviewExit((projectId, reason) => {
     send('preview-exit', { projectId, reason })
   })
+  onPreviewSound((on) => send('app-audible', on))
   onPreviewProgress((projectId, line) => {
     send('preview-progress', { projectId, line })
   })

@@ -198,19 +198,22 @@ const markerCount = () => fs.readdirSync(markers).length
 
 /** Launch the tournament from the Floor's launchpad. */
 async function startTournament(ui, task) {
+  // The board by stage, where every run is a card.
+  await ui.waitFor(() => ui.clickText('.fl-view button', 'Tasks'), 30000)
   check(await ui.waitFor(() => ui.count('.fl-lanes'), 30000), 'the Floor renders')
   // Clicking a picked project un-picks it, so only pick it when it is not already.
   const picking = !(await ui.evalJs(`(document.querySelector('.fl-projbar')?.textContent ?? '').includes('demo-project')`))
   if (picking) check(await ui.waitFor(() => ui.clickText('.fl-proj-row .fl-proj', 'demo-project'), 10000), 'picked the project in the rail')
   check(await ui.waitFor(() => ui.clickText('button', 'New task'), 10000), 'opened New task')
   await ui.evalJs(`(() => { const t = document.querySelector('.nt textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'from the playbook'); t.dispatchEvent(new Event('input', { bubbles: true })) })()`)
-  check(await ui.waitFor(() => ui.evalJs(`(() => { const s = document.querySelector('.nt-playbook select'); const o = s && [...s.options].find((x) => x.text.includes('Tournament')); if (!o) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); return true })()`), 10000), 'picked the Tournament playbook in New task')
+  await ui.waitFor(() => ui.evalJs(`(() => { const b = document.querySelector('.nt .nt-how-more'); if (!b) return false; if (b.getAttribute('aria-expanded') !== 'true') b.click(); return true })()`))
+  check(await ui.waitFor(() => ui.evalJs(`(() => { const s = document.querySelector('.nt-way-select select'); const o = s && [...s.options].find((x) => x.text.includes('Tournament')); if (!o) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); return true })()`), 10000), 'picked the Tournament playbook in New task')
   check(await ui.clickText('.nt .btn-primary', 'Review & run'), 'asked to review and run it')
   check(await ui.waitFor(() => ui.count('.rdlg')), 'the confirmation dialog opened')
-  const plan = await ui.evalJs(`document.querySelector('.rdlg-plan')?.textContent ?? ''`)
+  const plan = await ui.evalJs(`[...document.querySelectorAll('.rdlg-step')].map((x) => x.querySelector('b').textContent + ': ' + x.title).join(' | ')`)
   check(/2 copies/.test(plan) && /at most 4 at a\s*time/.test(plan), 'it says how many copies will run, and the limit')
   check(/judge agent/.test(plan) && /other branches are deleted/.test(plan), 'it says a judge agent will run and losing branches are deleted')
-  check(/Contender.*can modify files.*own git branch/.test(plan), 'it says each contender edits in its own branch')
+  check(/Contender.*[Cc]an modify files.*own git branch/.test(plan), 'it says each contender edits in its own branch')
   await ui.evalJs(`(() => { const t = document.querySelector('.rdlg textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, ${JSON.stringify(task)}); t.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   check(await ui.clickText('.rdlg .btn-primary', 'Start run'), 'started the run')
 }
@@ -238,7 +241,9 @@ try {
   check(worktreeCount() === 1 && scratchDirs().length === 0, 'no scratch worktree is left behind')
   check(git('rev-parse', 'main') === git('rev-parse', 'HEAD') && !git('ls-tree', '-r', '--name-only', 'main').includes('attempt-'), 'main is untouched')
   // A passed run folds into its branch card on the Floor; its per-copy steps are in the editor's run drawer.
-  check(await ui.clickText('.rail-btn', 'Playbooks'), 'opened Playbooks')
+  check(await ui.evalJs(`(() => { const b = document.querySelector('.rail-btn[aria-label^="Settings"]'); b?.click(); return !!b })()`), 'opened Settings')
+  check(await ui.waitFor(() => ui.clickText('.set-tab', 'Playbooks')), 'went to its Playbooks page')
+  check(await ui.waitFor(() => ui.clickText('.set-pb .btn', 'Open the playbook editor')), 'opened the playbooks')
   check(
     await ui.waitFor(
       () =>

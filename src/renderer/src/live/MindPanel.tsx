@@ -153,11 +153,16 @@ export function MindPanel({ subject, active, compact }: { subject: LiveSubject; 
           <strong title={subject.title}>{subject.title}</strong>
           <span>{subject.subtitle}</span>
         </div>
+        {codex ? (
+          <WatchOnly sessionId={subject.sessionId} canStop={subject.working} />
+        ) : (
+          <Controls sessionId={subject.sessionId} paused={paused} canControl={subject.live || subject.working} stopping={Boolean(state?.stopping)} />
+        )}
         <div className="mind-views" role="tablist" aria-label="How to watch it">
-          <button type="button" role="tab" aria-selected={look === 'orbit'} className={`mind-view${look === 'orbit' ? ' mind-view-on' : ''}`} onClick={() => setLook('orbit')} title="The session as a star chart">
+          <button type="button" role="tab" aria-selected={look === 'orbit'} onClick={() => setLook('orbit')} title="The session as a star chart">
             <Icon name="sparkle" size={13} /> Orbit
           </button>
-          <button type="button" role="tab" aria-selected={look === 'stream'} className={`mind-view${look === 'stream' ? ' mind-view-on' : ''}`} onClick={() => setLook('stream')} title="Every step, in order">
+          <button type="button" role="tab" aria-selected={look === 'stream'} onClick={() => setLook('stream')} title="Every step, in order">
             <Icon name="list" size={13} /> Stream
           </button>
         </div>
@@ -166,12 +171,6 @@ export function MindPanel({ subject, active, compact }: { subject: LiveSubject; 
           {status.text}
         </span>
       </header>
-
-      {codex ? (
-        <WatchOnly sessionId={subject.sessionId} canStop={subject.working} />
-      ) : (
-        <Controls sessionId={subject.sessionId} paused={paused} pending={pending.length > 0} canControl={subject.live || subject.working} stopping={Boolean(state?.stopping)} />
-      )}
 
       {paused && pending.length > 0 && <PendingCard sessionId={subject.sessionId} tool={pending[0].tool} target={pending[0].target} since={pending[0].since} />}
 
@@ -193,7 +192,7 @@ export function MindPanel({ subject, active, compact }: { subject: LiveSubject; 
         )}
       </div>
 
-      {!codex && <Composer sessionId={subject.sessionId} disabled={!(subject.live || subject.working)} />}
+      {codex ? <p className="mind-controls-hint">Codex can be watched and stopped. Pausing and notes work with Claude Code.</p> : <Composer sessionId={subject.sessionId} disabled={!(subject.live || subject.working)} />}
     </section>
   )
 }
@@ -216,14 +215,11 @@ function WatchOnly({ sessionId, canStop }: { sessionId: string; canStop: boolean
       >
         <Icon name="stop" size={11} /> {stopping ? 'Stopping…' : 'Stop'}
       </button>
-      <span className="mind-controls-hint">
-        <Icon name="bot" size={11} /> Codex: watch and stop. Pausing and notes work with Claude Code.
-      </span>
     </div>
   )
 }
 
-function Controls({ sessionId, paused, pending, canControl, stopping }: { sessionId: string; paused: boolean; pending: boolean; canControl: boolean; stopping: boolean }): JSX.Element {
+function Controls({ sessionId, paused, canControl, stopping }: { sessionId: string; paused: boolean; canControl: boolean; stopping: boolean }): JSX.Element {
   const { act } = useControl()
   return (
     <div className="mind-controls">
@@ -251,7 +247,6 @@ function Controls({ sessionId, paused, pending, canControl, stopping }: { sessio
       >
         <Icon name="stop" size={11} /> {stopping ? 'Stopping…' : 'Stop'}
       </button>
-      <span className="mind-controls-hint">{paused && !pending ? 'It stops before its next action.' : 'Notes reach it after its current step.'}</span>
     </div>
   )
 }

@@ -7,7 +7,8 @@ import { prDraft } from '../../../shared/plan/receipt'
 import { formatUsd, isActive } from '../../../shared/flows/runs'
 import { Icon } from '../components/Icon'
 import { Pip } from '../components/Pip'
-import type { BoardStats } from '../components/RailPip'
+import { goalCount, nextMove, type RailFacts, type RailProject } from '../../../shared/rail'
+import { isYourCall } from '../../../shared/plan/goalBoard'
 import { TaskDialog, type TaskDialogSpec } from '../components/TaskDialog'
 import { useNav, type BoardScreen } from '../nav'
 import { useRuns } from '../runs/RunsProvider'
@@ -24,11 +25,12 @@ import { PlanSetupDialog, type PlanSetupTarget } from '../plan/PlanSetupDialog'
 import { RemoveProjectDialog } from './RemoveProjectDialog'
 import { SetupCheck } from './SetupCheck'
 import { useBoardData } from './useBoardData'
-import { GoalBoard } from './GoalBoard'
+import { COVERS, GoalBoard } from './GoalBoard'
+import { useGoals } from './useGoals'
 import { Journey } from '../plan/Journey'
 import { PreviewScreen } from '../preview/PreviewScreen'
+import { LaunchScreen } from '../launch/LaunchScreen'
 import { journeyOf, type JourneyStep, STEP_LABEL } from '../../../shared/plan/journey'
-import type { BoardCmdKind } from '../nav'
 
 const LANE_META: Record<Lane, { title: string; blurb: string; empty: string }> = {
   needs: { title: 'Needs you', blurb: 'Blocked on a person, or failed', empty: 'All clear' },
@@ -50,17 +52,17 @@ const norm = (p: string): string => p.replace(/[\\/]+/g, '/').toLowerCase()
 function typingOrModal(e: KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return true
-  return Boolean(document.querySelector('.modal, .pm'))
+  return Boolean(document.querySelector(COVERS))
 }
 
 export function Board({
   active,
-  onStats,
+  onFacts,
   onScreen
 }: {
   active: boolean
-  /** The lane counts, for the rail's Pip. */
-  onStats?: (s: BoardStats) => void
+  /** What the rail shows: the counts, the next move, and the project in view with its goals. */
+  onFacts?: (f: RailFacts) => void
   /** The full screen open over the board, for the rail. */
   onScreen?: (s: BoardScreen) => void
 }): JSX.Element {
@@ -92,7 +94,7 @@ export function Board({
   const [query, setQuery] = useState('')
   const [dialog, setDialog] = useState<TaskDialogSpec | null>(null)
   /** New task, open: for a given project, and as a new goal when asked from the goal board. */
-  const [newTask, setNewTask] = useState<{ projectId?: string; goal?: boolean } | null>(null)
+  const [newTask, setNewTask] = useState<{ projectId?: string; goal?: boolean; words?: string } | null>(null)
   /** Bumped when New task changed a plan, so the goal board reads it again. */
   const [planTouched, setPlanTouched] = useState(0)
   const [showStale, setShowStale] = useState(false)
@@ -101,19 +103,27 @@ export function Board({
   const [landingAll, setLandingAll] = useState<LandAllItem[] | null>(null)
   const [planSetup, setPlanSetup] = useState<PlanSetupTarget | null>(null)
   const [planMap, setPlanMap] = useState<string | null>(null)
-  /** The plan map opens with the app running, to look at what was built. */
-  /** The project whose app is open in Preview, on its own screen. */
+  /** The project whose app is open in App, on its own screen. */
   const [previewOf, setPreviewOf] = useState<string | null>(null)
-  const [planDefaults, setPlanDefaults] = useState<{ base: string; test: string } | null>(null)
+  /** The project whose Launch screen is open. */
+  const [launchOf, setLaunchOf] = useState<string | null>(null)
+  /** A goal asked for from the rail. */
+  const [showGoal, setShowGoal] = useState<{ projectId: string; goal: string; nonce: number } | null>(null)
   /** Which projects have a plan: where each one is on its journey. */
   const [hasPlan, setHasPlan] = useState<Map<string, boolean>>(new Map())
-  /** A rail command waiting for the person to say which project it is for. */
-  const [picking, setPicking] = useState<BoardCmdKind | null>(null)
   // An empty project is asked what it should become, once per session.
   const offeredPlan = useRef(new Set<string>())
   const search = useRef<HTMLInputElement>(null)
 
   const roomById = useMemo(() => new Map(rooms.map((r) => [r.id, r])), [rooms])
+
+  /** Back to the board: every full screen over it closes. */
+  const closeScreens = useCallback(() => {
+    setPlanMap(null)
+    setPreviewOf(null)
+    setPlanSetup(null)
+    setLaunchOf(null)
+  }, [])
 
   const visible = useCallback(
     (it: WorkItem): boolean => {
@@ -203,12 +213,11 @@ export function Board({
         setSelectedId((cur) => (cur === id ? null : id))
       },
       openPlan: (projectId) => {
-        setPreviewOf(null)
+        closeScreens()
         setPlanMap(projectId)
       },
       tryApp: (projectId) => {
-        setPlanMap(null)
-        setPlanSetup(null)
+        closeScreens()
         setPreviewOf(projectId)
       },
       addWant: (projectId) => setNewTask({ projectId, goal: true }),
@@ -280,7 +289,7 @@ export function Board({
         setLanding({ projectId, projectName: room.name, branch: b.branch, draft: prDraft(item, change) })
       }
     }),
-    [acknowledge, cancel, nav, roomById, registered, world, gitByRoom]
+    [acknowledge, cancel, nav, roomById, registered, world, gitByRoom, closeScreens]
   )
 
   // Branches that have a pull request opened from here, so their cards say so.
@@ -325,19 +334,14 @@ export function Board({
     const projectId = await registered(room, 'plan')
     if (!projectId) return
     const { exists } = await window.agentShip.checkPlan(projectId)
-    setPreviewOf(null)
-    if (exists) {
-      setPlanSetup(null)
-      setPlanMap(projectId)
-    } else {
-      setPlanMap(null)
-      setPlanSetup({ projectId, projectName: room.name })
-    }
+    closeScreens()
+    if (exists) setPlanMap(projectId)
+    else setPlanSetup({ projectId, projectName: room.name })
   }
 
   const planRunFor = (roomId: string) => plans.find((p) => p.projectId === roomId)
 
-  const screen: BoardScreen = previewOf ? 'preview' : planMap || planSetup ? 'plan' : null
+  const screen: BoardScreen = launchOf ? 'launch' : previewOf ? 'preview' : planMap || planSetup ? 'plan' : null
   useEffect(() => onScreen?.(screen), [screen, onScreen])
 
   // Whether each project has a plan yet: looked at again when a plan is written or a run moves.
@@ -356,36 +360,52 @@ export function Board({
   const journeyFor = (roomId: string) => journeyOf({ hasPlan: hasPlan.get(roomId) ?? false, run: planRunFor(roomId) })
 
   /** A step of the journey, opened for one project. */
-  const openStep = (room: Room, step: JourneyStep | BoardCmdKind): void => {
+  const openStep = (room: Room, step: JourneyStep): void => {
     setProject(room.id)
     if (step === 'describe' || step === 'pick' || step === 'plan') void openPlan(room)
     else if (step === 'preview') actions.tryApp(room.id)
-    else pickView(step === 'build' ? 'stage' : 'goal')
+    else {
+      closeScreens()
+      pickView(step === 'build' ? 'stage' : 'goal')
+    }
   }
 
-  // The rail's Plan and Preview: for the project in view, the only project, or the one the person picks.
+  // The project the rail is about: the one on screen, or the last one that was, so it always has one to offer.
+  const [lastProject, setLastProject] = useState(() => localStorage.getItem('agentship.project') ?? '')
+  const inView = launchOf ?? previewOf ?? planMap ?? planSetup?.projectId ?? (project === 'all' ? null : project)
+  useEffect(() => {
+    if (!inView || !roomById.get(inView) || roomById.get(inView)?.ephemeral) return
+    setLastProject(inView)
+    localStorage.setItem('agentship.project', inView)
+  }, [inView, roomById])
+  const realRooms = useMemo(() => rooms.filter((r) => !r.ephemeral), [rooms])
+  const railRoom = [inView, lastProject].map((id) => realRooms.find((r) => r.id === id)).find(Boolean) ?? realRooms.find((r) => hasPlan.get(r.id)) ?? realRooms[0]
+
+  // What the rail asks for, in the project it names, or else the one it shows.
   useEffect(() => {
     const cmd = nav.boardCmd
     if (!cmd) return
     nav.clearBoardCmd()
-    if (cmd.kind === 'board') {
-      setPlanMap(null)
-      setPreviewOf(null)
-      setPlanSetup(null)
-      return
+    if (cmd.kind === 'board') return closeScreens()
+    if (cmd.kind === 'start') return void addAndOpen()
+    if (cmd.kind === 'all') {
+      closeScreens()
+      return setProject('all')
     }
-    const real = rooms.filter((r) => !r.ephemeral)
-    const room = (project !== 'all' && roomById.get(project)) || (real.length === 1 ? real[0] : null)
-    if (room) openStep(room, cmd.kind)
-    else if (real.length) setPicking(cmd.kind)
-    else void addAndOpen()
+    const focused = project === 'all' ? undefined : roomById.get(project)
+    const room = (cmd.projectId && roomById.get(cmd.projectId)) || (focused?.ephemeral ? focused : railRoom)
+    if (!room) return void addAndOpen()
+    const to = cmd.kind === 'switch' ? (screen ?? 'project') : cmd.kind
+    if (to === 'plan' || to === 'preview' || to === 'check') return openStep(room, to)
+    setProject(room.id)
+    closeScreens()
+    if (to === 'launch') return setLaunchOf(room.id)
+    if (to === 'ready') return pickView('stage')
+    if (to === 'item') return setSelectedId(cmd.item ?? null)
+    if (cmd.kind === 'switch') return
+    pickView('goal')
+    if (to === 'goal' && cmd.goal) setShowGoal({ projectId: room.id, goal: cmd.goal, nonce: cmd.nonce })
   }, [nav.boardCmd]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (!planMap) return
-    setPlanDefaults(null)
-    void window.agentShip.runDefaults(planMap).then((d) => setPlanDefaults(d ? { base: d.base, test: d.test } : null))
-  }, [planMap])
 
   // A project with nothing in it opens straight into the interview.
   useEffect(() => {
@@ -393,7 +413,8 @@ export function Board({
     if (!room || room.ephemeral || offeredPlan.current.has(room.id)) return
     offeredPlan.current.add(room.id)
     void window.agentShip.projectState(room.id).then((st) => {
-      if (st?.empty && !st.plan) setPlanSetup((cur) => cur ?? { projectId: room.id, projectName: room.name })
+      // Not over a screen the person opened in the meantime.
+      if (st?.empty && !st.plan && !document.querySelector('[role="dialog"]')) setPlanSetup((cur) => cur ?? { projectId: room.id, projectName: room.name })
     })
   }, [project, roomById])
 
@@ -462,11 +483,39 @@ export function Board({
     verified: model.byLane.ready.filter((i) => i.verification?.state === 'verified').length
   }
 
-  useEffect(() => {
-    onStats?.({ needs: counts.needs, running: counts.running, ready: counts.ready, spentToday: model.spendTodayUsd ? formatUsd(model.spendTodayUsd) : undefined })
-  }, [onStats, counts.needs, counts.running, counts.ready, model.spendTodayUsd])
-
   const runningIn = (roomId: string): number => model.items.filter((i) => i.projectId === roomId && i.lane === 'running').length
+
+  const railRun = railRoom ? planRunFor(railRoom.id) : undefined
+  const goals = useGoals(railRoom?.id ?? null, railRun, model.items, `${planTouched}:${planMap}:${planSetup?.projectId}`)
+  const railProjects = realRooms.map((r): RailProject => ({ id: r.id, name: r.name, step: journeyFor(r.id).at, needs: model.attentionByProject.get(r.id) ?? 0, running: runningIn(r.id) }))
+  const railProject = railProjects.find((p) => p.id === railRoom?.id) ?? null
+  // The project in view first: what waits there is the closest to hand.
+  const first = model.byLane.needs.find((i) => i.projectId === railRoom?.id) ?? model.byLane.needs[0]
+  const facts: RailFacts = {
+    needs: counts.needs,
+    running: counts.running,
+    ready: counts.ready,
+    ...(model.spendTodayUsd ? { spentToday: formatUsd(model.spendTodayUsd) } : {}),
+    move: nextMove({
+      projects: rooms.length,
+      waiting: first ? { count: counts.needs, item: first.id, what: first.reasons[0] ?? first.title, projectId: first.projectId, projectName: roomById.get(first.projectId)?.name ?? 'A project' } : null,
+      project: railProject && {
+        id: railProject.id,
+        name: railProject.name,
+        step: railProject.step,
+        paused: canContinue(railRun),
+        yours: goals?.model.rows.filter(isYourCall).map((r) => r.slot) ?? [],
+        ready: model.byLane.ready.filter((i) => i.projectId === railProject.id && !i.stale).length,
+        running: railProject.running
+      }
+    }),
+    project: railProject,
+    projects: railProjects,
+    goals: goals ? goalCount(goals.model) : { built: 0, total: 0 }
+  }
+  // The board draws often and the rail's facts change seldom: only a real change is passed on.
+  const factsKey = JSON.stringify(facts)
+  useEffect(() => onFacts?.(JSON.parse(factsKey) as RailFacts), [onFacts, factsKey])
 
   const railRooms = useMemo(
     () =>
@@ -538,7 +587,6 @@ export function Board({
 
           <button type="button" className={`fl-proj${project === 'all' ? ' fl-proj-on' : ''}`} onClick={() => setProject('all')}>
             <span className="fl-proj-name">
-              <Icon name="layers" size={14} />
               <strong>All projects</strong>
               <span className="fl-proj-count">{rooms.length}</span>
             </span>
@@ -552,8 +600,8 @@ export function Board({
               <div key={room.id} className={`fl-proj-row${project === room.id ? ' fl-proj-on' : ''}${room.ephemeral ? ' fl-proj-ghost' : ''}`}>
                 <button type="button" className="fl-proj" onClick={() => setProject((cur) => (cur === room.id ? 'all' : room.id))}>
                   <span className="fl-proj-name">
-                    <span className={`fl-dot${running > 0 ? ' fl-dot-live' : ''}`} title={running ? `${running} running` : 'Idle'} />
                     <strong>{room.name}</strong>
+                    {running > 0 && <span className="fl-dot fl-dot-live" title={`${running} running`} />}
                     {pilot && (
                       <span className="fl-pilot-mark" title="Autopilot is on">
                         <Icon name="zap" size={12} />
@@ -570,8 +618,7 @@ export function Board({
                       'Not added yet'
                     ) : (
                       <>
-                        <Journey journey={journeyFor(room.id)} compact />
-                        <span>{STEP_LABEL[journeyFor(room.id).at]}</span>
+                        <span>{running ? `${running} building` : STEP_LABEL[journeyFor(room.id).at]}</span>
                       </>
                     )}
                   </span>
@@ -632,7 +679,7 @@ export function Board({
               <ol className="fl-welcome-steps">
                 {(['describe', 'pick', 'plan', 'build', 'check', 'preview'] as const).map((st, i) => (
                   <li key={st}>
-                    <span className="jr-n">{i + 1}</span> {STEP_LABEL[st]}
+                    <b>{i + 1}</b> {STEP_LABEL[st]}
                   </li>
                 ))}
               </ol>
@@ -648,7 +695,7 @@ export function Board({
           ) : (
             <>
             {view === 'goal' ? (
-              <GoalBoard rooms={focusRoom ? [focusRoom] : railRooms} items={model.items} plans={plans} focused={Boolean(focusRoom)} query={query} actions={actions} changed={planTouched} />
+              <GoalBoard rooms={focusRoom ? [focusRoom] : railRooms} items={model.items} plans={plans} focused={Boolean(focusRoom)} query={query} actions={actions} changed={planTouched} show={showGoal} />
             ) : (
             <div className={`fl-lanes${selected ? ' fl-lanes-narrow' : ''}`}>
               {LANES.map((lane) => {
@@ -718,41 +765,12 @@ export function Board({
         )}
       </div>
 
-      {picking && (
-        <div className="modal" role="dialog" aria-modal="true" aria-label="Which project?" onMouseDown={(e) => e.target === e.currentTarget && setPicking(null)}>
-          <div className="modal-box fl-pick">
-            <h3>Which project?</h3>
-            {railRooms
-              .filter((r) => !r.ephemeral)
-              .map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  className="fl-pick-row"
-                  onClick={() => {
-                    const kind = picking
-                    setPicking(null)
-                    openStep(r, kind)
-                  }}
-                >
-                  <strong>{r.name}</strong>
-                  <Journey journey={journeyFor(r.id)} compact />
-                  <span>{STEP_LABEL[journeyFor(r.id).at]}</span>
-                </button>
-              ))}
-            <div className="modal-actions">
-              <button type="button" className="btn" onClick={() => setPicking(null)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {newTask && (
         <NewTaskDialog
           rooms={rooms}
           projectId={newTask.projectId ?? focusRoom?.id ?? null}
           asGoal={newTask.goal}
+          words={newTask.words}
           onClose={() => setNewTask(null)}
           onAdded={() => setPlanTouched((n) => n + 1)}
           onOpenPlan={(id) => setPlanMap(id)}
@@ -776,7 +794,6 @@ export function Board({
           projectId={planMap}
           projectName={roomById.get(planMap)?.name ?? 'Project'}
           run={planRunFor(planMap) ?? null}
-          defaults={planDefaults}
           onPreview={() => {
             setPreviewOf(planMap)
             setPlanMap(null)
@@ -800,6 +817,26 @@ export function Board({
             setPreviewOf(null)
           }}
           onClose={() => setPreviewOf(null)}
+          onSnapped={() => {
+            setLaunchOf(previewOf)
+            setPreviewOf(null)
+          }}
+        />
+      )}
+      {launchOf && (
+        <LaunchScreen
+          key={launchOf}
+          projectId={launchOf}
+          projectName={roomById.get(launchOf)?.name ?? 'Project'}
+          run={planRunFor(launchOf) ?? null}
+          goals={goals}
+          changed={planTouched}
+          onBuild={(words) => setNewTask({ projectId: launchOf, words })}
+          onGo={(to) => {
+            const room = roomById.get(launchOf)
+            if (room) openStep(room, to)
+          }}
+          onClose={() => setLaunchOf(null)}
         />
       )}
       {planSetup && (
@@ -821,7 +858,7 @@ export function Board({
 const NEXT: Partial<Record<JourneyStep, { title: string; line: string; button: string }>> = {
   describe: { title: 'Start by describing it', line: 'A short interview: one question at a time, and you pick from options you can see.', button: 'Start the interview' },
   plan: { title: 'Your plan is ready', line: 'Look it over, change anything, and approve it. Nothing is built before.', button: 'See the plan' },
-  preview: { title: 'Every goal passed its check', line: 'Use your app. Point at any part of it to change it.', button: 'Preview' }
+  preview: { title: 'Every goal passed its check', line: 'Use your app. Point at any part of it to change it.', button: 'Open the app' }
 }
 
 function NextStep({ step, onGo }: { step: JourneyStep; onGo: (s: JourneyStep) => void }): JSX.Element | null {

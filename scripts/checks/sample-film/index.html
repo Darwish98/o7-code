@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Corner Shop</title>
+<!-- A finished film, as the filmmaker would write it. scripts/checks/smoke-film.mjs films it, so the engine is checked without an agent. -->
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #f6f4ef; color: #221d18; font-family: Georgia, 'Times New Roman', serif; }
+  .scene { position: absolute; inset: 0; overflow: hidden; }
+  .big { font-size: 148px; line-height: 1.02; letter-spacing: -0.035em; font-weight: 700; }
+  .ui { font-family: 'Segoe UI', system-ui, sans-serif; }
+  #wish { background: #e4572e; color: #fff6ec; }
+  #shop { background: #f6f4ef; }
+  #stage { position: absolute; width: 1920px; height: 1080px; }
+  .win { position: absolute; left: 310px; top: 130px; width: 1300px; height: 820px; border-radius: 26px; background: #fffdf9; box-shadow: 0 50px 110px rgb(74 44 20 / 22%); overflow: hidden; }
+  .bar { height: 96px; display: flex; align-items: center; justify-content: space-between; padding: 0 44px; border-bottom: 2px solid #eee6da; font-size: 34px; font-weight: 700; }
+  #bag { min-width: 60px; height: 52px; padding: 0 18px; display: grid; place-items: center; border-radius: 26px; background: #221d18; color: #fff; font-size: 26px; }
+  .shelf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; padding: 44px; }
+  .item { height: 590px; border-radius: 20px; background: #f6f0e6; padding: 30px; display: flex; flex-direction: column; gap: 14px; }
+  .pic { flex: 1; border-radius: 14px; display: grid; place-items: center; }
+  .item b { font-size: 34px; }
+  .item span { font-size: 28px; color: #7a6b5a; }
+  .buy { height: 74px; border-radius: 14px; display: grid; place-items: center; background: #e4572e; color: #fff; font-size: 28px; font-weight: 700; }
+  #name { background: #221d18; color: #fff6ec; }
+</style>
+</head>
+<body>
+<section class="scene" id="wish"><h1 class="big" id="w1" style="position:absolute; left:130px; top:330px; width:1500px">Bread is still warm.</h1><h1 class="big" id="w2" style="position:absolute; left:130px; top:530px; width:1600px">The queue is not.</h1><div id="sun" style="position:absolute; right:-260px; bottom:-360px; width:900px; height:900px; border-radius:50%; background:#ffb84d"></div></section>
+<section class="scene" id="shop"><div id="stage"><div class="win ui"><div class="bar"><span>Corner Shop</span><span id="bag">0</span></div><div class="shelf">
+  <div class="item"><div class="pic" style="background:#ffd9a0"><svg width="190" height="130" viewBox="0 0 190 130"><path d="M20 95c-20-45 25-80 75-80s95 35 75 80c-4 14-146 14-150 0z" fill="#b8682b"/><path id="score" d="M55 40l18 34M90 30l10 38M128 38l2 34" stroke="#ffe3b8" stroke-width="8" stroke-linecap="round" fill="none"/></svg></div><b>Sourdough</b><span>€4.20, out at 7:30</span><div class="buy" id="buy">Put one by</div></div>
+  <div class="item"><div class="pic" style="background:#dfe8cf"><svg width="150" height="150"><circle cx="75" cy="82" r="58" fill="#5f8a45"/><path d="M75 26c4-14 16-20 26-18" stroke="#3f5f2c" stroke-width="8" fill="none" stroke-linecap="round"/></svg></div><b>Apples</b><span>€2.80 a bag</span><div class="buy">Put one by</div></div>
+  <div class="item"><div class="pic" style="background:#d8e4ee"><svg width="110" height="170"><path d="M35 8h40v36l24 34v84H11V78l24-34z" fill="#fff" stroke="#6d8aa3" stroke-width="6"/></svg></div><b>Milk</b><span>€1.60 a bottle</span><div class="buy">Put one by</div></div>
+</div></div></div></section>
+<section class="scene" id="name"><div id="dot" style="position:absolute; left:960px; top:540px; width:200px; height:200px; margin:-100px; border-radius:50%; background:#e4572e"></div><h1 class="big" id="n1" style="position:absolute; left:0; right:0; top:420px; text-align:center">Corner Shop</h1><p class="ui" id="n2" style="position:absolute; left:0; right:0; top:620px; text-align:center; font-size:44px; color:#d9c8b4">Yours is behind the counter.</p></section>
+<script src="film.js"></script>
+<script>
+  const { put, enter, cascade, words, camera, cursor, over, mix, trace } = Film
+  Film.play([
+    { id: 'wish', length: 2.8, draw: (t) => {
+      words('#w1', t, 0.1); words('#w2', t, 1.0)
+      put('#sun', { y: mix(260, -40, over(t, 0, 2.8, 'out')), scale: mix(0.8, 1, over(t, 0, 2.8)) })
+    } },
+    { id: 'shop', length: 5, draw: (t) => {
+      enter('.win', t, 0, { y: 220, scale: 0.94, length: 0.9 })
+      cascade('.item', t, 0.25, { y: 90, gap: 0.09 })
+      trace('#score', over(t, 0.9, 0.7))
+      camera('#stage', t, [[0, { x: 960, y: 540, zoom: 1 }], [1.1, { x: 960, y: 540, zoom: 1.03 }], [2.3, { x: 640, y: 640, zoom: 1.75 }], [3.1, { x: 660, y: 630, zoom: 1.78 }], [4.1, { x: 1330, y: 330, zoom: 1.9 }], [5, { x: 1345, y: 325, zoom: 1.96 }]])
+      const pressed = t > 2.7
+      put('#buy', { scale: 1 - 0.05 * Math.sin(Math.min(1, Math.max(0, (t - 2.7) / 0.25)) * Math.PI) }).textContent = pressed ? 'It is yours' : 'Put one by'
+      document.querySelector('#buy').style.background = pressed ? '#3a8448' : '#e4572e'
+      document.querySelector('#bag').textContent = t > 3.7 ? '1' : '0'
+      put('#bag', { scale: t > 3.7 ? mix(1.7, 1, over(t, 3.7, 0.7, 'spring')) : 1 })
+      cursor(t, [{ at: 1.2, x: 1500, y: 900 }, { at: 2.7, on: '#buy', click: true }, { at: 4.2, x: 1240, y: 760 }])
+    } },
+    { id: 'name', length: 2.6, draw: (t) => {
+      put('#dot', { scale: mix(0, 14, over(t, 0, 0.8, 'inOut')), opacity: 1 - over(t, 0.7, 0.5) })
+      words('#n1', t, 0.6); enter('#n2', t, 1.1)
+    } }
+  ])
+</script>
+</body>
+</html>

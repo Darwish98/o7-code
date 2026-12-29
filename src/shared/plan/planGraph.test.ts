@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addTask, analyzeGraph, applyNeeds, dependentsOf, editTask, normalizePlan, parsePlan, removeTask, sequentialNeeds, taskBrief, tickTasks, untickAll } from './planGraph'
+import { addTask, analyzeGraph, followsOf, applyNeeds, dependentsOf, editTask, isQueue, normalizePlan, parsePlan, removeTask, sequentialNeeds, sharesArea, stepsOf, taskBrief, tickTasks, turnsOf, untickAll } from './planGraph'
 
 const PLAN = `# Slug tool - Plan
 
@@ -21,6 +21,54 @@ Some intro text.
 
 Notes that are not tasks.
 `
+
+describe('a plan written as one queue', () => {
+  const task = (id: number, needs: string, more = ''): string => `- [${id === 9 ? 'x' : ' '}] ${id}. **T${id}.**\n${more}      Needs: ${needs}\n`
+  const queue = [task(1, 'none'), task(2, '1'), task(3, '2'), task(4, '3')].join('\n')
+
+  it('is noticed, but not a short one, one with parts, or one that already splits', () => {
+    expect(isQueue(parsePlan(queue))).toBe(true)
+    expect(isQueue(parsePlan([task(1, 'none'), task(2, '1'), task(3, '2')].join('\n')))).toBe(false)
+    expect(isQueue(parsePlan([task(1, 'none'), task(2, '1'), task(3, '1'), task(4, '3')].join('\n')))).toBe(false)
+    expect(isQueue(parsePlan([task(1, 'none'), task(2, '1', '      Area: map\n'), task(3, '2'), task(4, '3')].join('\n')))).toBe(false)
+  })
+
+  it('gets its new order written, and counts its steps with turns in them', () => {
+    const next = applyNeeds(queue, { 1: [], 2: ['1'], 3: ['1'], 4: ['1'] }, { 2: ['map'], 3: ['list'], 4: ['map'] }, true)
+    const tasks = parsePlan(next)
+    expect(tasks.map((t) => t.needs)).toEqual([[], ['1'], ['1'], ['1']])
+    expect(tasks.map((t) => t.area)).toEqual([undefined, ['map'], ['list'], ['map']])
+    expect([stepsOf(parsePlan(queue)), stepsOf(tasks), stepsOf([])]).toEqual([4, 3, 0])
+    // Without being asked, what a plan already says stays.
+    expect(applyNeeds(queue, { 4: [] }, { 4: ['map'] })).toBe(queue)
+  })
+})
+
+describe('parts of the app', () => {
+  const task = (id: string, area: string, needs = 'none'): string => `- [ ] ${id}. **T${id}.**\n      ${area ? `Area: ${area}\n      ` : ''}Needs: ${needs}\n`
+  const plan = (...items: string[]) => parsePlan(items.join('\n'))
+
+  it('reads the parts a task changes, however they are written', () => {
+    const [a, b, c] = plan(task('1', 'Map, Station panel'), task('2', ''), task('3', 'none'))
+    expect(a.area).toEqual(['map', 'station-panel'])
+    expect(b.area).toBeUndefined()
+    expect(c.area).toEqual([])
+    expect(sharesArea(a, { area: ['station-panel'] })).toBe(true)
+    expect(sharesArea(a, { area: ['all'] })).toBe(true)
+    expect(sharesArea(a, b)).toBe(false)
+    expect(sharesArea(b, { area: ['all'] })).toBe(false)
+  })
+
+  it('puts tasks of one part one after the other, in the order of the plan', () => {
+    const t = plan(task('1', 'all'), task('2', 'map', '1'), task('3', 'export', '1'), task('4', 'map', '1'), task('5', 'map, export', '1'))
+    expect(turnsOf(t)).toEqual({ '1': [], '2': [], '3': [], '4': ['2'], '5': ['4', '3'] })
+  })
+
+  it('never makes a loop: what needs a later task goes after it', () => {
+    const t = plan(task('1', 'map', '2'), task('2', 'map'), task('3', 'map'))
+    expect(turnsOf(t)).toEqual({ '1': [], '2': [], '3': ['1'] })
+  })
+})
 
 describe('parsePlan', () => {
   it('reads tasks, status, done-when and needs', () => {
@@ -210,5 +258,39 @@ describe('ticking tasks', () => {
     expect(t.changed).toBe(true)
     expect(t.text).toBe('# Plan\r\n\r\n- [x] 1. **One.** a\r\n- [x] 2. **Two.** b\r\n- [ ] 3. **Three.** c\r\n- [x] 10. **Ten.** d\r\n')
     expect(tickTasks(t.text, ['2', '99']).changed).toBe(false)
+  })
+})
+
+describe('followsOf', () => {
+  const plan = `- [x] 1. **Map.** All.
+      Covers: M1
+      Area: all
+      Needs: none
+
+- [x] 2. **Lines.** Two clouds.
+      Covers: M3
+      Area: lines
+      Needs: 1
+
+- [x] 3. **Docs.** Words.
+      Area: docs
+      Needs: none
+
+- [x] 4. **Shrinks to fit.** Task 1 built "scrolls"; the person says "shrinks" (A3). Change that, and nothing else.
+      Needs: none
+
+- [x] 5. **Badges.** On every map.
+      Covers: M3
+      Kind: ui · Size: M · From: try-out 1
+      Needs: none
+
+- [ ] 6. **Something else.**
+      Needs: none
+`
+  it('what was added later stands after what it grew out of; what was planned side by side stays so', () => {
+    expect(followsOf(parsePlan(plan))).toEqual({ '4': '1', '5': '2', '6': '1' })
+  })
+  it('a hand-written plan with no areas is left as it is', () => {
+    expect(followsOf(parsePlan('- [ ] 1. **A.**\n      Needs: none\n\n- [ ] 2. **B.**\n      Needs: none\n'))).toEqual({})
   })
 })

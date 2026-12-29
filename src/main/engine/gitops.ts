@@ -6,6 +6,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { APPEND_ONLY, mergeJson, retick, untick } from './mergeRules'
+import { detachPackages, linkPackages } from './nodeModules'
 import { stopStrays } from './strays'
 
 const exec = promisify(execFile)
@@ -29,6 +31,23 @@ async function gitRaw(
     const x = e as { code?: number; stdout?: string; stderr?: string; message: string }
     return { code: typeof x.code === 'number' ? x.code : 1, out: (x.stdout ?? '').trim(), err: (x.stderr ?? x.message ?? '').trim() }
   }
+}
+
+const turns = new Map<string, Promise<unknown>>()
+
+/**
+ * One at a time in each repository, for whatever adds, removes or lists its worktrees, and for whatever moves the
+ * branch the person has checked out (a landing, Agent Ship saving the plan). Git reads the records of all worktrees
+ * each time, and fails on one that another git is still writing: agents starting together would trip.
+ * Not to be nested: the inner one would wait for the outer one forever.
+ */
+export function inTurn<T>(repo: string, work: () => Promise<T>): Promise<T> {
+  const key = process.platform === 'win32' ? path.resolve(repo).toLowerCase() : path.resolve(repo)
+  const mine = (turns.get(key) ?? Promise.resolve()).then(work, work)
+  turns.set(key, mine)
+  const done = (): void => void (turns.get(key) === mine && turns.delete(key))
+  mine.then(done, done)
+  return mine
 }
 
 export async function isRepoWithCommit(cwd: string): Promise<boolean> {
@@ -55,24 +74,24 @@ export interface Worktree {
 }
 
 // A fresh worktree has none of the untracked files a project needs to run its
-// tests. Node projects are the common case, so link the repo's node_modules in.
+// tests. Node projects are the common case, so link the repo's packages in.
 function linkDependencies(repo: string, wt: string): string | undefined {
   const source = path.join(repo, 'node_modules')
   const link = path.join(wt, 'node_modules')
   try {
     if (!fs.existsSync(source) || fs.existsSync(link)) return undefined
-    fs.symlinkSync(source, link, process.platform === 'win32' ? 'junction' : 'dir')
+    linkPackages(link, source, repo)
     return link
   } catch {
     return undefined
   }
 }
 
-/** Never let `git worktree remove` recurse through the link into the real dependencies. */
+/** Never let `git worktree remove` recurse through a link into the real dependencies. */
 function unlinkDependencies(link: string | undefined): void {
   if (!link) return
   try {
-    if (fs.lstatSync(link).isSymbolicLink()) fs.unlinkSync(link)
+    detachPackages(link)
   } catch {
     /* already gone */
   }
@@ -96,7 +115,7 @@ export async function createWorktree(repo: string, root: string, name: string, b
   const dir = path.join(root, name)
   const branch = `agentship/${name}`
   fs.mkdirSync(root, { recursive: true })
-  await git(repo, ['worktree', 'add', '-b', branch, dir, base], 60_000)
+  await inTurn(repo, () => git(repo, ['worktree', 'add', '-b', branch, dir, base], 60_000))
   return { path: dir, branch, depsLink: linkDependencies(repo, dir) }
 }
 
@@ -104,29 +123,33 @@ export async function createWorktree(repo: string, root: string, name: string, b
 export async function createDetachedWorktree(repo: string, root: string, name: string, rev: string): Promise<Worktree> {
   const dir = path.join(root, name)
   fs.mkdirSync(root, { recursive: true })
-  // A resumed run reuses these deterministic scratch names; a killed app may have
-  // left the old directory behind. It only ever held a throwaway copy, so clear it.
-  if (fs.existsSync(dir)) {
-    // It may link a node_modules (the dependency stage does). `git worktree remove`
-    // and a recursive delete both follow such a link on Windows and delete the
-    // TARGET's files, so unlink it first, always.
-    unlinkDependencies(path.join(dir, 'node_modules'))
-    await git(repo, ['worktree', 'remove', '--force', dir]).catch(() => undefined)
-    fs.rmSync(dir, { recursive: true, force: true })
-  }
-  await git(repo, ['worktree', 'prune']).catch(() => undefined)
-  await git(repo, ['worktree', 'add', '--detach', dir, rev], 60_000)
+  await inTurn(repo, async () => {
+    // A resumed run reuses these deterministic scratch names; a killed app may have
+    // left the old directory behind. It only ever held a throwaway copy, so clear it.
+    if (fs.existsSync(dir)) {
+      // It may link a node_modules (the dependency stage does). `git worktree remove`
+      // and a recursive delete both follow such a link on Windows and delete the
+      // TARGET's files, so unlink it first, always.
+      unlinkDependencies(path.join(dir, 'node_modules'))
+      await git(repo, ['worktree', 'remove', '--force', dir]).catch(() => undefined)
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+    await git(repo, ['worktree', 'prune']).catch(() => undefined)
+    await git(repo, ['worktree', 'add', '--detach', dir, rev], 60_000)
+  })
   return { path: dir, branch: '', detached: true, depsLink: linkDependencies(repo, dir) }
 }
 
 /** Checks an existing branch out into `wt.path` again (resuming a run whose
  *  scratch directory was removed, or lost when the app was killed). */
 export async function attachWorktree(repo: string, wt: Worktree): Promise<void> {
-  // A hard kill leaves registrations for directories that no longer exist;
-  // git refuses to reuse the branch until they are pruned.
-  await git(repo, ['worktree', 'prune']).catch(() => undefined)
   fs.mkdirSync(path.dirname(wt.path), { recursive: true })
-  await git(repo, ['worktree', 'add', wt.path, wt.branch], 60_000)
+  await inTurn(repo, async () => {
+    // A hard kill leaves registrations for directories that no longer exist;
+    // git refuses to reuse the branch until they are pruned.
+    await git(repo, ['worktree', 'prune']).catch(() => undefined)
+    await git(repo, ['worktree', 'add', wt.path, wt.branch], 60_000)
+  })
 }
 
 export interface SweepResult {
@@ -162,7 +185,10 @@ export async function sweepWorktrees(root: string, keep: (dirName: string) => bo
       // Only a branch an agent made keeps its work; a detached scratch copy (a
       // merge or a source checkout) has no branch to commit to.
       const detached = (await currentBranch(dir).catch(() => '')) === ''
-      if (!detached) await commitAll(dir, 'agentship: work recovered after the app closed unexpectedly').catch(() => false)
+      if (!detached) {
+        await dropUnfinishedMerge(dir)
+        await commitAll(dir, 'agentship: work recovered after the app closed unexpectedly').catch(() => false)
+      }
       // The copy may still link the project's node_modules. Unlink it before
       // removal so nothing can recurse into the real dependencies.
       await removeWorktree(repo, { path: dir, branch: '', detached, depsLink: path.join(dir, 'node_modules') })
@@ -224,12 +250,14 @@ export async function removeWorktree(repo: string, wt: Worktree): Promise<void> 
   // The dependency stage may have linked a node_modules after creation; whatever
   // is linked must be unlinked, never removed through.
   unlinkDependencies(path.join(wt.path, 'node_modules'))
-  try {
-    await git(repo, ['worktree', 'remove', '--force', wt.path], 60_000)
-  } catch {
-    // Already gone, or held open by a lingering process; prune what we can.
-    await git(repo, ['worktree', 'prune']).catch(() => undefined)
-  }
+  await inTurn(repo, async () => {
+    try {
+      await git(repo, ['worktree', 'remove', '--force', wt.path], 60_000)
+    } catch {
+      // Already gone, or held open by a lingering process; prune what we can.
+      await git(repo, ['worktree', 'prune']).catch(() => undefined)
+    }
+  })
 }
 
 export async function refExists(repo: string, ref: string): Promise<boolean> {
@@ -249,62 +277,230 @@ export async function unmergedPaths(cwd: string): Promise<string[]> {
   return out.split('\n').map((l) => l.trim()).filter(Boolean)
 }
 
-/**
- * Notes that every task adds lines to. Two tasks that each learned something conflict at the end
- * of the file every time; the answer is always both lines, so no agent is asked.
- */
-export const APPEND_ONLY: readonly string[] = ['planning/LESSONS.md']
-
-/** Resolves a conflicted append-only file by keeping both sides' lines. False if it cannot (deleted on one side). */
-async function keepBoth(cwd: string, file: string): Promise<boolean> {
-  // One temp file per stage (base, ours, theirs), named on one line; "." for a stage that is missing.
-  const r = await gitRaw(cwd, ['checkout-index', '--stage=all', '--temp', '--', file])
-  const names = r.out.split('\t')[0]?.split(' ') ?? []
-  if (r.code !== 0 || names.length !== 3) return false
-  const [base, ours, theirs] = names.map((n) => (n === '.' ? null : path.join(cwd, n)))
-  const temps = [base, ours, theirs].filter((n): n is string => Boolean(n))
+/** A file's text at one side of a conflict (1 base, 2 ours, 3 theirs), exactly as committed. Null when that side has none. */
+async function stage(cwd: string, n: 1 | 2 | 3, file: string): Promise<string | null> {
   try {
-    if (!ours || !theirs) return false
-    const empty = base ?? path.join(cwd, `.agentship-empty-${process.pid}`)
-    if (!base) fs.writeFileSync(empty, '')
-    if (!base) temps.push(empty)
-    await gitRaw(cwd, ['merge-file', '--union', ours, empty, theirs])
-    fs.copyFileSync(ours, path.join(cwd, file))
-    return (await gitRaw(cwd, ['add', '--', file])).code === 0
-  } finally {
-    for (const t of temps) fs.rmSync(t, { force: true })
+    const { stdout } = await exec('git', ['show', `:${n}:${file}`], { cwd, windowsHide: true, timeout: 30_000, maxBuffer: 32 * 1024 * 1024 })
+    return stdout
+  } catch {
+    return null
   }
 }
 
-/** A real merge commit (never a fast-forward), so landing is one revertable step. */
-export async function mergeNoFf(cwd: string, source: string, message?: string): Promise<{ ok: true } | { ok: false; conflicts: string[]; message: string }> {
+/** Git's own three-way merge of three texts. Null when they conflict; with `union`, both sides' lines are kept. */
+async function mergeTexts(base: string, ours: string, theirs: string, union = false): Promise<string | null> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-merge-'))
+  try {
+    for (const [name, text] of [['ours', ours], ['base', base], ['theirs', theirs]] as const) fs.writeFileSync(path.join(dir, name), text)
+    const { stdout } = await exec('git', ['merge-file', '-p', ...(union ? ['--union'] : []), 'ours', 'base', 'theirs'], { cwd: dir, windowsHide: true, timeout: 30_000, maxBuffer: 32 * 1024 * 1024 })
+    return stdout
+  } catch {
+    return null
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/** Settles one conflicted file where the answer is certain (mergeRules.ts), and stages it. */
+async function settleByRule(cwd: string, file: string): Promise<boolean> {
+  const name = path.posix.basename(file)
+  const list = APPEND_ONLY.includes(file) || name === '.gitignore'
+  const plan = /(^|\/)PLAN\.md$/i.test(file)
+  if (!list && !plan && !name.endsWith('.json')) return false
+  const [base, ours, theirs] = await Promise.all([stage(cwd, 1, file), stage(cwd, 2, file), stage(cwd, 3, file)])
+  if (ours === null || theirs === null) return false
+  let text: string | null
+  if (list) text = await mergeTexts(base ?? '', ours, theirs, true)
+  else if (plan) {
+    const merged = base === null ? null : await mergeTexts(untick(base), untick(ours), untick(theirs))
+    text = merged === null ? null : retick(merged, base!, ours, theirs)
+  } else text = mergeJson(file, base, ours, theirs)
+  if (text === null) return false
+  fs.writeFileSync(path.join(cwd, file), text)
+  return (await gitRaw(cwd, ['add', '--', file])).code === 0
+}
+
+let conflictStyle: Promise<string> | undefined
+/** The conflict style that shows what both sides started from, as tightly as this git can (zdiff3 came in 2.35). */
+const styleArg = (): Promise<string> =>
+  (conflictStyle ??= gitRaw(process.cwd(), ['--version']).then(({ out }) => {
+    const [, major, minor] = /(\d+)\.(\d+)/.exec(out) ?? []
+    return Number(major) > 2 || (Number(major) === 2 && Number(minor) >= 35) ? 'zdiff3' : 'diff3'
+  }))
+
+/** Git remembers how a conflict was settled (rerere), so the same one is never settled, or paid for, twice. */
+const REMEMBER = ['-c', 'rerere.enabled=true', '-c', 'rerere.autoupdate=true']
+
+export type MergeOutcome = { ok: true; /** Files that conflicted and were settled without an agent. */ settled: string[] } | { ok: false; conflicts: string[]; settled: string[]; message: string }
+
+/** A real merge commit (never a fast-forward), so landing is one revertable step. `forget`: do not reuse remembered resolutions. */
+export async function mergeNoFf(cwd: string, source: string, message?: string, o: { forget?: boolean } = {}): Promise<MergeOutcome> {
+  const before = await head(cwd)
   // A message given here is kept through a conflict: git saves it for the commit that concludes the merge.
-  const r = await gitRaw(cwd, [...(await identityArgs(cwd)), 'merge', '--no-ff', '--no-edit', ...(message ? ['-m', message] : []), source])
-  if (r.code === 0) return { ok: true }
-  let conflicts = await unmergedPaths(cwd)
-  // A failure with no conflicted files is not a conflict (unrelated histories, bad ref...).
-  if (conflicts.length === 0) throw new Error(r.err || r.out || 'git merge failed')
-  for (const file of conflicts.filter((f) => APPEND_ONLY.includes(f))) await keepBoth(cwd, file)
-  conflicts = await unmergedPaths(cwd)
+  const r = await gitRaw(cwd, [
+    ...(await identityArgs(cwd)), ...(o.forget ? ['-c', 'rerere.enabled=false'] : REMEMBER), '-c', `merge.conflictStyle=${await styleArg()}`,
+    'merge', '--no-ff', '--no-edit', ...(message ? ['-m', message] : []), source
+  ])
+  if (r.code === 0) return { ok: true, settled: [] }
+  // A failure that left no merge in progress is not a conflict (unrelated histories, a bad ref...).
+  if (!(await mergeInProgress(cwd)) || (await head(cwd)) !== before) throw new Error(r.err || r.out || 'git merge failed')
+  const all = await unmergedPaths(cwd)
+  for (const file of all) await settleByRule(cwd, file)
+  const conflicts = await unmergedPaths(cwd)
+  const settled = all.filter((f) => !conflicts.includes(f))
   if (conflicts.length === 0) {
     await concludeMerge(cwd)
-    return { ok: true }
+    return { ok: true, settled }
   }
-  return { ok: false, conflicts, message: r.out }
+  return { ok: false, conflicts, settled, message: r.out }
+}
+
+/** True while a merge waits to be finished in this checkout. */
+export async function mergeInProgress(cwd: string): Promise<boolean> {
+  return (await gitRaw(cwd, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'])).code === 0
 }
 
 export async function abortMerge(cwd: string): Promise<void> {
   await gitRaw(cwd, ['merge', '--abort'])
 }
 
-/** True when the staged result still contains conflict markers or whitespace-damaging leftovers. */
-export async function hasConflictMarkers(cwd: string): Promise<boolean> {
-  return (await gitRaw(cwd, ['diff', '--cached', '--check'])).code !== 0
+const MARKER = /^(<{7}|\|{7}|>{7})( |\r?$)/m
+
+/** Of these files, the ones that still hold conflict markers. Only a marker counts: stray spaces are not a conflict. */
+export function withMarkers(cwd: string, files: readonly string[]): string[] {
+  return files.filter((f) => {
+    try {
+      return MARKER.test(fs.readFileSync(path.join(cwd, f), 'utf8'))
+    } catch {
+      return false // deleted: nothing left to mark
+    }
+  })
+}
+
+/**
+ * What is still in conflict after someone worked on it. `marked` are the files git had put markers in: one whose markers
+ * are gone was settled, staged or not, so it is staged here. One that never had any (deleted on one side, a picture) is
+ * settled only once it was staged. What was settled is remembered for the next time.
+ */
+export async function stillConflicted(cwd: string, files: readonly string[], marked: readonly string[]): Promise<string[]> {
+  const open = withMarkers(cwd, files)
+  for (const f of await unmergedPaths(cwd)) if (marked.includes(f) && !open.includes(f)) await gitRaw(cwd, ['add', '-A', '--', f])
+  await gitRaw(cwd, ['-c', 'rerere.enabled=true', 'rerere'])
+  return [...new Set([...(await unmergedPaths(cwd)), ...open])].sort()
+}
+
+/** Commits a merge whose conflicts are all settled, with whatever else was changed. False when no merge is in progress. */
+export async function finishMerge(cwd: string): Promise<boolean> {
+  if (!(await mergeInProgress(cwd))) return false
+  await git(cwd, ['add', '-A', '--', '.', ...(await depsSpec(cwd))])
+  await concludeMerge(cwd)
+  return true
+}
+
+/** An unfinished merge nobody will finish: undone, so its markers can never be committed as if they were work. */
+export async function dropUnfinishedMerge(cwd: string): Promise<boolean> {
+  if (!(await mergeInProgress(cwd))) return false
+  await abortMerge(cwd)
+  return true
 }
 
 /** Finishes a merge whose conflicts have been resolved and staged. */
 export async function concludeMerge(cwd: string): Promise<void> {
   await git(cwd, [...(await identityArgs(cwd)), 'commit', '--no-edit', '-q'])
+}
+
+/** True when everything on `ancestor` is already in `ref`. */
+export async function contains(repo: string, ref: string, ancestor: string): Promise<boolean> {
+  return (await gitRaw(repo, ['merge-base', '--is-ancestor', ancestor, ref])).code === 0
+}
+
+/** Files that differ between two commits. */
+export async function changedBetween(repo: string, a: string, b: string): Promise<string[]> {
+  return (await git(repo, ['diff', '--name-only', '--no-renames', a, b])).split('\n').filter(Boolean)
+}
+
+/** What a branch's own commits say they did, newest last, for whoever has to combine it with another. */
+export async function storyOf(repo: string, from: string, to: string, files: readonly string[] = [], max = 3_000): Promise<string> {
+  const out = await git(repo, ['log', '--first-parent', '--reverse', '-n', '30', '--format=- %s%n%b', `${from}..${to}`, ...(files.length ? ['--', ...files] : [])]).catch(() => '')
+  const text = out.replace(/\n{2,}/g, '\n').trim()
+  return text.length > max ? `${text.slice(0, max)}\n…` : text
+}
+
+export async function mergeBase(repo: string, a: string, b: string): Promise<string> {
+  return git(repo, ['merge-base', a, b])
+}
+
+/** What `cwd` has checked out as one merge commit of `source` into `base`, whatever steps led to it. Only an object: nothing moves. */
+export async function sealed(cwd: string, base: string, source: string, message: string): Promise<string> {
+  const tree = await git(cwd, ['rev-parse', 'HEAD^{tree}'])
+  return git(cwd, [...(await identityArgs(cwd)), 'commit-tree', tree, '-p', base, '-p', source, '-m', message])
+}
+
+/** The same, and checks it out there. */
+export async function sealMerge(cwd: string, base: string, source: string, message: string): Promise<string> {
+  const sha = await sealed(cwd, base, source, message)
+  await git(cwd, ['reset', '-q', '--soft', sha])
+  return sha
+}
+
+/** The files a branch that has just landed brought into the base: what its merge commit changed. */
+export async function landedFiles(repo: string, branch: string): Promise<string[]> {
+  const merge = (await git(repo, ['log', '--all', '--merges', '-n', '40', '--format=%H %P'])).split('\n').map((l) => l.split(' '))
+  const at = await git(repo, ['rev-parse', '--verify', `refs/heads/${branch}`])
+  const hit = merge.find((m) => m[2] === at)
+  return hit ? changedBetween(repo, hit[1], hit[0]) : []
+}
+
+/** Puts tracked files back to what is committed. Only for scratch copies. */
+export async function discardEdits(cwd: string): Promise<void> {
+  await gitRaw(cwd, ['reset', '-q', '--hard'])
+}
+
+export async function messageOf(repo: string, sha: string): Promise<string> {
+  return git(repo, ['log', '-1', '--format=%B', sha])
+}
+
+// --- merged results worth keeping ---------------------------------------------------
+//
+// A merge an agent was paid to settle is kept under a ref of Agent Ship's own (no branch list shows it), so landing
+// the same branch again starts from it instead of paying for it again.
+
+const keptRef = (branch: string): string => `refs/agentship/merged/${branch}`
+
+export async function keepMerge(repo: string, branch: string, sha: string): Promise<void> {
+  await gitRaw(repo, ['update-ref', keptRef(branch), sha])
+}
+
+export async function dropKeptMerge(repo: string, branch: string): Promise<void> {
+  await gitRaw(repo, ['update-ref', '-d', keptRef(branch)])
+}
+
+/** The kept merge of this branch as it is now, and the base it was made on. Null when there is none, or the branch has moved on. */
+export async function keptMerge(repo: string, branch: string): Promise<{ sha: string; base: string } | null> {
+  const r = await gitRaw(repo, ['rev-list', '--parents', '-n', '1', keptRef(branch)])
+  if (r.code !== 0) return null
+  const [sha, base, source] = r.out.split(' ')
+  return source && source === (await tip(repo, `refs/heads/${branch}`).catch(() => '')) ? { sha, base } : null
+}
+
+/** A tree without the plan's own documents: they change while work lands, and no test reads them. */
+export async function treeWithoutPlan(repo: string, tree: string): Promise<string> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-idx-'))
+  const env = { GIT_INDEX_FILE: path.join(dir, 'index') }
+  try {
+    if ((await gitRaw(repo, ['read-tree', tree], 60_000, env)).code !== 0) return tree
+    await gitRaw(repo, ['rm', '-r', '-f', '-q', '--cached', '--ignore-unmatch', '--', 'planning'], 60_000, env)
+    const w = await gitRaw(repo, ['write-tree'], 60_000, env)
+    return w.code === 0 && w.out ? w.out : tree
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/** Uncommitted files in a checkout (`path` as git prints it), untracked ones included. */
+export async function uncommitted(cwd: string): Promise<string[]> {
+  const { stdout } = await exec('git', ['status', '--porcelain', '-z', '--no-renames', '-uall'], { cwd, windowsHide: true, timeout: 60_000, maxBuffer: 8 * 1024 * 1024 })
+  return stdout.split('\0').filter(Boolean).map((l) => l.slice(3))
 }
 
 export async function isClean(cwd: string): Promise<boolean> {
@@ -313,7 +509,7 @@ export async function isClean(cwd: string): Promise<boolean> {
 
 /** Where `branch` is checked out right now (the main checkout or any worktree), if anywhere. */
 export async function worktreeHolding(repo: string, branch: string): Promise<string | null> {
-  const out = await git(repo, ['worktree', 'list', '--porcelain']).catch(() => '')
+  const out = await inTurn(repo, () => git(repo, ['worktree', 'list', '--porcelain'])).catch(() => '')
   let current = ''
   for (const line of out.split('\n')) {
     if (line.startsWith('worktree ')) current = line.slice('worktree '.length).trim()
@@ -438,7 +634,7 @@ export async function createBranchAt(repo: string, wanted: string, sha: string):
 
 /** Deletes a branch this app created itself (never one of yours). */
 export async function deleteBranch(repo: string, name: string): Promise<void> {
-  await gitRaw(repo, ['branch', '-D', name])
+  await inTurn(repo, () => gitRaw(repo, ['branch', '-D', name]))
 }
 
 /** Points the index at HEAD without touching any file. */

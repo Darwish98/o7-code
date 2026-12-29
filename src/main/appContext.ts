@@ -1,5 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import type { CodexUsage, PlanUsage } from '../shared/models/usageLimit'
+import type { SeenModels } from '../shared/models/cliNews'
 import type { ModelSettings } from '../shared/models/providers'
 import type { ClaudeLogin, SignedIn } from './accounts/signin'
 import type { AgentAdapter } from './engine/adapter'
@@ -38,6 +39,8 @@ export interface AppContext {
   projectById(id: unknown): Project | undefined
   /** Which company does each job (Settings, Models), and saving a change to it. */
   models(): ModelSettings
+  /** The Claude model each tier answered with last. */
+  seenModels(): SeenModels
   setModels(raw: unknown): ModelSettings
   /** Agent work: each step goes to the company chosen for its job. */
   workAdapter(): AgentAdapter

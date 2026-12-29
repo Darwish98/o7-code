@@ -38,6 +38,7 @@ export function NewTaskDialog({
   rooms,
   projectId,
   asGoal = false,
+  words = '',
   onClose,
   onAdded,
   onOpenPlan
@@ -46,6 +47,8 @@ export function NewTaskDialog({
   projectId: string | null
   /** Opened as "something you want": it goes into the plan as a new goal, with the task that builds it. */
   asGoal?: boolean
+  /** What it starts out saying, for the person to read and change. */
+  words?: string
   onClose: () => void
   /** A plan was changed. */
   onAdded?: () => void
@@ -54,7 +57,7 @@ export function NewTaskDialog({
   const world = useWorld()
   const nav = useNav()
   const [project, setProject] = useState(projectId ?? rooms.find((r) => !r.ephemeral)?.id ?? rooms[0]?.id ?? '')
-  const [task, setTask] = useState('')
+  const [task, setTask] = useState(words)
   const [mode, setMode] = useState<Mode['id']>('verified')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -218,7 +221,6 @@ export function NewTaskDialog({
                 </option>
               ))}
             </select>
-            <Icon name="chevron" size={12} />
           </label>
         </div>
 

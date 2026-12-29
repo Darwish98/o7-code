@@ -9,14 +9,18 @@
 //
 // Now the manifest decides. If the copy's node_modules already covers what
 // package.json declares, nothing happens. Otherwise the dependencies are
-// installed once per distinct manifest (+ lockfile) into a cache, and the copy
-// links to that. Every stage sees what its own manifest asks for.
+// installed once per distinct manifest (+ lockfile) into a cache, and the copy's
+// own node_modules links to the packages there (nodeModules.ts). Every stage sees
+// what its own manifest asks for, and nothing an agent does to its node_modules
+// reaches another copy. An install is never repaired or deleted in place: a new one
+// is made beside it, so a folder still in use cannot fail anybody's test.
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { killTree } from './adapter'
 import { projectEnv } from './env'
+import { linkPackages } from './nodeModules'
 import { TIME } from '../../../config/limits'
 
 export type InstallResult = { ok: true } | { ok: false; output: string }
@@ -25,7 +29,8 @@ export type Installer = (dir: string, signal: AbortSignal) => Promise<InstallRes
 
 export type SyncResult =
   | { ok: true; action: 'none' | 'linked-project' | 'cached' | 'installed' }
-  | { ok: false; reason: string }
+  /** `environment`: this computer's or the network's doing (a locked file, no connection), not the project's: no agent can fix it. */
+  | { ok: false; reason: string; environment?: boolean }
 
 interface Manifest {
   dependencies?: Record<string, string>
@@ -53,7 +58,7 @@ export function declaredPackages(m: Manifest | null): string[] {
   return [...Object.keys(m.dependencies ?? {}), ...Object.keys(m.devDependencies ?? {})]
 }
 
-/** Every declared package is present in `nm`. Versions are not compared. */
+/** Every declared package is present in `nm`. */
 function covers(nm: string, packages: string[]): boolean {
   try {
     return packages.every((p) => fs.existsSync(path.join(nm, p, 'package.json')))
@@ -76,15 +81,23 @@ export function manifestKey(cwd: string, m: Manifest): string {
   return h.digest('hex').slice(0, 16)
 }
 
-/** Replaces whatever is at `link` with a link to `target`. Only ever called on a scratch copy. */
-function relink(link: string, target: string): void {
+/** The declared packages in `nm` are the versions `cwd`'s lockfile says. True where there is no lockfile to say. */
+export function matchesLock(nm: string, cwd: string, packages: readonly string[]): boolean {
+  let lock: { packages?: Record<string, { version?: string; link?: boolean }> }
   try {
-    if (fs.lstatSync(link).isSymbolicLink()) fs.unlinkSync(link)
-    else fs.rmSync(link, { recursive: true, force: true })
+    lock = JSON.parse(fs.readFileSync(path.join(cwd, 'package-lock.json'), 'utf8')) as typeof lock
   } catch {
-    /* nothing there */
+    return true
   }
-  fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir')
+  return packages.every((p) => {
+    const want = lock.packages?.[`node_modules/${p}`]
+    if (!want?.version || want.link) return true
+    try {
+      return (JSON.parse(fs.readFileSync(path.join(nm, p, 'package.json'), 'utf8')) as { version?: string }).version === want.version
+    } catch {
+      return false
+    }
+  })
 }
 
 /** The install command for the package manager whose lockfile is there: pnpm and yarn projects are installed with pnpm and yarn, as their lockfile expects. */
@@ -107,13 +120,23 @@ export function npmCrashed(output: string): boolean {
   return /Cannot read propert(?:y|ies) of (?:null|undefined)|edgesOut|npm ERR! Exit handler never called/.test(output)
 }
 
+/** The lockfile does not match package.json (two branches changed it, say): `npm ci` refuses, and a plain install settles it. */
+const outOfSync = (output: string): boolean => /can only install packages when your package\.json|npm ci.*in sync|Missing: .* from lock file/i.test(output)
+
+/** This computer or the network, not the project: trying again may help, and changing the code will not. */
+export function environmentFailure(output: string): boolean {
+  if (/\bE404\b|\bETARGET\b|\bERESOLVE\b|\bEJSONPARSE\b|not in this registry/.test(output)) return false
+  return npmCrashed(output) || /\b(ENOTEMPTY|EPERM|EBUSY|EACCES|ENOSPC|EMFILE|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ERR_SOCKET_TIMEOUT)\b|network (?:request|timeout)|socket hang up/i.test(output)
+}
+
 /**
  * The real installer. When npm crashes in its peer resolver it is tried once more without peer resolution
  * (`--legacy-peer-deps`), which gets past those crashes; a builder should never spend its turns on npm's bugs.
  */
 export const npmInstall: Installer = async (dir, signal) => {
   const cmd = installCommand(dir)
-  const first = await runInstall(cmd, dir, signal)
+  let first = await runInstall(cmd, dir, signal)
+  if (!first.ok && cmd.startsWith('npm ci') && outOfSync(first.output) && !signal.aborted) first = await runInstall('npm install --include=dev --no-audit --no-fund --loglevel=error', dir, signal)
   if (first.ok || !cmd.startsWith('npm ') || !npmCrashed(first.output) || signal.aborted) return first
   const again = await runInstall(`${cmd} --legacy-peer-deps`, dir, signal)
   if (again.ok) return again
@@ -156,7 +179,54 @@ function runInstall(command: string, dir: string, signal: AbortSignal): Promise<
   })
 }
 
-const installing = new Map<string, Promise<SyncResult>>()
+const installing = new Map<string, Promise<SyncResult & { dir?: string }>>()
+const MARK = '.installed'
+/** An install nothing has used for this long is removed to give the disk its space back. */
+const UNUSED_MS = 30 * 24 * 60 * 60 * 1000
+/** An install that failed on this computer's or the network's account is tried again after these waits. */
+const AGAIN_MS = [2_000, 8_000]
+
+/** A finished, whole install of this manifest, if there is one. */
+function installed(root: string, key: string, needed: string[]): string | null {
+  let names: string[] = []
+  try {
+    names = fs.readdirSync(root).filter((n) => n.startsWith(`${key}-`))
+  } catch {
+    return null
+  }
+  for (const n of names) {
+    const dir = path.join(root, n)
+    if (fs.existsSync(path.join(dir, MARK)) && covers(path.join(dir, 'node_modules'), needed)) return dir
+  }
+  return null
+}
+
+/** Best effort: a folder still in use stays, and is tried again another day. */
+function drop(dir: string): void {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true })
+  } catch {
+    /* in use */
+  }
+}
+
+/** Removes installs nobody has used for a month. */
+function pruneInstalls(root: string, now = Date.now()): void {
+  for (const n of fs.readdirSync(root)) {
+    const dir = path.join(root, n)
+    try {
+      if (now - fs.statSync(fs.existsSync(path.join(dir, MARK)) ? path.join(dir, MARK) : dir).mtimeMs > UNUSED_MS) drop(dir)
+    } catch {
+      /* gone already */
+    }
+  }
+}
+
+const wait = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    const t = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => (clearTimeout(t), resolve()), { once: true })
+  })
 
 /**
  * Makes `cwd/node_modules` cover what `cwd/package.json` declares. `cwd` must be
@@ -170,66 +240,85 @@ export async function syncDependencies(o: {
   cacheRoot: string
   signal: AbortSignal
   install?: Installer
+  /** Test seam: the waits before an install that failed on the environment is tried again. */
+  againMs?: readonly number[]
 }): Promise<SyncResult> {
   if (path.resolve(o.cwd) === path.resolve(o.project)) return { ok: true, action: 'none' }
   const manifest = readManifest(o.cwd)
   const needed = declaredPackages(manifest)
   if (!manifest || needed.length === 0 || manifest.workspaces) return { ok: true, action: 'none' }
 
+  const fits = (nm: string): boolean => covers(nm, needed) && matchesLock(nm, o.cwd, needed)
   const nm = path.join(o.cwd, 'node_modules')
-  if (covers(nm, needed)) return { ok: true, action: 'none' }
+  if (fits(nm)) return { ok: true, action: 'none' }
 
   const projectNm = path.join(o.project, 'node_modules')
-  if (covers(projectNm, needed)) {
-    relink(nm, projectNm)
+  if (fits(projectNm)) {
+    linkPackages(nm, projectNm, o.project)
     return { ok: true, action: 'linked-project' }
   }
 
   const key = manifestKey(o.cwd, manifest)
-  const entry = path.join(o.cacheRoot, key)
-  const entryNm = path.join(entry, 'node_modules')
-  const done = path.join(entry, '.installed')
-
-  if (!fs.existsSync(done) || !covers(entryNm, needed)) {
-    // Two copies wanting the same manifest at once install it once.
-    let pending = installing.get(key)
-    if (!pending) {
-      pending = (async (): Promise<SyncResult> => {
-        fs.rmSync(entry, { recursive: true, force: true })
-        fs.mkdirSync(entry, { recursive: true })
-        for (const f of ['package.json', ...LOCKFILES, '.npmrc']) {
-          try {
-            fs.copyFileSync(path.join(o.cwd, f), path.join(entry, f))
-          } catch {
-            /* optional */
-          }
-        }
-        const r = await (o.install ?? npmInstall)(entry, o.signal)
-        if (!r.ok) {
-          fs.rmSync(entry, { recursive: true, force: true })
-          return { ok: false, reason: `Installing the project's dependencies failed:\n${r.output}` }
-        }
-        if (!covers(entryNm, needed)) {
-          const missing = needed.filter((p) => !covers(entryNm, [p]))
-          fs.rmSync(entry, { recursive: true, force: true })
-          return {
-            ok: false,
-            reason: `The install ran without error but these declared packages are still not installed: ${missing.join(', ')}. Check each name and version in package.json (npm view <package> versions lists what exists).`
-          }
-        }
-        fs.writeFileSync(done, new Date().toISOString())
-        return { ok: true, action: 'installed' }
-      })().finally(() => installing.delete(key))
-      installing.set(key, pending)
+  const have = installed(o.cacheRoot, key, needed)
+  if (have) {
+    try {
+      fs.utimesSync(path.join(have, MARK), new Date(), new Date()) // used today: not pruned
+    } catch {
+      /* only the pruning would miss it */
     }
-    const r = await pending
-    if (!r.ok) return r
-    relink(nm, entryNm)
-    return r
+    linkPackages(nm, path.join(have, 'node_modules'))
+    return { ok: true, action: 'cached' }
   }
 
-  relink(nm, entryNm)
-  return { ok: true, action: 'cached' }
+  // Two copies wanting the same manifest at once install it once.
+  let pending = installing.get(key)
+  if (!pending) {
+    pending = installFresh(o, key, needed).finally(() => installing.delete(key))
+    installing.set(key, pending)
+  }
+  const r = await pending
+  if (!r.ok) return r
+  linkPackages(nm, path.join(r.dir!, 'node_modules'))
+  return { ok: true, action: r.action }
+}
+
+/** One new install, in a folder nothing else has ever used. */
+async function installFresh(o: Parameters<typeof syncDependencies>[0], key: string, needed: string[]): Promise<SyncResult & { dir?: string }> {
+  fs.mkdirSync(o.cacheRoot, { recursive: true })
+  pruneInstalls(o.cacheRoot)
+  const waits = o.againMs ?? AGAIN_MS
+  for (let attempt = 0; ; attempt++) {
+    const dir = path.join(o.cacheRoot, `${key}-${crypto.randomBytes(4).toString('hex')}`)
+    fs.mkdirSync(dir)
+    for (const f of ['package.json', ...LOCKFILES, '.npmrc']) {
+      try {
+        fs.copyFileSync(path.join(o.cwd, f), path.join(dir, f))
+      } catch {
+        /* optional */
+      }
+    }
+    const r = await (o.install ?? npmInstall)(dir, o.signal)
+    if (!r.ok) {
+      drop(dir)
+      const environment = environmentFailure(r.output)
+      if (environment && attempt < waits.length && !o.signal.aborted) {
+        await wait(waits[attempt], o.signal)
+        continue
+      }
+      return { ok: false, reason: `Installing the project's dependencies failed:\n${r.output}`, ...(environment ? { environment } : {}) }
+    }
+    const entryNm = path.join(dir, 'node_modules')
+    if (!covers(entryNm, needed)) {
+      const missing = needed.filter((p) => !covers(entryNm, [p]))
+      drop(dir)
+      return {
+        ok: false,
+        reason: `The install ran without error but these declared packages are still not installed: ${missing.join(', ')}. Check each name and version in package.json (npm view <package> versions lists what exists).`
+      }
+    }
+    fs.writeFileSync(path.join(dir, MARK), new Date().toISOString())
+    return { ok: true, action: 'installed', dir }
+  }
 }
 
 /** `three/examples/jsm/x.js` -> `three`; `@scope/pkg/sub` -> `@scope/pkg`. Relative and node: imports are not packages. */

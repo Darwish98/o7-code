@@ -2,7 +2,7 @@
 // off in Settings, Privacy. PRIVACY.md says the same in full.
 
 export interface PrivacySettings {
-  /** At start, ask GitHub whether a newer version is out. GitHub sees the IP address. */
+  /** Ask GitHub whether a newer Agent Ship is out, and npm whether a newer Claude Code or Codex is. They see the IP address. */
   updateChecks: boolean
   /** Give build steps Context7 (Upstash), for current library docs. The agents' doc lookups go to it. */
   docsLookups: boolean

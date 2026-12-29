@@ -1,13 +1,13 @@
 // Runs an approved plan: starts each task once everything it needs has landed,
 // builds independent tasks in parallel, and lands finished ones one at a time.
 // The rules live in shared/plan/planRun.ts; this owns the side effects: engine runs,
-// GitHub, and remembering where things stand across a restart.
+// and remembering where things stand across a restart.
 import { guessesIn, mergeGuesses, withoutGuesses, type Guess } from '../../shared/plan/guesses'
 import fs from 'node:fs'
 import path from 'node:path'
 import { commitPaths } from '../projects/projectSetup'
-import * as prs from './pr'
-import type { Exec, MergeMethod } from './pr'
+import { realExec, type Exec } from './pr'
+import { MONEY, PARALLEL } from '../../../config/limits'
 import { BASE_MOVED, ENGINE_FULL, foldRun, isResumable, RAN_OUT_OF_TIME, type RunEvent } from '../../shared/flows/runs'
 import { buildLandBlueprint, buildQaBlueprint, buildTaskBlueprint, LAND_FLOW, minTaskUsd, PLAN_QA_FLOW, PLAN_TASK_FLOW, PLANNING_DIR } from '../../shared/flows/patterns'
 import type { Blueprint } from '../../shared/flows/schema'
@@ -39,9 +39,9 @@ import {
   QA_MIN_USD,
   recordChecks,
   type AfterBuild,
+  type CrewNote,
   type GoalCheck,
   type SuggestedFix,
-  type LandVia,
   type ModelPick,
   type PlanRunState,
   type QaScores,
@@ -54,13 +54,16 @@ import { DIRECTION_FILE, OVERVIEW_FILE } from '../../shared/plan/planTemplate'
 import { describeRoute, learnFloor, parseQuality, route, type Quality, type TaskKind } from '../../shared/models/router'
 import { ROUNDS } from '../../../config/limits'
 
-const CHECK_POLL_MS = 30_000
 const RETRY_START_MS = 15_000
 /** Times a build that ran out of time is carried on by itself before it waits for Try again. */
 const MAX_CARRY_ON = ROUNDS.carryOn
 /** About three short tasks' worth of plan text: more than that, and they are built apart. */
 const GROUP_TEXT_CHARS = 2_400
 const MAX_LAND_ATTEMPTS = ROUNDS.landAttempts
+/** Times a task that ran out of money is carried on by itself before it waits for the person. Raising the limit starts the count again. */
+const MAX_TOP_UPS = 3
+/** Crew notes a plan keeps. */
+const CREW_NOTES = 12
 
 export interface RunStarter {
   start(a: { limitUsd?: number; projectId: string; projectName: string; projectPath: string; flowSlug: string; blueprint: Blueprint; inputs: Record<string, string> }): Promise<{ ok: true; runId: string } | { ok: false; error: string }>
@@ -69,7 +72,9 @@ export interface RunStarter {
   /** Resolves once a run has fully wound down. */
   whenDone?(runId: string): Promise<void>
   hasRoom(): boolean
-  resume(events: readonly RunEvent[]): Promise<{ ok: true; runId: string } | { ok: false; error: string }>
+  /** Moves a live run's spending limit. */
+  setLimit?(runId: string, usd: number): boolean
+  resume(events: readonly RunEvent[], limitUsd?: number): Promise<{ ok: true; runId: string } | { ok: false; error: string }>
 }
 
 export interface PlanProject {
@@ -84,12 +89,12 @@ export interface PlanRunnerDeps {
   project(id: string): PlanProject | undefined
   readEvents(runId: string): RunEvent[]
   emit(state: PlanRunState): void
-  recordPr?(rec: prs.PrRecord): void
   exec?: Exec
+  /** Whether the branch is already part of the base: landed, whoever did it. */
+  isIn?: (projectPath: string, base: string, branch: string) => Promise<boolean>
   now?: () => number
   /** Off in tests, which drive the checks by hand. */
   timers?: boolean
-  pollMs?: number
   /**
    * When the company that builds (Claude, or the one chosen in Settings, Models) can work again, while its usage
    * limit is used up. Nothing new starts until then; steps of another company wait for their own reset by themselves.
@@ -106,7 +111,6 @@ export interface StartPlan {
   planFile: string
   base: string
   test: string
-  landVia: LandVia
   parallel: number
   limitUsd: number
   /** What to spend for. Absent: balanced. */
@@ -118,9 +122,6 @@ export interface StartPlan {
   /** How much the person hands over: Hands-off, Guided or Hands-on. */
   mode?: RunMode
 }
-
-/** A pull request whose merged result passed, whose next step depends on GitHub. */
-const awaitsGitHub = (t: TaskRun): boolean => t.prNumber != null && Boolean(t.provenSha) && (t.status === 'landing' || t.status === 'attention')
 
 /**
  * The front of a chain whose tasks are small enough to share a session. Measured savings came from small
@@ -167,6 +168,18 @@ export function landMessage(run: PlanRunState, task: TaskRun): string {
   return `Land task ${group.map((t) => t.id).join(', ')}: ${task.title}\n\n${TASK_TRAILER}: ${group.map((t) => t.id).join(', ')}`
 }
 
+/** What a task was for and what its builder said it did, for whoever has to combine it with other work. */
+function aboutTask(run: PlanRunState, task: TaskRun): string {
+  return [task, ...run.tasks.filter((t) => t.groupOf === task.key)].map((t) => `Task ${t.id}: ${t.title}`).join('\n') + (task.summary ? `\nIts builder said: ${task.summary}` : '')
+}
+
+/** Who else is building right now, so nobody builds the same helper twice or rearranges what another is standing on. */
+function besideYou(run: PlanRunState, starting: readonly { chain: string[] }[]): string {
+  const ids = new Set(starting.flatMap((s) => s.chain))
+  const others = run.tasks.filter((t) => t.status === 'running' || t.status === 'landing' || ids.has(t.id))
+  return others.length ? `\n\nBeing built or landing right now by others (leave these to them):\n${others.map((t) => `- ${t.id}. ${t.title}`).join('\n')}` : ''
+}
+
 function briefOf(plan: string, group: PlanTask[]): string {
   if (group.length === 1) return taskBrief(plan, group[0].id)
   return [
@@ -176,15 +189,27 @@ function briefOf(plan: string, group: PlanTask[]): string {
   ].join('\n')
 }
 
+/** A run saved while plans could still land through pull requests: it pauses, and says what Continue does now. */
+function withoutPullRequests(saved: PlanRunState): PlanRunState {
+  const { landVia, ...run } = saved as PlanRunState & { landVia?: string }
+  if (landVia !== 'pr' || run.status === 'finished') return run
+  return {
+    ...run,
+    status: 'stopped',
+    note: `Plans no longer go through pull requests. Continue lands the rest on ${run.base} on this computer.`,
+    // What waited for GitHub is tried again by hand; its branch is kept, so it only lands.
+    tasks: run.tasks.map((t) => ((t.status as string) === 'attention' ? { ...t, status: 'failed' as const } : t))
+  }
+}
+
 export class PlanRunner {
   private readonly runs = new Map<string, PlanRunState>()
   private readonly queue = new Map<string, Promise<void>>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
-  private readonly checking = new Set<string>()
   private readonly exec: Exec
 
   constructor(private readonly deps: PlanRunnerDeps) {
-    this.exec = deps.exec ?? prs.realExec
+    this.exec = deps.exec ?? realExec
     fs.mkdirSync(deps.dir, { recursive: true })
     this.load()
   }
@@ -284,18 +309,9 @@ export class PlanRunner {
     if (cycle) return { ok: false, error: `These tasks wait for each other: ${cycle.join(' → ')}. Change one so the loop is broken.` }
     if (o.test.length > 1000 || /[\r\n]/.test(o.test) || !o.test.trim()) return { ok: false, error: 'The test command must be a single line.' }
 
-    let base = o.base
-    let mergeMethods: MergeMethod[] | undefined
-    if (o.landVia === 'pr') {
-      const access = await prs.githubAccess(project.path, this.exec)
-      if (!access.ok) return { ok: false, error: access.reason }
-      // GitHub knows which branch is the default; the local guess may not.
-      base = access.defaultBranch || base
-      mergeMethods = access.methods
-    }
     const head = await this.exec('git', ['rev-parse', '--abbrev-ref', 'HEAD'], project.path)
     if (head.code !== 0) return { ok: false, error: 'This project has no commits yet.' }
-    if (head.stdout.trim() !== base) return { ok: false, error: `Switch this project to ${base} first: tasks branch from it, and it is on ${head.stdout.trim()}.` }
+    if (head.stdout.trim() !== o.base) return { ok: false, error: `Switch this project to ${o.base} first: tasks branch from it, and it is on ${head.stdout.trim()}.` }
     // Builders work from the commit, not from these files on disk.
     if (tidy !== text) fs.writeFileSync(file, tidy)
     // planning/ also holds what the interview wrote; a legacy plan sits outside it.
@@ -303,7 +319,7 @@ export class PlanRunner {
     const committed = await commitPaths(project.path, paths, 'Plan approved', this.exec)
     if (!committed.ok) return { ok: false, error: `Could not commit the plan: ${committed.error}` }
 
-    const state = { ...initialRun(tasks, { ...o, quality: parseQuality(o.quality), base, parallel: Math.min(3, Math.max(1, Math.round(o.parallel))) }, this.now()), mergeMethods }
+    const state = initialRun(tasks, { ...o, quality: parseQuality(o.quality), parallel: Math.min(PARALLEL.liveRuns, Math.max(1, Math.round(o.parallel))) }, this.now())
     this.put(state)
     await this.pump(o.projectId)
     return { ok: true, state: this.runs.get(o.projectId)! }
@@ -348,10 +364,9 @@ export class PlanRunner {
     if (!run || run.status === 'finished') return
     let next: PlanRunState = { ...run, status: 'running', note: undefined, needsMoney: false }
     if (limitUsd !== undefined && Number.isFinite(limitUsd) && limitUsd > run.limitUsd) next = { ...next, limitUsd }
+    // More money: whatever ran out of it gets as many goes again (step picks each up where it stopped).
+    if (next.limitUsd > run.limitUsd) next = { ...next, tasks: next.tasks.map((t) => (t.topUps ? { ...t, topUps: 0 } : t)) }
     const tasks = this.readTasks(next)
-    if (next.limitUsd > run.limitUsd || next.limitUsd <= 0) {
-      for (const t of next.tasks) if (t.outOfMoney && t.status === 'failed') next = retryTask(next, tasks, t.key)
-    }
     // A task that stopped only because Claude's usage limit was reached was never wrong: it goes again.
     for (const t of next.tasks) if (t.status === 'failed' && hitUsageLimit(t)) next = retryTask(next, tasks, t.key)
     if (next.qa?.status === 'running' && next.qa.runId) {
@@ -385,8 +400,8 @@ export class PlanRunner {
     if (!run) return
     // A build that was cut off (out of time) still has its work and its session: carry on from there, not from zero.
     const lead = run.tasks.find((t) => t.key === (run.tasks.find((x) => x.key === key)?.groupOf ?? key))
-    if (lead?.status === 'failed' && lead.runId && !lead.branch && (await this.pickUp(lead.runId))) {
-      this.put({ ...this.patch(this.runs.get(projectId)!, lead.key, { status: 'running', reason: undefined, timeouts: 0 }), status: 'running', note: undefined })
+    if (lead?.status === 'failed' && lead.runId && !lead.branch && (await this.pickUp(lead.runId, this.shareOf(run)))) {
+      this.put({ ...this.patch(this.runs.get(projectId)!, lead.key, { status: 'running', reason: undefined, timeouts: 0, outOfMoney: undefined }), status: 'running', note: undefined })
       await this.pump(projectId)
       return
     }
@@ -394,12 +409,123 @@ export class PlanRunner {
     await this.pump(projectId)
   }
 
-  /** Continues a build that stopped partway, in the same run, branch and session. False when it cannot be. */
-  private async pickUp(runId: string): Promise<boolean> {
+  /** Continues a build that stopped partway, in the same run, branch and session. `moreUsd`: what it may spend from here, if money stopped it. False when it cannot be. */
+  private async pickUp(runId: string, moreUsd = 0): Promise<boolean> {
     await this.deps.engine.whenDone?.(runId)
     const events = this.deps.readEvents(runId)
-    if (!isResumable(foldRun(events)?.status ?? 'failed')) return false
-    return (await this.deps.engine.resume(events)).ok
+    const view = foldRun(events)
+    if (!view) return false
+    if (view.status === 'budget') return moreUsd >= MONEY.minTopUpUsd && (await this.deps.engine.resume(events, view.spentUsd + moreUsd)).ok
+    return isResumable(view.status) && (await this.deps.engine.resume(events, view.spentUsd + moreUsd)).ok
+  }
+
+  /** What one more build may spend: an equal part of what is left, for each that is running and this one. A plan with no limit gives a task's usual amount. */
+  private shareOf(run: PlanRunState): number {
+    if (run.limitUsd <= 0) return MONEY.defaultRunLimitUsd
+    const running = run.tasks.filter((t) => t.status === 'running' && isLead(t)).length
+    return Math.max(0, run.limitUsd - spentOf(run)) / (running + 1)
+  }
+
+  /**
+   * A run of the plan has used its part of the limit and has work left: more of what the plan has, without taking what
+   * the other running builds were promised. Zero when there is nothing to give; the run then stops, and its work is kept.
+   */
+  moreMoney(runId: string, needUsd: number): number {
+    const run = this.findRun(runId)?.run ?? this.findLook(runId)
+    if (!run) return 0
+    if (run.limitUsd <= 0) return needUsd
+    const left = run.limitUsd - spentOf(run)
+    const live = run.tasks.filter((t) => t.status === 'running' && isLead(t) && t.runId)
+    const held = (id: string): number => {
+      const v = foldRun(this.deps.readEvents(id))
+      return v ? Math.max(0, v.ceilingUsd - v.spentUsd) : 0
+    }
+    // Another build's unspent part counts as taken, up to an equal share: one given the whole limit early does not starve the rest.
+    const fair = left / Math.max(1, live.length)
+    const taken = live.reduce((n, t) => n + (t.runId === runId ? 0 : Math.min(held(t.runId!), fair)), held(runId))
+    return Math.max(0, Math.min(needUsd, left - taken))
+  }
+
+  /**
+   * Changes what the whole plan may spend, whenever: building, stopped or out of money. More is there at once for
+   * whatever needs it, and what had stopped for money carries on. Less holds from each agent's next step.
+   */
+  async setLimit(projectId: string, usd: number): Promise<{ ok: true } | { ok: false; error: string }> {
+    const run = this.runs.get(projectId)
+    if (!run) return { ok: false, error: 'This project has no plan run.' }
+    if (!Number.isFinite(usd) || usd < MONEY.minRunLimitUsd) return { ok: false, error: 'Give a limit in dollars.' }
+    const spent = spentOf(run)
+    if (usd < spent) return { ok: false, error: `$${spent.toFixed(2)} is already spent, so the limit cannot be lower than that.` }
+    const more = usd > run.limitUsd
+    // What waits only for money is waiting no longer. A plan the person stopped stays stopped.
+    this.put({ ...run, limitUsd: usd, ...(more && run.status === 'budget' ? { status: 'running' as const, needsMoney: false } : {}), tasks: more ? run.tasks.map((t) => (t.topUps ? { ...t, topUps: 0 } : t)) : run.tasks })
+    if (!more) {
+      const live = run.tasks.filter((t) => t.status === 'running' && isLead(t) && t.runId)
+      for (const t of live) {
+        const v = foldRun(this.deps.readEvents(t.runId!))
+        const cap = v ? v.spentUsd + (usd - spent) / live.length : 0
+        if (v && cap < v.ceilingUsd) this.deps.engine.setLimit?.(t.runId!, Math.max(MONEY.minRunLimitUsd, cap))
+      }
+    }
+    await this.pump(projectId)
+    return { ok: true }
+  }
+
+  /**
+   * Work can land without the plan: by hand from the Board, or merged in a terminal. A task whose branch is already in
+   * the base is done, whatever became of the plan's own try. `start` false: only note it, and leave building to the person.
+   */
+  async noticeLanded(projectId: string, start = true): Promise<void> {
+    const project = this.deps.project(projectId)
+    const run = this.runs.get(projectId)
+    if (!project || !run) return
+    const landed = await this.landedAnyway(project, run)
+    if (!landed.size) return
+    const settled = this.markLanded(projectId, landed)
+    const status = overallStatus(settled)
+    this.put({ ...settled, status: status === 'running' && !start ? 'interrupted' : status })
+    if (start) await this.pump(projectId)
+  }
+
+  /** The failed tasks whose branch is in the base after all: shipped by hand, or while the app was closed. */
+  private async landedAnyway(project: PlanProject, run: PlanRunState): Promise<Set<string>> {
+    const landed = new Set<string>()
+    if (!this.deps.isIn) return landed
+    for (const t of run.tasks) {
+      if (t.status !== 'failed' || !isLead(t) || !t.branch) continue
+      if (await this.deps.isIn(project.path, run.base, t.branch).catch(() => false)) landed.add(t.key)
+    }
+    return landed
+  }
+
+  /** Marks them on the run as it is now, not as it was before git was asked: a task may have finished in between. */
+  private markLanded(projectId: string, landed: ReadonlySet<string>): PlanRunState {
+    const now = this.runs.get(projectId)!
+    const tasks = now.tasks.map((t) => (landed.has(t.key) && t.status === 'failed' ? { ...t, status: 'landed' as const, landRunId: undefined, reason: undefined, outOfMoney: undefined } : t))
+    return settle({ ...now, tasks }, this.readTasks(now))
+  }
+
+  /** What ran out of money goes on where it stopped, once there is some again: the limit was raised, or another task needed less. */
+  private async topUp(projectId: string): Promise<void> {
+    for (const t of this.runs.get(projectId)!.tasks) {
+      const run = this.runs.get(projectId)!
+      if (run.status !== 'running') return
+      if (t.status !== 'failed' || !t.outOfMoney || !isLead(t)) continue
+      const share = this.shareOf(run)
+      if (share < 2 * MONEY.minTopUpUsd || (t.topUps ?? 0) >= MAX_TOP_UPS) continue
+      const topUps = (t.topUps ?? 0) + 1
+      if (!t.branch && t.runId && (await this.pickUp(t.runId, share))) this.put(this.patch(this.runs.get(projectId)!, t.key, { status: 'running', outOfMoney: undefined, reason: undefined, topUps }))
+      else {
+        const again = retryTask(this.runs.get(projectId)!, this.readTasks(run), t.key)
+        this.put(this.patch(again, t.key, { topUps }))
+      }
+    }
+  }
+
+  /** Something the running agents told each other, for the plan to show. */
+  addCrewNote(projectId: string, note: CrewNote): void {
+    const run = this.runs.get(projectId)
+    if (run) this.put({ ...run, crew: [...(run.crew ?? []), note].slice(-CREW_NOTES) })
   }
 
   /** The build ran out of time: carry it on by itself a couple of times, then leave it for Try again (which also carries on). */
@@ -424,7 +550,11 @@ export class PlanRunner {
     const goalLook = this.findGoalLook(e.runId)
     if (goalLook) return this.onGoalLookEvent(goalLook, e)
     const hit = this.findRun(e.runId)
-    if (!hit) return
+    if (!hit) {
+      // Landed by hand: it may be one of a plan's tasks.
+      if (e.type === 'run.finished' && e.status === 'passed') for (const r of this.runs.values()) if (r.tasks.some((t) => t.status === 'failed' && t.branch)) void this.noticeLanded(r.projectId, r.status === 'running' || r.status === 'blocked')
+      return
+    }
     const { run, task, role } = hit
     if (e.type === 'node.finished' || e.type === 'gate.result') {
       const usd = e.costUsd ?? 0
@@ -469,7 +599,10 @@ export class PlanRunner {
     } else if (e.status === 'interrupted') {
       this.put({ ...run, status: 'interrupted' })
     } else if (e.status === 'budget') {
-      this.put(this.patch(run, task.key, { status: 'failed', outOfMoney: true, reason: `Ran out of its share of the work limit. Raise the limit and Continue to try it again. ${e.reason}` }))
+      const v = foldRun(this.deps.readEvents(e.runId))
+      // It had money left and still needed far more than its kind of task does: a person should look before more goes in.
+      if (v && v.ceilingUsd - v.spentUsd > MONEY.minTopUpUsd) this.put(this.patch(run, task.key, { status: 'failed', reason: `Used $${v.spentUsd.toFixed(2)}, twice what a task like this gets, and is not done. Try again carries on where it stopped.` }))
+      else this.put(this.patch(run, task.key, { status: 'failed', outOfMoney: true, reason: 'The plan’s limit is used up. Raise it and this carries on where it stopped.' }))
     } else {
       this.put(this.patch(run, task.key, { status: 'failed', reason: e.reason }))
     }
@@ -478,28 +611,12 @@ export class PlanRunner {
   private landingFinished(run: PlanRunState, task: TaskRun, e: Extract<RunEvent, { type: 'run.finished' }>): void {
     const passed = e.status === 'passed'
     if (e.status === 'interrupted') return this.put({ ...run, status: 'interrupted' })
-    if (run.landVia === 'pr') {
-      if (passed) void this.proved(run.projectId, task.key)
-      else this.put(this.patch(run, task.key, { status: 'failed', landRunId: undefined, reason: `The merged result did not pass: ${e.reason}` }))
-      return
-    }
     if (passed) return this.put(this.patch(run, task.key, { status: 'landed', landRunId: undefined, reason: undefined }))
     // The base moved under it, which is what happens with several landing: try again on the new base.
     if (e.reason.includes(BASE_MOVED) && task.landAttempts < MAX_LAND_ATTEMPTS) {
       return this.put(this.patch(run, task.key, { landRunId: undefined, landAttempts: task.landAttempts + 1 }))
     }
-    this.put(this.patch(run, task.key, { status: 'failed', landRunId: undefined, reason: e.reason }))
-  }
-
-  /** Records which commit passed, then moves on. Whatever is on the branch later has to match it. */
-  private async proved(projectId: string, key: string): Promise<void> {
-    const project = this.deps.project(projectId)
-    const task = this.runs.get(projectId)?.tasks.find((t) => t.key === key)
-    if (!project || !task) return
-    const sha = await this.exec('git', ['rev-parse', `refs/heads/${task.branch}`], project.path)
-    if (sha.code !== 0) return this.update(projectId, key, { status: 'failed', landRunId: undefined, reason: 'The branch that was tested is gone.' })
-    this.update(projectId, key, { landRunId: undefined, provenSha: sha.stdout.trim() })
-    await this.prCheck(projectId, key)
+    this.put(this.patch(run, task.key, { status: 'failed', landRunId: undefined, reason: e.reason, ...(e.status === 'budget' ? { outOfMoney: true } : {}) }))
   }
 
   /** One pass at a time per project: runs started here feed events back in here. */
@@ -520,6 +637,12 @@ export class PlanRunner {
     run = syncPlan(run, tasks)
     if (run.status === 'blocked') run = { ...run, status: 'running' }
     this.runs.set(projectId, run)
+    if (run.status === 'running') {
+      const landed = await this.landedAnyway(project, run)
+      if (landed.size) this.runs.set(projectId, this.markLanded(projectId, landed))
+      await this.topUp(projectId)
+      run = this.runs.get(projectId)!
+    }
 
     let left = run.limitUsd - spentOf(run)
     run = { ...run, needsMoney: false }
@@ -528,21 +651,26 @@ export class PlanRunner {
     if (outUntil !== null) this.later(projectId, Math.max(1000, outUntil - (this.deps.now?.() ?? Date.now())))
     else if (left > MIN_START_USD || run.limitUsd <= 0) {
       const ready = readyToStart(run, tasks)
-      // Whatever is left is shared, so tasks in parallel cannot together pass the limit.
-      const share = left / (ready.length + run.tasks.filter((t) => t.status === 'running' && isLead(t)).length || 1)
-      const taken = new Set<string>()
       const byId = new Map(tasks.map((x) => [x.id, x]))
       const text = ready.length ? fs.readFileSync(path.join(project.path, run.planFile), 'utf8') : ''
       const dependents = dependentsOf(tasks)
       const web = looksLikeWebApp(project.path)
+      // Which tasks go together, before any money is given out. A short chain, or tasks in one part of the app, are built
+      // in one session: later ones reuse what the first one read and cached. The first usable version gets its own.
+      const taken = new Set(ready.map((t) => t.id))
+      const sessions: { t: TaskRun; plan: PlanTask; chain: string[] }[] = []
       for (const t of ready) {
         const plan = byId.get(t.id)
-        if (!plan || taken.has(t.id)) continue
-        // A short chain is built in one session: later tasks reuse what the first one read and cached.
-        // The first usable version is never grouped: it gets a session of its own.
+        if (!plan) continue
         const alone = process.env.AGENT_SHIP_GROUP_TASKS === '0' || kindOf(plan) === 'slice'
-        const chain = alone ? [t.id] : smallEnough(text, chainFrom(run, tasks, t.id)).filter((id, i) => i === 0 || kindOf(byId.get(id)!) !== 'slice')
+        const chain = alone ? [t.id] : smallEnough(text, chainFrom(run, tasks, t.id, undefined, [...taken])).filter((id, i) => i === 0 || kindOf(byId.get(id)!) !== 'slice')
         for (const id of chain) taken.add(id)
+        sessions.push({ t, plan, chain })
+      }
+      // Whatever is left is shared by every task about to start, so sessions in parallel cannot together pass the limit
+      // and none takes another's part.
+      const share = left / (sessions.reduce((n, s) => n + s.chain.length, 0) + run.tasks.filter((t) => t.status === 'running' && isLead(t)).length || 1)
+      for (const { t, plan, chain } of sessions) {
         const group = chain.map((id) => byId.get(id)!)
         const kind = heaviest(group.map(kindOf))
         const size = groupSize(group.map(sizeOf))
@@ -557,7 +685,6 @@ export class PlanRunner {
         const need = Math.max(minTaskUsd(kind, chain.length), startCostUsd(group, tasks, run))
         const limitUsd = run.limitUsd > 0 ? Math.min(left, Math.max(share * chain.length, need)) : undefined
         if (limitUsd !== undefined && limitUsd < need) {
-          for (const id of chain) taken.delete(id)
           run = { ...run, needsMoney: true }
           this.runs.set(projectId, run)
           continue
@@ -570,7 +697,7 @@ export class PlanRunner {
           flowSlug: PLAN_TASK_FLOW,
           blueprint: buildTaskBlueprint(opts),
           limitUsd,
-          inputs: { plan: run.planFile, base: run.base, test: run.test, task: briefOf(text, group), handoff: handoffFor(run, plan) || 'None: this task builds on nothing earlier.', ids: group.map((t) => t.id).join(',') }
+          inputs: { plan: run.planFile, base: run.base, test: run.test, task: briefOf(text, group), handoff: (handoffFor(run, plan) || 'None: this task builds on nothing earlier.') + besideYou(run, sessions.filter((s) => s.t.key !== t.key)), ids: group.map((t) => t.id).join(',') }
         })
         run = this.runs.get(projectId)!
         if (r.ok) {
@@ -602,7 +729,6 @@ export class PlanRunner {
       await this.startLook(project, run)
       run = this.runs.get(projectId)!
     }
-    if (run.tasks.some(awaitsGitHub)) this.later(projectId, this.deps.pollMs ?? CHECK_POLL_MS, true)
 
     run = settle(run, tasks)
     this.put({ ...run, status: overallStatus(run) })
@@ -818,7 +944,9 @@ export class PlanRunner {
     let prev: string | null = null
     // In a chain, so one round's polish is built in order and each sees the last.
     for (const t of fixes) {
-      const added = addTask(text, t.title, t.doneWhen, prev ? [prev] : [], { detail: t.detail, inApp: t.inApp, ...polishLabel(t.kind, t.size), polishRound: run.qa?.round || 1, covers: t.goal ? [t.goal] : [] })
+      // The first of them follows what it fixes: the last built task of its goal.
+      const last = prev ?? (t.goal ? parsePlan(text).filter((x) => x.done && x.covers?.includes(t.goal!)).at(-1)?.id : undefined)
+      const added = addTask(text, t.title, t.doneWhen, last ? [last] : [], { detail: t.detail, inApp: t.inApp, ...polishLabel(t.kind, t.size), polishRound: run.qa?.round || 1, covers: t.goal ? [t.goal] : [] })
       text = added.text
       prev = added.id
     }
@@ -829,120 +957,19 @@ export class PlanRunner {
 
   private async startLanding(project: PlanProject, run: PlanRunState, task: TaskRun): Promise<void> {
     if (!task.branch) return this.update(project.id, task.key, { status: 'failed', reason: 'Nothing to land.' })
-    if (run.landVia === 'pr') {
-      // No room for the proof yet: nothing to gain from asking GitHub again until there is.
-      if (!this.deps.engine.hasRoom()) return this.later(project.id, RETRY_START_MS)
-      // Someone may have merged it on GitHub while its proof was waiting.
-      const known = task.prNumber != null ? await prs.prStatus(project.path, task.prNumber, this.exec) : null
-      if (known?.state === 'MERGED') return this.afterMerge(project, project.id, task.key, task, 'merge')
-      if (!(await this.openPr(project, run, task))) return
-    }
     const r = await this.deps.engine.start({
       projectId: project.id,
       projectName: project.name,
       projectPath: project.path,
       flowSlug: LAND_FLOW,
-      // Through a pull request this only proves the merged result; GitHub does the merge.
-      blueprint: buildLandBlueprint({ branch: task.branch, base: run.base, testCommand: run.test, resolveConflicts: run.landVia === 'local', proveOnly: run.landVia === 'pr', message: landMessage(run, task) }),
+      blueprint: buildLandBlueprint({ branch: task.branch, base: run.base, testCommand: run.test, resolveConflicts: true, message: landMessage(run, task), about: aboutTask(run, task) }),
+      // Merging and testing are free; only conflicts and repairs cost, and they come out of the plan's limit.
+      limitUsd: run.limitUsd > 0 ? Math.max(MONEY.minRunLimitUsd, run.limitUsd - spentOf(run)) : undefined,
       inputs: { branch: task.branch }
     })
     if (r.ok) this.update(project.id, task.key, { landRunId: r.runId })
     else if (r.error === ENGINE_FULL) this.later(project.id, RETRY_START_MS)
     else this.update(project.id, task.key, { status: 'failed', reason: r.error })
-  }
-
-  private async openPr(project: PlanProject, run: PlanRunState, task: TaskRun): Promise<boolean> {
-    const synced = await prs.syncBase(project.path, run.base, this.exec)
-    if (!synced.ok) {
-      this.update(project.id, task.key, { status: 'attention', reason: synced.error })
-      return false
-    }
-    const opened = await prs.openPullRequest({ cwd: project.path, branch: task.branch!, base: run.base, title: task.title.slice(0, 200), body: this.prBody(run, task) }, this.exec)
-    if (!opened.ok) {
-      this.update(project.id, task.key, { status: 'attention', reason: opened.error })
-      return false
-    }
-    this.deps.recordPr?.({ projectId: project.id, branch: task.branch!, url: opened.url, number: opened.number, at: this.now() })
-    this.update(project.id, task.key, { prUrl: opened.url, prNumber: opened.number, reason: undefined, provenBase: await prs.syncedTip(project.path, run.base, this.exec) })
-    return true
-  }
-
-  private prBody(run: PlanRunState, task: TaskRun): string {
-    return [
-      `Task ${task.id} of the plan in \`${run.planFile}\`.`,
-      '',
-      task.summary ?? '',
-      '',
-      `**Checked by Agent Ship:** \`${run.test}\` passed on this branch, and an independent review accepted it. The merged result is tested before this merges.`,
-      `**Cost so far:** $${task.costUsd.toFixed(2)}`
-    ].join('\n')
-  }
-
-  /** Where a pull request stands, and the next thing it can do. Safe to call repeatedly. */
-  async prCheck(projectId: string, key: string): Promise<void> {
-    // The poll and a finishing proof can both get here: one look at a time, or it merges twice.
-    const id = `${projectId}:${key}`
-    if (this.checking.has(id)) return
-    this.checking.add(id)
-    try {
-      await this.checkPr(projectId, key)
-    } finally {
-      this.checking.delete(id)
-    }
-    // Whatever it found, something still waiting on GitHub gets looked at again.
-    if (this.runs.get(projectId)?.tasks.some(awaitsGitHub)) this.later(projectId, this.deps.pollMs ?? CHECK_POLL_MS, true)
-  }
-
-  private async checkPr(projectId: string, key: string): Promise<void> {
-    const run = this.runs.get(projectId)
-    const task = run?.tasks.find((t) => t.key === key)
-    const project = this.deps.project(projectId)
-    // Nothing to decide until its merged result has passed.
-    if (!run || !task || !project || task.prNumber == null || !task.provenSha || run.status === 'stopped') return
-    const number = task.prNumber
-    const status = await prs.prStatus(project.path, number, this.exec)
-    const set = (patch: Partial<TaskRun>): void => this.update(projectId, key, patch)
-    if (!status) return set({ landRunId: undefined })
-    if (status.state === 'MERGED') return this.afterMerge(project, projectId, key, task, 'merge')
-    if (status.state === 'CLOSED') return set({ status: 'failed', landRunId: undefined, prNumber: undefined, prUrl: undefined, provenSha: undefined, reason: 'The pull request was closed on GitHub.' })
-    if (status.checks === 'failed') return set({ status: 'attention', landRunId: undefined, reason: 'GitHub checks failed on the pull request.' })
-    if (status.checks === 'pending') return set({ status: 'landing', landRunId: undefined, reason: 'Waiting for GitHub checks' })
-
-    // Only the exact commit whose merged result passed. Anything else has not been proven.
-    if (task.provenSha !== status.headSha) {
-      return set({ status: 'attention', landRunId: undefined, reason: 'The pull request changed after it was tested, so it was not merged.' })
-    }
-    // Posted once: a later check of the same pull request has nothing new to say.
-    if (task.review) {
-      await prs.commentOnPr(project.path, number, `**Independent review (Agent Ship):** ${task.review}`, this.exec)
-      set({ review: undefined })
-    }
-    // Another task merged since this one's result was tested: that combination has not been.
-    const prove = (): void => {
-      set({ status: 'landing', landRunId: undefined, provenSha: undefined, provenBase: undefined, reason: 'Testing again: the base branch moved' })
-      void this.pump(projectId)
-    }
-    // Not knowing where it is, on either side, is not the same as it not having moved.
-    const tip = await prs.remoteTip(project.path, run.base, this.exec)
-    if (!tip || !task.provenBase) return set({ reason: 'Could not reach GitHub to check the base branch. Trying again.' })
-    if (tip !== task.provenBase) return prove()
-    const merged = await prs.mergePr(project.path, number, status.headSha, run.mergeMethods ?? [], this.exec)
-    if (merged.ok) return this.afterMerge(project, projectId, key, task, merged.method)
-    // Refused for any reason: if the base moved meanwhile, that is the thing to act on, whatever GitHub's wording.
-    if ((await prs.remoteTip(project.path, run.base, this.exec)) !== tip) return prove()
-    set({ status: 'attention', landRunId: undefined, reason: prs.mergeBlockedReason(status, merged.error) })
-  }
-
-  private async afterMerge(project: PlanProject, projectId: string, key: string, task: TaskRun, method: MergeMethod): Promise<void> {
-    const set = (patch: Partial<TaskRun>): void => this.update(projectId, key, patch)
-    const run = this.runs.get(projectId)!
-    const synced = await prs.syncBase(project.path, run.base, this.exec)
-    if (!synced.ok) return set({ status: 'attention', landRunId: undefined, reason: `Merged on GitHub, but your copy is behind. ${synced.error}` })
-    // A squash or rebase leaves the branch unconnected, so it would look unmerged forever.
-    if (method !== 'merge' && task.branch) await this.exec('git', ['branch', '-D', task.branch], project.path)
-    set({ status: 'landed', landRunId: undefined, reason: undefined })
-    // Not awaited: this can be called from inside a pass, which the next one queues behind.
-    void this.pump(projectId)
   }
 
   private readTasks(run: PlanRunState): PlanTask[] {
@@ -973,14 +1000,12 @@ export class PlanRunner {
     return { ...run, tasks: run.tasks.map((t) => (t.key === key ? { ...t, ...p } : t)) }
   }
 
-  private later(projectId: string, ms: number, checks = false): void {
+  private later(projectId: string, ms: number): void {
     if (this.deps.timers === false || this.timers.has(projectId)) return
     this.timers.set(
       projectId,
       setTimeout(() => {
         this.timers.delete(projectId)
-        const run = this.runs.get(projectId)
-        if (checks && run) for (const t of run.tasks.filter(awaitsGitHub)) void this.prCheck(projectId, t.key)
         void this.pump(projectId)
       }, ms)
     )
@@ -1036,7 +1061,7 @@ export class PlanRunner {
       try {
         const s = JSON.parse(fs.readFileSync(path.join(this.deps.dir, name), 'utf8')) as PlanRunState
         if (!s.projectId || !Array.isArray(s.tasks)) continue
-        this.runs.set(s.projectId, s.status === 'running' ? { ...s, status: 'interrupted' } : s)
+        this.runs.set(s.projectId, withoutPullRequests(s.status === 'running' ? { ...s, status: 'interrupted' } : s))
       } catch {
         /* an unreadable record is skipped, not fatal */
       }

@@ -100,6 +100,14 @@ const gateConfig = z.object({
    *  (`--passWithNoTests`, "No test files found"). A gate that verifies nothing
    *  is not a gate. Unset means off: a project may deliberately have no tests. */
   requireTests: z.boolean().optional(),
+  /**
+   * check = command: a failure is only believed when it is real. One test command at a time per project, a failure is
+   * run once more (a test that passes the second time was flaky), and a merged result that fails is compared with the
+   * base branch on its own.
+   */
+  steady: z.boolean().optional(),
+  /** check = command: first bring the branch up to date with this one (may be `{{base}}`). Conflicts go to the step that built it. */
+  freshBase: z.string().max(200).optional(),
   /** Used when check = plan: the plan file whose `- [ ]` / `- [x]` items are counted (a
    *  repo-relative path, may be `{{plan}}`). Passes when none is left unticked. No agent, no cost. */
   planFile: z.string().max(500).optional(),
@@ -133,7 +141,9 @@ const mergeConfig = z.object({
   /** Brief for the agent that lands the branches and resolves conflicts. */
   resolverPrompt: z.string().max(20_000).default(''),
   /** The merge commit's message. Plan tasks put their number in it, so any line of code can be traced to its task. */
-  message: z.string().max(2000).optional()
+  message: z.string().max(2000).optional(),
+  /** What the work is for, told to an agent that has to settle conflicts with it. */
+  about: z.string().max(4000).optional()
 })
 
 const landConfig = z.object({

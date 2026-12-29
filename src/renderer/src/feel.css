@@ -1,0 +1,304 @@
+/* How everything moves and answers a touch, in one place and last in the cascade, so no screen feels different.
+   One spring for whatever a person sets in motion, one quick fade for the rest, and nothing at all for people who
+   asked their computer for less motion. */
+:root {
+  /* A spring: quick off the mark, a few percent past, then still. */
+  --spring: linear(0, 0.009, 0.037 2.1%, 0.151 4.6%, 0.609 12.4%, 0.805 16.7%, 0.945 21.3%, 0.994 23.8%, 1.031 26.6%, 1.054 29.8%, 1.062 33.4%, 1.053 39.2%, 1.014 52.6%, 1.001 63.6%, 0.998 100%);
+  --press: 0.45s var(--spring);
+  --glide: 0.5s var(--spring);
+  --ease-ui: var(--spring);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Whatever can be pressed gives a little under the finger, at once, and springs back when let go. */
+button,
+summary,
+[role='button'],
+label:has(> input[type='radio']),
+label:has(> input[type='checkbox']) {
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    opacity 0.15s ease,
+    scale var(--press);
+}
+
+button:active:not(:disabled) {
+  scale: var(--give, 0.96);
+  transition-duration: 0.06s;
+}
+
+/* The larger a thing is, the less it gives. */
+.gc-text,
+.gb-lane-more,
+.sw-row,
+.fl-proj,
+.live-row,
+.iv-option,
+.wc,
+.fl-card {
+  --give: 0.985;
+}
+
+/* A switch: the chosen part is a raised tile that slides to wherever it is chosen. */
+.fl-view,
+.pm-seg,
+.mind-views,
+.ps-tabs,
+.adv-seg {
+  position: relative;
+  display: inline-flex;
+  gap: 0;
+  padding: 3px;
+  background: var(--track);
+  border: 0;
+  border-radius: 11px;
+  isolation: isolate;
+  anchor-scope: --chosen;
+}
+
+.fl-view > button,
+.pm-seg > button,
+.mind-views > button,
+.ps-tabs > button,
+.adv-seg > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 13px;
+  font: inherit;
+  font-size: var(--t-body);
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.fl-view > button:hover,
+.pm-seg > button:hover,
+.mind-views > button:hover,
+.ps-tabs > button:hover,
+.adv-seg > button:hover {
+  color: var(--text);
+}
+
+.fl-view > .fl-view-on,
+.pm-seg > .pm-seg-on,
+.mind-views > [aria-selected='true'],
+.ps-tabs > [aria-selected='true'],
+.adv-seg > [aria-checked='true'],
+.set-nav > .set-tab-on,
+.rail-places > .rail-btn-on {
+  anchor-name: --chosen;
+  color: var(--text);
+  background: none;
+}
+
+.fl-view::before,
+.pm-seg:has(> .pm-seg-on)::before,
+.mind-views::before,
+.ps-tabs::before,
+.adv-seg:has(> [aria-checked='true'])::before,
+.set-nav::before,
+.rail-places:has(> .rail-btn-on)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  position-anchor: --chosen;
+  top: anchor(top);
+  left: anchor(left);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  background: var(--thumb);
+  border-radius: 8px;
+  box-shadow: var(--shadow-thumb);
+  transition:
+    top var(--glide),
+    left var(--glide),
+    width var(--glide),
+    height var(--glide);
+}
+
+/* A menu that opens in the app's own look, not the computer's. */
+select,
+::picker(select) {
+  appearance: base-select;
+}
+
+select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 0;
+  cursor: pointer;
+}
+
+select::picker-icon {
+  content: '';
+  width: 5px;
+  height: 5px;
+  margin: -3px 2px 0 auto;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  opacity: 0.6;
+  transform: rotate(45deg);
+}
+
+::picker(select) {
+  margin: 6px 0;
+  padding: 5px;
+  font: 400 var(--t-body) / 1.3 var(--font);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-lg);
+}
+
+select option {
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 10px;
+  border-radius: 7px;
+}
+
+select option:hover,
+select option:focus-visible {
+  background: var(--track);
+  outline: none;
+}
+
+select option::checkmark {
+  order: 1;
+  margin-left: auto;
+}
+
+/* On or off: a switch whose knob slides. */
+input[type='checkbox'] {
+  appearance: none;
+  position: relative;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 23px;
+  margin: 0;
+  padding: 0;
+  background: var(--border-strong);
+  border: 0;
+  border-radius: var(--r-full);
+  cursor: pointer;
+  transition: background 0.25s ease;
+}
+
+input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 19px;
+  height: 19px;
+  background: #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+  transition:
+    left var(--press),
+    width 0.15s ease;
+}
+
+input[type='checkbox']:checked {
+  background: var(--ok);
+}
+
+input[type='checkbox']:checked::before {
+  left: 17px;
+}
+
+/* The knob stretches a little while it is held. */
+input[type='checkbox']:active:not(:disabled)::before {
+  width: 22px;
+}
+
+input[type='checkbox']:checked:active:not(:disabled)::before {
+  left: 14px;
+}
+
+input[type='checkbox']:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Windows and panels arrive from just behind where they rest. */
+.modal > .modal-box {
+  animation: arrive 0.42s var(--spring);
+}
+
+@keyframes arrive {
+  from {
+    transform: translateY(10px) scale(0.965);
+  }
+}
+
+/* The note under the pointer: what a thing does, and its key. */
+.tip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: 260px;
+  padding: 7px 11px;
+  font: 400 var(--t-small) / 1.4 var(--font);
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface-alt) 92%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(20px) saturate(1.6);
+  pointer-events: none;
+  animation: tip-in 0.14s ease-out;
+}
+
+.tip strong {
+  display: block;
+  font-size: var(--t-body);
+  font-weight: 600;
+}
+
+.tip kbd {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 0 5px;
+  font: 600 var(--t-caption) / 17px var(--font);
+  color: var(--text-muted);
+  background: var(--track);
+  border-radius: 5px;
+}
+
+@keyframes tip-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --spring: ease-out;
+    --press: 0.01s;
+    --glide: 0.01s;
+  }
+  button:active:not(:disabled) {
+    scale: 1;
+  }
+  .modal,
+  .modal > .modal-box,
+  .pm-side,
+  .fl-drawer,
+  .tip {
+    animation: none;
+  }
+}

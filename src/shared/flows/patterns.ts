@@ -7,7 +7,7 @@ import { brief } from '../crew'
 import type { ModelTier, Quality, TaskKind, TaskSize } from '../models/router'
 import { FIXED_MODELS } from '../../../config/models'
 import type { Blueprint, BlueprintEdge, BlueprintNode, RouteConfig } from './schema'
-import { ROUNDS } from '../../../config/limits'
+import { MONEY, ROUNDS } from '../../../config/limits'
 
 const at = (col: number, row = 0): { x: number; y: number } => ({ x: col * 290, y: row * 170 })
 
@@ -79,6 +79,14 @@ const SUPERVISOR: Blueprint = {
   edges: [edge('start', 'orchestrator', 'control')]
 }
 
+/**
+ * What the builder may run: a normal shell in its own branch's directory. A list of allowed
+ * commands bought nothing (`node` and `npm` already run anything) and denied ordinary work, a
+ * heredoc, `&&`, a pipe, every time, since nothing can approve a prompt. What an agent must never
+ * do (push, switch branches, rewrite history) is denied for every step by the adapter.
+ */
+const BUILDER_TOOLS = ['Bash']
+
 /** Brief for the agent that resolves conflicts. It only runs when a merge
  *  actually conflicts; a clean merge never calls an agent. */
 export const RESOLVER_PROMPT = brief('merger', 'resolve')
@@ -96,10 +104,10 @@ export interface LandOptions {
    *  instead of stopping. Defaults to `resolveConflicts`: one consent for
    *  "an agent may edit the scratch copy". Needs tests to mean anything. */
   repairFailures?: boolean
-  /** Dollars the conflict resolver, and each repair attempt, may spend (only used if needed). */
+  /** Dollars the conflict resolver, and each repair attempt, may spend (only used if needed). Absent: what each usually needs (config/limits.ts). */
   maxUsd?: number
-  /** Stop once the merged result has passed, leaving the base branch alone: a pull request will land it. */
-  proveOnly?: boolean
+  /** What the work is for, told to whoever has to settle conflicts with it. */
+  about?: string
   /** The merge commit's message, instead of git's own. */
   message?: string
 }
@@ -151,7 +159,7 @@ export function buildLandBlueprint(o: LandOptions): Blueprint {
     label,
     position: at(col++),
     budget: { maxMinutes: 15, ...(maxRetries !== undefined ? { maxRetries } : {}) },
-    config: { check: 'command', command: tests, instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
+    config: { check: 'command', command: tests, steady: true, instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
   })
 
   add({
@@ -159,8 +167,8 @@ export function buildLandBlueprint(o: LandOptions): Blueprint {
     kind: 'merge',
     label: `Merge into ${clip(o.base, 24)}`,
     position: at(col++),
-    budget: o.resolveConflicts ? { maxUsd: o.maxUsd ?? 1 } : undefined,
-    config: { baseBranch: o.base, resolveConflicts: o.resolveConflicts, resolverPrompt: RESOLVER_PROMPT, ...(o.message ? { message: o.message } : {}) }
+    budget: o.resolveConflicts ? { maxUsd: o.maxUsd ?? MONEY.mergeUsd } : undefined,
+    config: { baseBranch: o.base, resolveConflicts: o.resolveConflicts, resolverPrompt: RESOLVER_PROMPT, ...(o.message ? { message: o.message } : {}), ...(o.about ? { about: o.about.slice(0, 4000) } : {}) }
   })
   if (tests) add(gate('verify', 'Test the merged result', repair ? LAND_REPAIR_ATTEMPTS : undefined))
   if (repair) {
@@ -171,20 +179,21 @@ export function buildLandBlueprint(o: LandOptions): Blueprint {
       kind: 'agent',
       label: 'Repair the merged result',
       position: at(col - 1, 1),
-      budget: { maxUsd: o.maxUsd ?? 1 },
+      budget: { maxUsd: o.maxUsd ?? MONEY.repairUsd },
       config: {
         role: 'Repair',
         model: 'default',
         prompt: repairPrompt(o.base, tests),
         worktree: false,
         access: 'edit',
-        tools: ['Bash(git diff *)', 'Bash(git log *)', 'Bash(git show *)', 'Bash(git status *)', `Bash(${tests})`],
+        // A normal shell, like a builder's: what it may never do (push, switch branches) is refused for every step.
+        tools: BUILDER_TOOLS,
         outputSchema: ''
       }
     })
     edges.push(edge('verify', 'repair', 'verdict', 'fail'), edge('repair', 'verify', 'branch'))
   }
-  if (!o.proveOnly) add({ id: 'land', kind: 'land', label: `Land on ${clip(o.base, 24)}`, position: at(col++), config: { baseBranch: o.base } })
+  add({ id: 'land', kind: 'land', label: `Land on ${clip(o.base, 24)}`, position: at(col++), config: { baseBranch: o.base } })
 
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -354,19 +363,12 @@ const AUTOPILOT_CHECK_PROMPT = brief('checker')
  *  v7: the engine keeps ONE builder session going item after item (not one item per pass), rotating the context when it grows,
  *  and the run stops when sessions stop completing items, not at a fixed pass count.
  *  v8: the brain (skills, a test guard) and Context7 for the builder, at most 3 tasks a session, a question gate
- *  (the builder can ask; the run waits for the answer) and an independent reviewer before anything merges. */
-export const AUTOPILOT_VERSION = 8
+ *  (the builder can ask; the run waits for the answer) and an independent reviewer before anything merges.
+ *  v9: a failed test run is run once more before it counts, and conflicts get room in proportion to their size. */
+export const AUTOPILOT_VERSION = 9
 
 /** The most sessions one Autopilot run starts. The real guards are the person's spending limit and the stall stop (two sessions that finish nothing). */
 const AUTOPILOT_MAX_PASSES = ROUNDS.autopilotPasses
-
-/**
- * What the builder may run: a normal shell in its own branch's directory. A list of allowed
- * commands bought nothing (`node` and `npm` already run anything) and denied ordinary work, a
- * heredoc, `&&`, a pipe, every time, since nothing can approve a prompt. What an agent must never
- * do (push, switch branches, rewrite history) is denied for every step by the adapter.
- */
-const BUILDER_TOOLS = ['Bash']
 
 /** A plan task's builder also looks things up and fetches free assets a look needs. */
 const TASK_BUILDER_TOOLS = [...BUILDER_TOOLS, 'WebSearch', 'WebFetch']
@@ -401,8 +403,8 @@ const AUTOPILOT: Blueprint = {
     {
       // The builder gets fast feedback in its own session. A pass that ran no
       // tests is not a pass (requireTests), or the gate verifies nothing.
-      id: 'tests', kind: 'gate', label: 'Tests pass', position: at(2), budget: { maxRetries: 3 },
-      config: { check: 'command', command: '{{test}}', requireTests: true, instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
+      id: 'tests', kind: 'gate', label: 'Tests pass', position: at(2), budget: { maxMinutes: 15, maxRetries: 3 },
+      config: { check: 'command', command: '{{test}}', requireTests: true, steady: true, instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
     },
     {
       // The separate evaluator: a fresh, read-only agent reads the diff against the ticked tasks and the
@@ -410,13 +412,13 @@ const AUTOPILOT: Blueprint = {
       id: 'review', kind: 'gate', label: 'Independent review', position: at(2.5), budget: { maxRetries: 3, maxUsd: 0.6 },
       config: { check: 'agent', repairOnFail: true, command: '', instructions: '', agentPrompt: AUTOPILOT_REVIEW_PROMPT, agentModel: FIXED_MODELS.reader, agentTools: REVIEWER_TOOLS }
     },
-    { id: 'merge', kind: 'merge', label: 'Merge into the base branch', position: at(3), budget: { maxUsd: 1 }, config: { baseBranch: '{{base}}', resolveConflicts: true, resolverPrompt: RESOLVER_PROMPT } },
+    { id: 'merge', kind: 'merge', label: 'Merge into the base branch', position: at(3), budget: { maxUsd: MONEY.mergeUsd }, config: { baseBranch: '{{base}}', resolveConflicts: true, resolverPrompt: RESOLVER_PROMPT } },
     {
       // What lands is the merged result, so that is what is tested (skipped when it is
       // exactly the tree that just passed). A failure goes back to the builder.
       // The base branch only moves after this passes.
       id: 'verify', kind: 'gate', label: 'Test the merged result', position: at(4), budget: { maxMinutes: 15, maxRetries: LAND_REPAIR_ATTEMPTS },
-      config: { check: 'command', command: '{{test}}', requireTests: true, instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
+      config: { check: 'command', command: '{{test}}', requireTests: true, steady: true, instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
     },
     { id: 'land', kind: 'land', label: 'Land on the base branch', position: at(5), config: { baseBranch: '{{base}}' } },
     {
@@ -532,8 +534,9 @@ export function buildTaskBlueprint(o: TaskBuildOptions = {}): Blueprint {
       trigger(),
       build,
       {
-        id: 'tests', kind: 'gate', label: 'Tests pass', position: at(2), budget: { maxRetries: 3 },
-        config: { check: 'command', command: '{{test}}', requireTests: true, instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
+        // The newest base is merged in first, so the tests answer for what will really land.
+        id: 'tests', kind: 'gate', label: 'Tests pass', position: at(2), budget: { maxMinutes: 15, maxRetries: 3 },
+        config: { check: 'command', command: '{{test}}', requireTests: true, steady: true, freshBase: '{{base}}', instructions: '', agentPrompt: '', agentModel: 'default', agentTools: [] }
       },
       {
         id: 'review', kind: 'gate', label: 'Independent review', position: at(2.5), budget: { maxRetries: 3, maxUsd: (heavy ? 1.5 : 0.8) * n, maxMinutes: 20 },

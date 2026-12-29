@@ -32,6 +32,18 @@ describe('steering a live session through its hook', () => {
     expect(c.respond({ sessionId: 's1', hookEvent: 'Stop', toolName: '' })).toMatchObject({ decision: 'block', reason: expect.stringContaining('update the README') })
   })
 
+  it('news about other agents comes after a tool call, never as a person speaking or a reason to keep working', () => {
+    const c = new SessionControl()
+    c.tell('s1', 'task 4 has landed.')
+    expect(c.snapshot()).toEqual([])
+    expect(c.respond({ sessionId: 's1', hookEvent: 'Stop', toolName: '' })).toBeNull()
+    expect(c.respond({ ...post, agentId: 'helper' })).toBeNull()
+    const out = c.respond(post) as { hookSpecificOutput: { additionalContext: string } }
+    expect(out.hookSpecificOutput.additionalContext).toMatch(/not a new task:\n- task 4 has landed\./)
+    expect(out.hookSpecificOutput.additionalContext).not.toMatch(/supervising/)
+    expect(c.respond(post)).toBeNull()
+  })
+
   it('an empty note is refused, and notes go to the right session only', () => {
     const c = new SessionControl()
     expect(c.act('s1', { kind: 'note', text: '   ' })).toBe(false)

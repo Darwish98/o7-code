@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type JSX } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { ask } from '../components/Confirm'
-import { GOAL_STAGES, deriveGoalBoard, reorderByGoals, rowStage, type GoalBoardModel, type GoalChip, type GoalProof, type GoalRow, type GoalStage, type GoalState } from '../../../shared/plan/goalBoard'
+import { GOAL_STAGES, deriveGoalBoard, isYourCall, reorderByGoals, rowStage, type GoalBoardModel, type GoalChip, type GoalProof, type GoalRow, type GoalStage, type GoalState } from '../../../shared/plan/goalBoard'
 import { goalsOf, goalSummary } from '../../../shared/plan/goals'
 import { guessStats, openGuesses, type OpenGuess } from '../../../shared/plan/guesses'
 import { fixStats } from '../../../shared/plan/mode'
@@ -17,6 +17,9 @@ interface Docs {
   direction: string
   plan: string | null
 }
+
+/** Whatever covers the board: its keys stay out of the way then. */
+export const COVERS = '.modal, .pm, .ps, .pv, .lh'
 
 const STAGE_TITLE: Record<GoalStage, string> = { planned: 'Planned', building: 'Building', ready: 'Ready to ship', landed: 'Shipped' }
 
@@ -60,7 +63,8 @@ export function GoalBoard({
   focused,
   query,
   actions,
-  changed
+  changed,
+  show
 }: {
   /** The projects shown: one when a project is picked, every project otherwise. */
   rooms: Room[]
@@ -71,6 +75,8 @@ export function GoalBoard({
   actions: BoardActions
   /** Goes up when a plan was changed elsewhere (New task), to read it again. */
   changed?: number
+  /** A goal asked for from the rail: opened and brought into view. */
+  show?: { projectId: string; goal: string; nonce: number } | null
 }): JSX.Element {
   const [docs, setDocs] = useState<Map<string, Docs>>(new Map())
   const [folded, setFolded] = useState<Set<string>>(new Set())
@@ -106,7 +112,7 @@ export function GoalBoard({
       if (e.ctrlKey || e.metaKey || e.altKey || !['j', 'k', 'ArrowDown', 'ArrowUp'].includes(e.key)) return
       const t = e.target as HTMLElement | null
       if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return
-      if (document.querySelector('.modal, .pm')) return
+      if (document.querySelector(COVERS)) return
       const rows = [...document.querySelectorAll<HTMLButtonElement>('.gb .gb-goal-text')]
       if (!rows.length) return
       e.preventDefault()
@@ -150,11 +156,13 @@ export function GoalBoard({
   // Never blocking: the builders' guesses, and built taste only the person can judge.
   const settle = boards.flatMap((b) => [
     ...b.guesses.map((g) => ({ room: b.room, slot: g.slot, key: `g:${g.key}:${g.index}`, what: `${g.guess.decision}: ${g.guess.chosen}?`, where: b.model.rows.find((r) => r.slot === g.slot)?.title ?? 'Other work', guess: true })),
-    ...b.model.rows.filter((r) => r.proof === 'judge').map((r) => ({ room: b.room, slot: r.slot, key: `j:${r.slot}`, what: `Look at it: ${r.title}`, where: 'Taste: you judge', guess: false })),
-    // A check that failed, and that no fix is coming for: the person decides what happens next.
     ...b.model.rows
-      .filter((r) => r.proof === 'failed' && !r.chips.some((c) => !c.via && c.stage !== 'landed'))
-      .map((r) => ({ room: b.room, slot: r.slot, key: `f:${r.slot}`, what: `Check failed: ${r.saw ?? r.title}`, where: r.title, guess: false }))
+      .filter(isYourCall)
+      .map((r) =>
+        r.proof === 'judge'
+          ? { room: b.room, slot: r.slot, key: `j:${r.slot}`, what: `Look at it: ${r.title}`, where: 'Taste: you judge', guess: false }
+          : { room: b.room, slot: r.slot, key: `f:${r.slot}`, what: `Check failed: ${r.saw ?? r.title}`, where: r.title, guess: false }
+      )
   ])
   const live = boards.flatMap((b) => b.model.rows.flatMap((r) => r.chips.flatMap((c) => (c.item && c.stage === 'building' ? [liveSessionOf(c.item)].filter((s): s is string => Boolean(s)) : []))))
 
@@ -204,6 +212,13 @@ export function GoalBoard({
     setOpen(`${roomId}:${slot}`)
     setTimeout(() => document.getElementById(rowId(roomId, slot))?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50)
   }
+
+  const shown = useRef(0)
+  useEffect(() => {
+    if (!show || shown.current === show.nonce || !docs.has(show.projectId)) return
+    shown.current = show.nonce
+    reveal(show.projectId, show.goal)
+  }, [show, docs])
 
   async function settleOne(b: (typeof boards)[number], g: OpenGuess, choice: string): Promise<string | null> {
     setError('')
@@ -489,13 +504,15 @@ interface GroupToggle {
 /** How far a goal has come: four short steps, and the one it is at in words. */
 function Progress({ stage, live }: { stage: GoalStage | null; live: boolean }): JSX.Element {
   const at = stage ? GOAL_STAGES.indexOf(stage) : -1
+  // Four steps are worth drawing only while it is on its way: before and after, the word says it all.
+  const moving = live || (at > 0 && stage !== 'landed')
   return (
-    <span className="gc-prog" title={stage ? GOAL_STAGES.map((s, i) => `${i <= at ? '●' : '○'} ${STAGE_TITLE[s]}`).join('   ') : 'No task builds this yet'}>
-      <span className="gc-track" aria-hidden="true">
+    <span className={`gc-prog${moving ? '' : ' gc-prog-still'}`} title={stage ? GOAL_STAGES.map((s, i) => `${i <= at ? '●' : '○'} ${STAGE_TITLE[s]}`).join('   ') : 'No task builds this yet'}>
+      {moving && <span className="gc-track" aria-hidden="true">
         {GOAL_STAGES.map((s, i) => (
           <span key={s} className={`gc-seg${i < at || (i === at && s === 'landed') ? ' gc-seg-done' : i === at ? ' gc-seg-now' : ''}${i === at && live ? ' gc-seg-live' : ''}`} />
         ))}
-      </span>
+      </span>}
       <span className={`gc-stage gc-stage-${stage ?? 'none'}`}>{stage ? STAGE_TITLE[stage] : 'Not planned'}</span>
     </span>
   )
@@ -624,14 +641,16 @@ function GoalLine({
             <Icon name="chevron" size={12} className={group.open ? 'gb-fold-open' : ''} />
           </button>
         )}
-        {!isOther && <Progress stage={stage} live={live} />}
-        <span className="gc-result">
-          {proof && (
+        {/* One word on where it stands: whether it works once that is known, how far it is until then. */}
+        {proof && !live ? (
+          <span className="gc-result">
             <span className={`gc-proof gc-proof-${proof.tone}`} title={row.saw ?? (proof.title || proof.label)}>
               <Icon name={proof.icon} size={12} /> {proof.label}
             </span>
-          )}
-        </span>
+          </span>
+        ) : (
+          !isOther && <Progress stage={stage} live={live} />
+        )}
         {row.goal && (
           <button type="button" className="gc-drop" onClick={onDrop} title="Drop this goal" aria-label={`Drop ${row.title}`}>
             <Icon name="x" size={12} />
@@ -663,7 +682,7 @@ function GoalLine({
       {(row.proof === 'judge' || row.proof === 'failed') && (
         <div className="gc-judge">
           {row.proof === 'failed' && row.saw && <span className="gc-saw">{row.saw}</span>}
-          <button type="button" className="btn btn-sm" onClick={onTry} title="Open your app in Preview">
+          <button type="button" className="btn btn-sm" onClick={onTry} title="Open your app and use it">
             <Icon name="monitor" size={12} /> Look
           </button>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void send(true)} title={row.proof === 'failed' ? 'You looked, and it is what you asked for: mark it as working' : 'It is what you wanted: keep it as built'}>

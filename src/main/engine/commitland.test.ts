@@ -159,7 +159,7 @@ describe('landing work that is sitting in main\'s own checkout', () => {
 
     const v = await land(branch)
     expect(v?.status).toBe('failed')
-    expect(v?.reason).toMatch(/not the work being landed/)
+    expect(v?.reason).toMatch(/uncommitted changes to new-file\.txt/)
     expect(git('rev-parse', 'main')).toBe(mainTip)
     expect(read('new-file.txt')).toBe('brand new, then I kept typing\n') // your typing survives
   })

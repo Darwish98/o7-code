@@ -384,6 +384,8 @@ describe('parallel copies', () => {
   it('more copies than the parallel limit queue instead of all starting at once', async () => {
     const fake = new Fake(async (req) => {
       if (isJudge(req)) return ok({ structured: { winner: 1, reason: 'x' } })
+      // Copies get their folders one at a time, which is slow on a busy machine: work until a second one is here too.
+      for (let i = 0; i < 200 && fake.maxLive < 2; i++) await sleep(50)
       await sleep(150)
       return ok()
     })

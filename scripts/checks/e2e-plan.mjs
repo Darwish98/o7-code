@@ -1,6 +1,6 @@
 // Drives the REAL Agent Ship app (Electron, built with `npm run build`) through the plan
 // map with the REAL `claude` CLI, on scratch projects. It spends real usage. Isolated: its
-// own user-data dir and hook port; nothing of yours is touched. Only the pr journey touches a remote.
+// own user-data dir and hook port; nothing of yours is touched. No journey touches a remote.
 //
 //   npm run build && node scripts/checks/e2e-plan.mjs --journey sample --shots ./e2e-shots
 //
@@ -8,7 +8,6 @@
 //   sample  an existing repo and a two-task plan: reports tokens and cost per landed task
 //   baseline  the same plan through the older one-session Autopilot playbook, to compare against
 //   existing  a repository with code and no plan: left untouched, and its Plan button opens the interview
-//   failpr  a pull request whose tests fail on GitHub: it does not merge, and the person is told
 //   web     a small browser game at Balanced quality: a playable first version built alone on Opus with a
 //           browser, a polish task, then the app tries the result out and polishes until it is good enough
 //   idea    the whole pipeline from one sentence (--idea "..."), as a person would use it: an empty folder,
@@ -22,14 +21,7 @@
 //   --codex  any journey with every job given to the REAL Codex CLI (Settings, Models), and Claude replaced by a
 //           stand-in that notes each call: it fails if any step still went to Claude. Spends Codex usage, not Claude's.
 //   empty   the whole trip from an empty folder: git init, the interview with a picture choice, the
-//           map, tasks on the board, an edit during the run, then merged PRs
-//   pr      an existing repo with no remote, ending in merged PRs
-//   squash  the same on a squash-only repository whose default branch is not main
-//   protect the same on a repository that requires a review: it stops, and picks up once allowed.
-//           Free accounts can only protect public repositories, so it is PUBLIC during the test
-//           (it holds only this sample code) and goes back to private straight after.
-// empty, pr, squash and protect each create a NEW PRIVATE GITHUB REPOSITORY on your account, and leave
-// it there for you to look at or delete.
+//           map, tasks on the board, an edit during the run, then landed work
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -49,8 +41,7 @@ const arg = (name, fallback) => {
 const JOURNEY = arg('--journey', 'sample')
 const SHOTS = path.resolve(arg('--shots', 'e2e-shots'), JOURNEY)
 const MAX_MIN = Number(arg('--minutes', 20))
-const PR = ['empty', 'pr', 'squash', 'protect', 'failpr'].includes(JOURNEY)
-const BASE = JOURNEY === 'squash' ? 'trunk' : 'main'
+const BASE = 'main'
 /** A port nothing holds, from `first` upward. A process an earlier run left behind can keep one for hours. */
 const freePort = async (first) => {
   for (let p = first; p < first + 50; p++) {
@@ -219,16 +210,6 @@ let input = ''; process.stdin.on('data', (d) => (input += d)); process.stdin.on(
 }
 const git = (...a) => execFileSync('git', a, { cwd: project, encoding: 'utf8' }).trim()
 
-// GitHub runs this on every pull request, and it always fails: the tests that run there say no.
-const FAILING_CI = `name: tests
-on: [pull_request]
-jobs:
-  tests:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "These tests fail on purpose." && exit 1
-`
-
 if (JOURNEY === 'idea' && !IDEA) throw new Error('The idea journey needs --idea "what to build".')
 if (!FROM_EMPTY && !RESUME) {
   fs.mkdirSync(path.join(project, 'planning'), { recursive: true })
@@ -246,10 +227,6 @@ if (!FROM_EMPTY && !RESUME) {
   }
   fs.writeFileSync(path.join(project, '.gitignore'), 'node_modules\n')
   if (JOURNEY === 'fail') fs.writeFileSync(path.join(project, 'check.js'), CHECK_JS)
-  if (JOURNEY === 'failpr') {
-    fs.mkdirSync(path.join(project, '.github', 'workflows'), { recursive: true })
-    fs.writeFileSync(path.join(project, '.github', 'workflows', 'tests.yml'), FAILING_CI)
-  }
   if (JOURNEY === 'existing') {
     fs.mkdirSync(path.join(project, 'src'), { recursive: true })
     fs.writeFileSync(path.join(project, 'src', 'index.js'), 'module.exports = {}\n')
@@ -271,7 +248,6 @@ if (!FROM_EMPTY && !RESUME) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let failures = 0
-let goPrivate = null
 const check = (ok, what) => {
   console.log(`${ok ? '  ok ' : ' FAIL'}  ${what}`)
   if (!ok) failures++
@@ -350,13 +326,6 @@ try {
       t.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     })()`)
-  const setSelect = (selector, value) =>
-    evalJs(`(() => {
-      const t = document.querySelector(${JSON.stringify(selector)}); if (!t) return false;
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(t, ${JSON.stringify(value)});
-      t.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
-    })()`)
   const planState = () => evalJs(`window.agentShip.listPlanRuns().then(l => l[0] ?? null)`)
 
   if (JOURNEY === 'baseline') {
@@ -393,7 +362,7 @@ try {
     await shot('2-existing-interview')
     await setValue('.modal textarea', 'Add a function that reverses a string, with a test. Keep it to one task.')
     await click('.modal button', 'Start the interview')
-    check(await waitFor(() => evalJs(`Boolean(document.querySelector('.iv-agent:not(.iv-thinking)'))`), 240000), 'and the interviewer answers')
+    check(await waitFor(() => evalJs(`Boolean(document.querySelector('.ivq'))`), 240000), 'and the interviewer answers')
     await shot('3-existing-question')
     await click('.modal button', 'Close')
     await sleep(1000)
@@ -418,11 +387,11 @@ try {
     const chosen = await evalJs(`(() => { const all = [...document.querySelectorAll('.iv-option')]; const b = all.find(o => /recommend/i.test(o.textContent)) ?? all[0]; const t = b.querySelector('strong')?.textContent ?? ''; b.click(); return t })()`)
     console.log(`picked: ${chosen}`)
     await sleep(2000)
-    check(await waitFor(() => evalJs(`!document.querySelector('.iv-thinking')`), 600000), 'picking one gets an answer')
+    check(await waitFor(() => evalJs(`!document.querySelector('.iv-wait')`), 600000), 'picking one gets an answer')
     // The planner's pass: the person asks to see the plan, and it is laid out first.
     check(await waitFor(() => click('.modal button', 'Review the plan').then((ok) => ok || click('.modal button', 'Enough')), 30000), 'the person asks for the plan')
     check(await waitFor(() => evalJs(`Boolean([...document.querySelectorAll('.modal button')].find(b => b.textContent.includes('Write these files')))`), 1200000), 'the planner lays it out and it can be reviewed')
-    const preview = await evalJs(`[...document.querySelectorAll('.iv-files details')].map(d => d.textContent).join('\\n')`)
+    const preview = await evalJs(`[...document.querySelectorAll('.ivr-file')].map(d => d.textContent).join('\\n')`)
     console.log('--- the plan it wrote:\n' + preview.slice(0, 6000))
     await shot('3-plan-preview')
     summary.reached = 'plan'
@@ -451,18 +420,18 @@ try {
     await setValue('.modal textarea', 'A single static web page that counts the words in a text box, built on a small src/count.js module exporting countWords(text), with tests for that module using node:test. No dependencies. Two tasks at most: set up package.json with a test script and the module, then the page. Everything is settled except how the page should be laid out, so ask me that first, and use your judgement on the rest.')
     await click('.modal button', 'Start the interview')
     check(await waitFor(() => evalJs(`Boolean(document.querySelector('.iv-option'))`), 240000), 'the interviewer asks its first question, with options')
-    const pictures = await evalJs(`document.querySelectorAll('.iv-option-visual .ivp').length`)
+    const pictures = await evalJs(`document.querySelectorAll('.iv-option .ivp').length`)
     check(pictures >= 2, `the real interviewer's options show pictures, in the app (${pictures})`)
     await shot('3-interview-question')
-    const chosen = await evalJs(`(() => { const b = document.querySelector('.iv-option-visual') ?? document.querySelector('.iv-option'); const t = b.querySelector('strong').textContent; b.click(); return t })()`)
+    const chosen = await evalJs(`(() => { const b = document.querySelector('.iv-option:has(.ivp)') ?? document.querySelector('.iv-option'); const t = b.querySelector('strong').textContent; b.click(); return t })()`)
     console.log(`picked: ${chosen}`)
     await sleep(2000)
-    check(await waitFor(() => evalJs(`!document.querySelector('.iv-thinking')`), 240000), 'picking one gets an answer')
+    check(await waitFor(() => evalJs(`!document.querySelector('.iv-wait')`), 240000), 'picking one gets an answer')
     await shot('3b-interview-after-choice')
     await click('.modal button', 'Enough')
     check(await waitFor(() => evalJs(`Boolean([...document.querySelectorAll('.modal button')].find(b => b.textContent.includes('Write these files')))`), 300000), 'asking it to finish leads to a preview of the plan')
     // textContent: innerText leaves out the files whose sections are collapsed.
-    const preview = await evalJs(`[...document.querySelectorAll('.iv-files details')].map(d => d.textContent).join('\\n')`)
+    const preview = await evalJs(`[...document.querySelectorAll('.ivr-file')].map(d => d.textContent).join('\\n')`)
     console.log('--- the plan it wrote:\n' + preview.slice(0, 1500))
     check(preview.includes('Decisions you made') && preview.includes(chosen), 'what was picked is written into the plan')
     await click('.modal button', 'Write these files')
@@ -475,7 +444,7 @@ try {
   }
 
   // --- the map ---------------------------------------------------------------------
-  check(await waitFor(() => evalJs(`document.querySelectorAll('.pm-node').length > 0`), 20000), 'the map shows the tasks')
+  check(await waitFor(() => evalJs(`document.querySelectorAll('.flw-task').length > 0`), 20000), 'the map shows the tasks')
   if (RESUME) {
     check(await evalJs(`document.querySelector('.pm-status').textContent.includes('closed while')`), 'a plan interrupted by closing the app says so')
     check(await click('.pm-head button', 'Continue'), 'and it can be continued')
@@ -523,7 +492,7 @@ try {
     await sleep(100)
     await press('Tab', 'Tab', 9)
     check(await inside(), 'and after a click on empty space, Tab comes back into the map')
-    await evalJs(`document.querySelector('.pm-node').focus()`)
+    await evalJs(`document.querySelector('.flw-task').focus()`)
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: String.fromCharCode(13) })
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
     check(await waitFor(() => evalJs(`Boolean(document.querySelector('.pm-side'))`), 3000), 'Enter opens a task from the keyboard')
@@ -536,7 +505,7 @@ try {
     await shot('4k-keyboard')
 
     // A loop is caught and has to be broken before anything can run.
-    const node = (t) => `[...document.querySelectorAll('.pm-node')].find(n => n.textContent.includes(${JSON.stringify(t)})).click()`
+    const node = (t) => `[...document.querySelectorAll('.flw-task')].find(n => n.textContent.includes(${JSON.stringify(t)})).click()`
     await evalJs(node('Blocker'))
     await sleep(200)
     await click('.pm-need', 'Uses the blocker')
@@ -548,44 +517,28 @@ try {
     await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
     await sleep(300)
   }
-  if (PR) {
-    const repo = `agent-ship-e2e-${Date.now()}`
-    await click('.pm-seg button', 'Through GitHub')
-    check(await waitFor(() => evalJs(`document.querySelector('.pm-access')?.textContent.includes('no GitHub repository') ?? false`), 20000), 'a project with no remote is told so, in plain words')
-    check(await evalJs(`[...document.querySelectorAll('.pm-head button')].find(b => b.textContent.includes('Approve'))?.disabled === true`), 'and approving waits until that is fixed')
-    await shot('4b-no-remote')
-    await setValue('.pm-access input', repo)
-    check(await click('.pm-access button', 'Create a private repository'), 'the person creates the repository')
-    check(await waitFor(() => evalJs(`Boolean(document.querySelector('.pm-ok'))`), 60000), 'and the map then says it is ready')
-    const view = JSON.parse(execFileSync('gh', ['repo', 'view', '--json', 'isPrivate,url'], { cwd: project, encoding: 'utf8' }))
-    check(view.isPrivate === true, `the repository is private: ${view.url}`)
-    if (JOURNEY === 'squash') execFileSync('gh', ['repo', 'edit', '--enable-merge-commit=false', '--enable-rebase-merge=false', '--enable-squash-merge=true'], { cwd: project, stdio: 'ignore' })
-    if (JOURNEY === 'protect') {
-      execFileSync('gh', ['repo', 'edit', '--visibility', 'public', '--accept-visibility-change-consequences'], { cwd: project, stdio: 'ignore' })
-      goPrivate = () => execFileSync('gh', ['repo', 'edit', '--visibility', 'private', '--accept-visibility-change-consequences'], { cwd: project, stdio: 'ignore' })
-      const protection = spawnSync('gh', ['api', '-X', 'PUT', `repos/{owner}/{repo}/branches/${BASE}/protection`, '--input', '-'], { cwd: project, encoding: 'utf8', input: JSON.stringify({ required_status_checks: null, enforce_admins: false, required_pull_request_reviews: { required_approving_review_count: 1 }, restrictions: null }) })
-      check(protection.status === 0, `branch protection is on${protection.status === 0 ? '' : `: ${protection.stdout.slice(0, 200)}`}`)
-      // Free accounts cannot protect a private repository: there is nothing left to test.
-      if (protection.status !== 0) throw new Error('Branch protection is not available on this repository.')
-    }
-    await shot('4c-github-ready')
-  }
-  await setValue('.pm-settings input', TEST_CMD)
   // Only web and idea try the result out; the rest test the build loop, at the cheapest setting.
-  check(await setSelect('.pm-settings select', JOURNEY === 'idea' ? QUALITY : JOURNEY === 'web' ? 'balanced' : 'fast'), 'the quality is set')
+  const quality = JOURNEY === 'idea' ? QUALITY : JOURNEY === 'web' ? 'balanced' : 'fast'
+  await evalJs(`document.querySelector('.pc-pill').click()`)
+  check(await waitFor(() => click('.pc-option', { fast: 'Fast', balanced: 'Balanced', best: 'Best' }[quality]), 5000), 'the quality is picked')
+  let limit = JOURNEY === 'fail' ? 4 : JOURNEY === 'web' ? 30 : JOURNEY === 'idea' ? Number(LIMIT) : 5
   if (JOURNEY === 'idea' && APP_LIMIT) {
     // The limit offered follows the plan and the quality, so it is read after the quality is set.
-    const offered = Number(await evalJs(`document.querySelector('.pm-settings input[type=number]')?.value`))
+    const offered = Number(await evalJs(`document.querySelector('.pc-slide input')?.value`))
     const most = APP_LIMIT[1] ? Number(APP_LIMIT[1]) : Infinity
     check(offered > 0, `the app offers a work limit for this plan (${offered} dollars)`)
-    if (offered > most) await setValue('.pm-settings input[type=number]', String(most))
+    limit = Math.min(offered, most)
     summary.limitOffered = offered
-    summary.limitUsd = Math.min(offered, most)
-    console.log(`work limit: ${summary.limitUsd} dollars${offered > most ? ` (the app offered ${offered})` : ', as the app offered'}`)
-  } else {
-    await setValue('.pm-settings input[type=number]', JOURNEY === 'fail' ? '4' : JOURNEY === 'web' ? '30' : JOURNEY === 'idea' ? LIMIT : '5')
+    summary.limitUsd = limit
+    console.log(`work limit: ${limit} dollars${offered > most ? ` (the app offered ${offered})` : ', as the app offered'}`)
   }
-  check(await click('.pm-head button', 'Approve and run'), 'approving starts it')
+  if (TEST_CMD !== 'npm test') {
+    // What the plan no longer asks for, said to the engine directly.
+    check(await evalJs(`window.agentShip.startPlanRun(${JSON.stringify({ projectId: 'e2e1', base: BASE, test: TEST_CMD, parallel: 2, limitUsd: limit, quality })}).then((r) => r.ok)`), 'it starts')
+  } else {
+    await setValue('.pc-slide input', String(limit))
+    check(await click('.pm-head button', 'Approve and build'), 'approving starts it')
+  }
   }
 
   // --- the board, up front ---------------------------------------------------------
@@ -593,7 +546,7 @@ try {
   const first = await planState()
   summary.reached = 'running'
   summary.secondsToApproved = Math.round((Date.now() - summary.startedAt) / 1000)
-  if (!RESUME) check(first.tasks.length === (await evalJs(`document.querySelectorAll('.pm-node').length`)), 'all tasks exist from the start')
+  if (!RESUME) check(first.tasks.length === (await evalJs(`document.querySelectorAll('.flw-task').length`)), 'all tasks exist from the start')
   check(git('status', '--porcelain', '--', 'planning') === '', 'the approved plan is committed')
 
   // The board, while it runs: what is waiting is already there, and says what for.
@@ -604,12 +557,12 @@ try {
     check(/Waiting for|Blocked by/.test(card), `a planned card says what it waits for: ${card.replace(/\n/g, ' | ')}`)
     await shot('5a-board-running')
     await click('.fl-projbar button', 'Plan')
-    await waitFor(() => evalJs(`document.querySelectorAll('.pm-node').length > 0`), 8000)
+    await waitFor(() => evalJs(`document.querySelectorAll('.flw-task').length > 0`), 8000)
   }
   // Editing a plan that is running changes the task, and never adds one.
   if (JOURNEY === 'empty') {
     const before = (await planState()).tasks.length
-    const opened = await evalJs(`(() => { const n = [...document.querySelectorAll('.pm-node')].find(x => x.textContent.includes('Waiting for')); if (!n) return false; n.click(); return true })()`)
+    const opened = await evalJs(`(() => { const n = [...document.querySelectorAll('.flw-task')].find(x => x.textContent.includes('Waiting for')); if (!n) return false; n.click(); return true })()`)
     check(opened, 'a waiting task can be opened')
     if (opened) {
       await sleep(300)
@@ -665,34 +618,6 @@ try {
     console.log(`--- goal checks:\n${Object.entries(state.qa?.checks ?? {}).map(([id, c]) => `  ${id} ${c.verdict}: ${c.saw}`).join('\n') || '  none'}`)
     console.log(`--- builds per task:\n${summary.attempts.map((a) => `  ${a.id} ${a.title}: ${a.status}, ${a.builds ?? '?'} build pass(es), review ${JSON.stringify(a.reviews ?? [])}, tries ${a.tries}`).join('\n')}`)
   }
-  // Tests that fail on GitHub: nothing merges, and the person is told.
-  if (JOURNEY === 'failpr') {
-    if (state.status === 'running') await waitFor(async () => (await planState()).status !== 'running', 240000)
-    state = await planState()
-    const gh = (...a) => JSON.parse(execFileSync('gh', a, { cwd: project, encoding: 'utf8' }))
-    check(state.tasks.every((t) => t.status === 'attention' && /checks failed/i.test(t.reason ?? '')), `each task stops at Needs you, saying the checks failed: ${state.tasks.map((t) => t.reason).join(' / ')}`)
-    check(gh('pr', 'list', '--state', 'merged', '--json', 'number').length === 0, 'nothing merged')
-    check(gh('pr', 'list', '--state', 'open', '--json', 'number').length === state.tasks.length, 'every pull request is still open, for a person to look at')
-    check(git('ls-remote', 'origin', 'refs/heads/main').split(/\s/)[0] === git('rev-parse', 'origin/main'), "and GitHub's main did not move")
-    await shot('6b-checks-failed')
-    throw Object.assign(new Error('done'), { finished: true })
-  }
-  // Branch protection: GitHub refuses, the person is told, and it picks up by itself once allowed.
-  if (JOURNEY === 'protect') {
-    const gh = (...a) => JSON.parse(execFileSync('gh', a, { cwd: project, encoding: 'utf8' }))
-    check(state.status === 'blocked', `the plan stops and says it needs you (${state.status})`)
-    check(state.tasks.some((t) => t.status === 'attention' && /approving review/.test(t.reason ?? '')), `the reason is the missing review: ${state.tasks.map((t) => t.reason).join(' / ')}`)
-    check(gh('pr', 'list', '--state', 'merged', '--json', 'number').length === 0, 'nothing merged around the protection')
-    await shot('5b-protected')
-    spawnSync('gh', ['api', '-X', 'DELETE', `repos/{owner}/{repo}/branches/${BASE}/protection`], { cwd: project, stdio: 'ignore' })
-    goPrivate()
-    goPrivate = null
-    check(gh('repo', 'view', '--json', 'isPrivate').isPrivate === true, 'the repository is private again')
-    // Both pull requests are released together: one merges, and the other has to be tested again on top of it.
-    await waitFor(async () => (await planState()).status === 'finished', 300000)
-    state = await planState()
-    console.log(`after the protection came off: ${state.status}: ${state.tasks.map((t) => `${t.id}:${t.status}`).join(' ')}`)
-  }
 
   // --- the result -------------------------------------------------------------------
   await sleep(1000)
@@ -713,21 +638,6 @@ try {
   check(await evalJs(`!document.querySelector('.crash')`), 'the app never showed an error screen')
   check(!/node_modules/.test(tracked), 'no node_modules was committed')
 
-  if (PR) {
-    const gh = (...a) => JSON.parse(execFileSync('gh', a, { cwd: project, encoding: 'utf8' }))
-    const merged = gh('pr', 'list', '--state', 'merged', '--json', 'number,title,url,body')
-    console.log('--- merged pull requests:\n' + merged.map((m) => `${m.url} ${m.title}`).join('\n'))
-    check(merged.length === state.tasks.length, `every task has a merged pull request (${merged.length})`)
-    check(gh('pr', 'list', '--state', 'open', '--json', 'number').length === 0, 'no pull request is left open')
-    const comments = merged.flatMap((m) => gh('pr', 'view', String(m.number), '--json', 'comments').comments)
-    check(comments.some((c) => c.body.includes('Independent review')), "the reviewer's verdict is on a pull request")
-    check(merged.every((m) => m.body.includes('Checked by Agent Ship')), 'each pull request says what checked it')
-    execFileSync('git', ['fetch', 'origin'], { cwd: project })
-    check(git('rev-parse', BASE) === git('rev-parse', `origin/${BASE}`) || git('rev-list', `${BASE}..origin/${BASE}`) === '', `local ${BASE} has everything GitHub has`)
-    const def = gh('repo', 'view', '--json', 'defaultBranchRef').defaultBranchRef.name
-    check(def === BASE, `the pull requests went to the default branch (${def})`)
-    if (JOURNEY === 'squash') check(git('log', '-1', '--format=%P', `origin/${BASE}`).split(' ').length === 1, 'they were squashed: the repository allows nothing else')
-  }
   if (JOURNEY === 'fail') {
     const by = (id) => state.tasks.find((t) => t.id === id)
     check(by('1').status === 'failed', 'the task that cannot pass failed')
@@ -771,12 +681,6 @@ try {
     console.log(`FAIL  ${err.stack ?? err}`)
   }
 } finally {
-  // Whatever went wrong, the repository does not stay public.
-  try {
-    goPrivate?.()
-  } catch (err) {
-    console.log(`FAIL  COULD NOT MAKE THE REPOSITORY PRIVATE AGAIN: ${err.message}`)
-  }
   killApp()
   if (CODEX) {
     // Every step went to Codex: the only call Claude may get is the app's own usage probe.

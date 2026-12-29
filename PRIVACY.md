@@ -12,6 +12,7 @@ Some things do leave your computer. Each one is listed below, with who receives 
 | --- | --- | --- | --- |
 | Your prompts, plans and the code agents read or write | **Anthropic** (Claude Code) or **OpenAI** (Codex), whichever you chose | While agents work, and for a few small helper calls (below) | Don't run agents. This is the core of the app. |
 | A version check: your IP address and the app's version | **GitHub** (Microsoft, USA) | Once, shortly after the app starts | Yes: Settings, Privacy, *Check for new versions* |
+| A version check for Claude Code and Codex: your IP address | **npm registry** (GitHub, USA) | When the app starts and when you open Settings, Models; at most every 6 hours | Yes: the same switch, *Check for new versions* |
 | The names of the code libraries an agent looks up, and what it asks about them | **Context7**, a free docs service run by Upstash (USA) | While an agent builds, when it needs current library docs | Yes: Settings, Privacy, *Look up library docs online* |
 | Package downloads | **npm registry** (GitHub, USA) | When a project's dependencies are installed, and the first time a helper tool (Context7, the browser tool) is used | Partly: turning off Context7 removes one of them |
 | Pull requests, comments and repository details | **GitHub**, through your own `gh` login | Only when you press a button that asks for it (open a pull request, create a repository) | Don't press those buttons |
@@ -34,9 +35,13 @@ Agent Ship also makes a few small calls of its own through your account:
 
 - **Your projects.** Agents work in git worktrees next to your project. Nothing is uploaded except as listed above.
 - **App data:** settings, plans, run history, privacy choices (`privacy.json`), in Agent Ship's data folder.
-- **Live view.** Agent Ship adds a hook to `~/.claude/settings.json` so Claude Code tells it what each session is
+- **Agents.** Agent Ship adds a hook to `~/.claude/settings.json` so Claude Code tells it what each session is
   doing. That goes from Claude Code to Agent Ship over this computer only. Turn it off in Settings, Privacy,
-  *Show Claude Code sessions in Live*: the hook is removed at once. Live and steering then stop working.
+  *Show Claude Code sessions in Agents*: the hook is removed at once. That screen and steering then stop working.
+- **Demo videos and pictures.** The video and the picture in Launch are each designed by an agent (so what it reads,
+  your own picture of the app included, goes to the AI company you chose), then made and saved on this computer, in
+  Agent Ship's data folder. The page each is made from cannot reach the network or any file outside its own folder.
+  Nothing is posted.
 - **Try it and X-ray.** Your app runs on 127.0.0.1 and is shown inside Agent Ship. What X-ray measures stays here.
 
 ## Uninstalling

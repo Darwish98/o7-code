@@ -3,7 +3,7 @@
 // side effects, and every rule here is directly testable.
 import type { Guess } from './guesses'
 import type { RunMode } from './mode'
-import { analyzeGraph, type PlanTask } from './planGraph'
+import { analyzeGraph, sharesArea, type PlanTask } from './planGraph'
 import { guessKind, guessSize, parseKind, parseSize, type Effort, type ModelTier, type Quality, type TaskKind, type TaskSize } from '../models/router'
 import { usageLimitReset } from '../models/usageLimit'
 import { MONEY, PARALLEL, QA } from '../../../config/limits'
@@ -20,10 +20,19 @@ export type TaskStatus =
   | 'failed'
   /** Something it depends on failed, so it cannot start. */
   | 'blocked'
-  /** A pull request is waiting on something only a person can do. */
-  | 'attention'
 
-export type LandVia = 'local' | 'pr'
+/** What starting a plan's build needs. Only the first four come from the person; the rest is worked out when left out. */
+export interface StartPlanRun {
+  projectId: string
+  limitUsd: number
+  quality?: Quality
+  mode?: RunMode
+  base?: string
+  test?: string
+  parallel?: number
+  afterBuild?: AfterBuild
+  checkGoals?: boolean
+}
 
 export interface TaskRun {
   key: string
@@ -33,12 +42,6 @@ export interface TaskRun {
   runId?: string
   landRunId?: string
   branch?: string
-  prUrl?: string
-  prNumber?: number | null
-  /** The commit whose merged result passed its tests. A pull request merges only at exactly this commit. */
-  provenSha?: string
-  /** GitHub's base branch when that proof started. Once it moves, the proof no longer says anything about the merge. */
-  provenBase?: string
   /** Why it failed, is blocked, or what it waits for. */
   reason?: string
   /** What its builder said it did: the handoff to the tasks after it. */
@@ -63,6 +66,8 @@ export interface TaskRun {
   waitsForYou?: boolean
   /** Hands-on: the person said to land it. */
   landOk?: boolean
+  /** Its merge or build ran into the plan's limit this many times and was carried on by itself. */
+  topUps?: number
   landAttempts: number
   costUsd: number
   tokens: number
@@ -175,16 +180,27 @@ export const QA_MIN_USD = MONEY.minLookUsd
 /** Every score at least this, and the product is ready to ship. */
 export const SHIP_SCORE = QA.shipScore
 
+/** Something one builder's work told the others while they were building. */
+export interface CrewNote {
+  at: number
+  /** `overlap`: two are changing the same file. `landed`: a task's work is in the base now. `said`: a builder told the others something.
+   *  `guided`: the orchestrator decided who should know, and what to tell them. */
+  kind: 'overlap' | 'landed' | 'said' | 'guided'
+  /** The task it is about, and the ones that were told. */
+  from: string
+  to: string[]
+  text: string
+}
+
 export interface PlanRunState {
+  /** The latest things running agents told each other, newest last. */
+  crew?: CrewNote[]
   projectId: string
   planFile: string
   base: string
   test: string
-  landVia: LandVia
   parallel: number
   limitUsd: number
-  /** What GitHub allows here, read once at the start. */
-  mergeMethods?: ('merge' | 'squash' | 'rebase')[]
   startedAt: number
   status: PlanRunStatus
   /** In plan order. */
@@ -208,7 +224,7 @@ export interface PlanRunState {
   mode?: RunMode
   /** Hands-off: per goal, the fixes failed checks have added so far. */
   fixTries?: Record<string, number>
-  /** What answering builders' guesses from the person's picks has cost. */
+  /** What answering builders' guesses from the person's picks, and the orchestrator, have cost. */
   answers?: { spentUsd: number; tokens: number }
   /** Per goal, the landed tasks a one-goal look last started from: it is not looked at again until another lands. */
   goalLooked?: Record<string, string>
@@ -231,14 +247,14 @@ export const landedOf = (r: PlanRunState): number => r.tasks.filter((t) => t.sta
 /** Less than this left, and no new task is worth starting. */
 export const MIN_START_USD = MONEY.minStartUsd
 
-const TROUBLE: ReadonlySet<TaskStatus> = new Set(['failed', 'blocked', 'attention'])
+const TROUBLE: ReadonlySet<TaskStatus> = new Set(['failed', 'blocked'])
 
 /** A task's kind: what its `Kind:` line says, or a guess from its words. */
 export const kindOf = (t: PlanTask): TaskKind => parseKind(t.kind) ?? guessKind(`${t.title}. ${t.detail} ${t.doneWhen}`)
 /** A task's size: what its `Size:` line says, or a guess from how much it asks for. */
 export const sizeOf = (t: PlanTask): TaskSize => parseSize(t.size) ?? guessSize(`${t.title}. ${t.detail} ${t.doneWhen} ${t.inApp}`)
 
-export function initialRun(tasks: readonly PlanTask[], o: Pick<PlanRunState, 'projectId' | 'planFile' | 'base' | 'test' | 'landVia' | 'parallel' | 'limitUsd' | 'quality' | 'afterBuild' | 'checkGoals' | 'mode'>, now: number): PlanRunState {
+export function initialRun(tasks: readonly PlanTask[], o: Pick<PlanRunState, 'projectId' | 'planFile' | 'base' | 'test' | 'parallel' | 'limitUsd' | 'quality' | 'afterBuild' | 'checkGoals' | 'mode'>, now: number): PlanRunState {
   const quality = o.quality ?? 'balanced'
   const qa: QaState = { round: 0, maxRounds: o.afterBuild ? lookRounds(quality, o.afterBuild) : QA_ROUNDS[quality], status: 'idle', spentUsd: 0, tokens: 0 }
   return settle({ ...o, startedAt: now, status: 'running', tasks: tasks.map(fresh), qa }, tasks)
@@ -309,24 +325,34 @@ export function syncPlan(run: PlanRunState, tasks: readonly PlanTask[]): PlanRun
 /** The most tasks built in one session. One experiment found resetting every three tasks cheapest. */
 export const MAX_GROUP = PARALLEL.tasksPerSession
 
+/** While a task is in one of these, the part of the app it changes is its own. */
+const HOLDS_AREA: ReadonlySet<TaskStatus> = new Set(['running', 'landing'])
+
 /** A task that is not following another in its group: it runs and lands on its own behalf. */
 export const isLead = (t: TaskRun): boolean => !t.groupOf
 
 /**
- * The tasks that can be built in one session with `startId`: a chain where each task needs only the one
- * before it, and nothing else waits on that one. Anything else would make other work wait for the whole
- * group. Returns ids in build order, starting with `startId`.
+ * The tasks that can be built in one session with `startId`: each needs only the one before it, or changes the
+ * same part of the app and would have waited its turn anyway. Nothing outside may wait on the ones before the last:
+ * it would wait for the whole group. `apart` are tasks about to start on their own, whose parts of the app are
+ * theirs. Returns ids in build order, starting with `startId`.
  */
-export function chainFrom(run: PlanRunState, tasks: readonly PlanTask[], startId: string, max = MAX_GROUP): string[] {
+export function chainFrom(run: PlanRunState, tasks: readonly PlanTask[], startId: string, max = MAX_GROUP, apart: readonly string[] = []): string[] {
   const statusOf = new Map(run.tasks.map((t) => [t.id, t.status]))
   const open = tasks.filter((t) => !t.done && statusOf.get(t.id) !== 'landed')
+  const others = tasks.filter((t) => t.id !== startId && (apart.includes(t.id) || HOLDS_AREA.has(statusOf.get(t.id) ?? 'waiting')))
+  const free = (t: PlanTask): boolean => statusOf.get(t.id) === 'waiting' && !apart.includes(t.id) && !others.some((o) => sharesArea(o, t))
   const chain = [startId]
   while (chain.length < max) {
     const cur = chain[chain.length - 1]
-    const dependents = open.filter((t) => (t.needs ?? []).includes(cur))
-    if (dependents.length !== 1) break
-    const next = dependents[0]
-    if ((next.needs ?? []).length !== 1 || statusOf.get(next.id) !== 'waiting') break
+    const dependents = open.filter((t) => !chain.includes(t.id) && (t.needs ?? []).some((n) => chain.includes(n)))
+    const next =
+      dependents.length === 1
+        ? dependents.find((t) => t.needs!.length === 1 && t.needs![0] === cur && free(t))
+        : dependents.length === 0
+          ? open.find((t) => !chain.includes(t.id) && free(t) && chain.some((id) => sharesArea(tasks.find((x) => x.id === id)!, t)) && (t.needs ?? []).every((n) => !statusOf.has(n) || statusOf.get(n) === 'landed'))
+          : undefined
+    if (!next) break
     chain.push(next.id)
   }
   return chain
@@ -340,12 +366,11 @@ export function followGroups(list: readonly TaskRun[]): TaskRun[] {
     const lead = byKey.get(t.groupOf)
     // The group's first is being built again from scratch: this one waits its own turn.
     if (!lead || lead.status === 'waiting' || lead.status === 'blocked') return { ...t, groupOf: undefined, status: 'waiting', reason: undefined }
-    const trouble = lead.status === 'failed' || lead.status === 'attention'
+    const trouble = lead.status === 'failed'
     return {
       ...t,
       status: lead.status,
       branch: lead.branch,
-      prUrl: lead.prUrl,
       summary: lead.summary,
       reason: lead.status === 'landed' ? undefined : `Built together with ${lead.id}. ${lead.title}${trouble && lead.reason ? `: ${lead.reason}` : ''}`
     }
@@ -365,7 +390,7 @@ export function settle(run: PlanRunState, tasks: readonly PlanTask[]): PlanRunSt
     for (const n of needsOf.get(id) ?? []) {
       const dep = byId.get(n)
       if (!dep || seen.has(n)) continue
-      if (dep.status === 'failed' || dep.status === 'attention') hit = dep
+      if (dep.status === 'failed') hit = dep
       else hit = culprit(n, new Set(seen).add(n))
       if (hit) break
     }
@@ -382,7 +407,7 @@ export function settle(run: PlanRunState, tasks: readonly PlanTask[]): PlanRunSt
   return { ...run, tasks: next }
 }
 
-/** Tasks to start now: everything they depend on has landed, up to the parallel limit. */
+/** Tasks to start now: everything they depend on has landed and nobody is changing their part of the app, up to the parallel limit. */
 export function readyToStart(run: PlanRunState, tasks: readonly PlanTask[]): TaskRun[] {
   if (run.status !== 'running' || analyzeGraph(tasks).cycle) return []
   const busy = run.tasks.filter((t) => t.status === 'running' && isLead(t)).length
@@ -396,13 +421,22 @@ export function readyToStart(run: PlanRunState, tasks: readonly PlanTask[]): Tas
   const ready = run.tasks.filter((t) => t.status === 'waiting' && (needsOf.get(t.id) ?? []).every((n) => !byId.has(n) || byId.get(n)!.status === 'landed'))
   const slice = ready.find((t) => kinds.get(t.id) === 'slice')
   if (slice) return busy ? [] : [slice]
-  return ready.slice(0, room)
+  const planOf = new Map(tasks.map((t) => [t.id, t]))
+  const held = run.tasks.filter((t) => HOLDS_AREA.has(t.status)).flatMap((t) => planOf.get(t.id) ?? [])
+  const start: TaskRun[] = []
+  for (const t of ready) {
+    const plan = planOf.get(t.id)
+    if (start.length >= room || !plan || held.some((h) => sharesArea(h, plan))) continue
+    start.push(t)
+    held.push(plan)
+  }
+  return start
 }
 
 /** The next task in line to land. Only one at a time: each merges onto the result of the last. */
 export function nextToLand(run: PlanRunState): TaskRun | null {
   const leads = run.tasks.filter(isLead)
-  if (leads.some((t) => t.status === 'landing' && (t.landRunId || t.provenSha))) return null
+  if (leads.some((t) => t.status === 'landing' && t.landRunId)) return null
   return leads.find((t) => t.status === 'landing') ?? null
 }
 
@@ -421,9 +455,9 @@ export function retryTask(run: PlanRunState, tasks: readonly PlanTask[], key: st
   // Trying again on a grouped task tries its whole group.
   key = run.tasks.find((t) => t.key === key)?.groupOf ?? key
   const list = run.tasks.map((t) =>
-    t.key === key && (t.status === 'failed' || t.status === 'attention')
+    t.key === key && t.status === 'failed'
       ? // A branch that passed its checks only needs landing again, not rebuilding.
-        { ...t, status: t.branch ? ('landing' as const) : ('waiting' as const), reason: undefined, outOfMoney: undefined, runId: t.branch ? t.runId : undefined, landRunId: undefined, prNumber: undefined, prUrl: undefined, provenSha: undefined, provenBase: undefined, landAttempts: 0 }
+        { ...t, status: t.branch ? ('landing' as const) : ('waiting' as const), reason: undefined, outOfMoney: undefined, runId: t.branch ? t.runId : undefined, landRunId: undefined, landAttempts: 0, topUps: 0 }
       : t
   )
   return settle({ ...run, status: 'running', note: undefined, tasks: list }, tasks)
@@ -449,7 +483,7 @@ export function statusLine(run: PlanRunState): string {
   const landed = landedOf(run)
   const n = (s: TaskStatus): number => run.tasks.filter((t) => t.status === s).length
   const rated = run.qa?.scores ? `. Rated works ${run.qa.scores.works}, looks ${run.qa.scores.looks}, feels ${run.qa.scores.feels} of 10` : ''
-  if (run.status === 'running' && run.qa?.status === 'running') return `All ${total} landed. Trying the result out (look ${run.qa.round} of ${run.qa.maxRounds})${rated}`
+  if (run.status === 'running' && run.qa?.status === 'running') return `All ${total} shipped. Trying the result out (look ${run.qa.round} of ${run.qa.maxRounds})${rated}`
   if (run.qa?.status === 'review' && run.qa.suggested?.length) {
     const n = run.qa.suggested.length
     return `All ${total} shipped${rated}. ${n} fix${n === 1 ? '' : 'es'} suggested: pick which to build`
@@ -464,12 +498,13 @@ export function statusLine(run: PlanRunState): string {
     case 'interrupted':
       return `${landed} of ${total} shipped. Agent Ship closed while this ran`
     case 'blocked':
-      return `${landed} of ${total} shipped. ${n('failed') + n('attention')} need${n('failed') + n('attention') === 1 ? 's' : ''} you, ${n('blocked')} blocked`
+      return `${landed} of ${total} shipped. ${n('failed')} need${n('failed') === 1 ? 's' : ''} you, ${n('blocked')} blocked`
     default: {
       // Hands-on: built and reviewed, waiting for the person to land it.
       const yours = run.tasks.filter((t) => t.status === 'landing' && t.waitsForYou).length
-      if (run.goalLook && !run.tasks.some((t) => t.status === 'running' || t.status === 'landing')) return `${landed} of ${total} landed. Checking the goals in the app`
-      return `${landed} of ${total} landed, ${n('running')} building, ${n('landing') - yours} landing${yours ? `, ${yours} for you to land` : ''}`
+      if (run.goalLook && !run.tasks.some((t) => t.status === 'running' || t.status === 'landing')) return `${landed} of ${total} shipped. Checking the goals in the app`
+      const parts = [[n('running'), 'building'], [n('landing') - yours, 'shipping'], [yours, 'for you to land']] as const
+      return [`${landed} of ${total} shipped`, ...parts.filter(([count]) => count).map(([count, what]) => `${count} ${what}`)].join(', ')
     }
   }
 }

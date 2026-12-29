@@ -4,8 +4,8 @@
 .orb {
   /* A warm night: Pip's graphite for the sky and the core it stands on,
      its orange as the glow around it, cream for the comet. */
-  --orb-bg: #100e0c;
-  --orb-bg-2: #2a1f16;
+  --orb-bg: #101010;
+  --orb-bg-2: #1b1816;
   --orb-core: #221c17;
   --orb-core-hi: #4a3a2c;
   --orb-nebula: #f07a24;
@@ -27,8 +27,8 @@
 }
 
 :root[data-theme='light'] .orb {
-  --orb-bg: #f3ece1;
-  --orb-bg-2: #fffcf6;
+  --orb-bg: #f5f4f2;
+  --orb-bg-2: #ffffff;
   --orb-core: #2b2622;
   --orb-core-hi: #51463c;
   --orb-nebula: #f2924a;
@@ -46,7 +46,7 @@
 .orb-empty {
   align-items: center;
   justify-content: center;
-  font-size: 13px;
+  font-size: var(--t-body);
   color: var(--orb-faint);
 }
 
@@ -77,10 +77,8 @@
 }
 
 .orb-folder {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: var(--t-caption);
+  font-weight: 600;
   fill: var(--orb-faint);
 }
 
@@ -132,11 +130,11 @@
 }
 
 .orb-star-g {
-  transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), scale var(--press);
 }
 
 .orb-star {
-  transition: r 0.5s ease;
+  transition: r 0.5s ease, scale var(--press);
 }
 
 .orb-star-read {
@@ -174,7 +172,7 @@
 }
 
 .orb-label {
-  font-size: 10.5px;
+  font-size: var(--t-caption);
   font-weight: 600;
   fill: var(--orb-ink);
   paint-order: stroke;
@@ -189,7 +187,7 @@
 }
 
 .orb-head {
-  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), scale var(--press);
   pointer-events: none;
 }
 
@@ -272,7 +270,7 @@
   gap: 8px;
   max-width: calc(100% - 40px);
   padding: 6px 14px;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   font-weight: 600;
   color: var(--orb-ink);
   white-space: nowrap;
@@ -281,7 +279,7 @@
   background: rgb(150 132 110 / 14%);
   backdrop-filter: blur(8px);
   border: 1px solid var(--orb-line);
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 .orb-caption-dot {
@@ -302,9 +300,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 14px 10px;
+  padding: 8px 24px 12px;
   color: var(--orb-faint);
-  border-top: 1px solid var(--orb-line);
 }
 
 .orb-bar .btn {
@@ -317,7 +314,7 @@
 .orb-scrub {
   flex: 1 1 auto;
   min-width: 60px;
-  accent-color: var(--spark);
+  accent-color: var(--orb-ink);
 }
 
 .orb-live {
@@ -326,12 +323,12 @@
   gap: 6px;
   padding: 3px 10px;
   font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 700;
+  font-size: var(--t-small);
+  font-weight: 600;
   color: var(--orb-faint);
   background: none;
   border: 1px solid var(--orb-line);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   cursor: pointer;
 }
 
@@ -344,41 +341,13 @@
 
 .orb-live-on {
   color: var(--orb-fail);
-  border-color: var(--orb-fail);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--orb-fail) 14%, transparent);
 }
 
 .orb-live-on .orb-live-dot {
   background: var(--orb-fail);
   animation: fl-pulse 1.2s ease-in-out infinite;
-}
-
-/* The Stream / Orbit switch in the panel's header. */
-.mind-views {
-  display: inline-flex;
-  padding: 2px;
-  background: var(--surface-alt);
-  border-radius: 8px;
-}
-
-.mind-view {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  background: none;
-  border: 0;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.mind-view-on {
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
 }
 
 @media (max-width: 1100px) {
@@ -435,7 +404,7 @@
 
 .orb-dim {
   opacity: 0.16;
-  transition: opacity 0.25s;
+  transition: opacity 0.25s, scale var(--press);
 }
 
 .orb-tick.orb-dim {
@@ -456,7 +425,7 @@
 
 .orb-folder {
   cursor: pointer;
-  transition: fill 0.15s;
+  transition: fill 0.15s, scale var(--press);
 }
 
 .orb-folder:hover {
@@ -468,19 +437,19 @@
   z-index: 5;
   max-width: 300px;
   padding: 8px 10px;
-  font-size: 12px;
+  font-size: var(--t-small);
   line-height: 1.45;
   color: var(--orb-ink);
   background: color-mix(in srgb, var(--orb-bg) 88%, transparent);
   backdrop-filter: blur(10px);
   border: 1px solid var(--orb-line);
-  border-radius: 9px;
+  border-radius: var(--r-sm);
   box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
   pointer-events: none;
 }
 
 .orb-tip b {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .orb-tip-dim {
@@ -499,7 +468,7 @@
   background: color-mix(in srgb, var(--orb-bg) 80%, transparent);
   backdrop-filter: blur(8px);
   border: 1px solid var(--orb-line);
-  border-radius: 10px;
+  border-radius: var(--r-md);
 }
 
 .orb-zoom button {
@@ -509,12 +478,12 @@
   width: 28px;
   height: 28px;
   font-family: inherit;
-  font-size: 13px;
-  font-weight: 800;
+  font-size: var(--t-body);
+  font-weight: 600;
   color: var(--orb-ink);
   background: none;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   cursor: pointer;
 }
 
@@ -547,7 +516,7 @@
   background: color-mix(in srgb, var(--orb-bg) 90%, transparent);
   backdrop-filter: blur(12px);
   border: 1px solid var(--orb-line);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   box-shadow: 0 16px 40px rgb(0 0 0 / 30%);
   animation: orb-card-in 0.16s ease-out;
 }
@@ -576,13 +545,13 @@
 
 .orb-card strong,
 .orb-guide-card strong {
-  font-size: 14px;
+  font-size: var(--t-callout);
   overflow-wrap: anywhere;
 }
 
 .orb-card header span {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--t-caption);
   color: var(--orb-faint);
   overflow-wrap: anywhere;
 }
@@ -594,7 +563,7 @@
   color: var(--orb-faint);
   background: none;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   cursor: pointer;
 }
 
@@ -608,7 +577,7 @@
   flex-wrap: wrap;
   gap: 12px;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--orb-faint);
 }
 
@@ -634,12 +603,12 @@
   padding: 5px 8px;
   text-align: left;
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--orb-ink);
   background: rgb(150 132 110 / 10%);
   border: 1px solid transparent;
   border-left: 3px solid var(--orb-read);
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   cursor: pointer;
 }
 
@@ -657,7 +626,7 @@
 .orb-touch-n {
   min-width: 18px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--t-caption);
   color: var(--orb-faint);
 }
 
@@ -665,7 +634,7 @@
   flex-basis: 100%;
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--t-caption);
   color: var(--orb-fail);
   overflow-wrap: anywhere;
 }
@@ -673,7 +642,7 @@
 .orb-step-text {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--t-small);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -694,7 +663,7 @@
 }
 
 .orb-card-hint {
-  font-size: 11px;
+  font-size: var(--t-caption);
   color: var(--orb-faint);
 }
 
@@ -718,7 +687,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   cursor: help;
 }
 
@@ -728,12 +697,12 @@
   height: 30px;
   padding: 2px;
   background: rgb(150 132 110 / 12%);
-  border-radius: 8px;
+  border-radius: var(--r-sm);
 }
 
 .orb-guide-keys {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--t-small);
   line-height: 1.6;
   color: var(--orb-faint);
 }
@@ -753,12 +722,12 @@
   gap: 5px;
   padding: 3px 8px;
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--t-caption);
   font-weight: 600;
   color: var(--orb-faint);
   background: none;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   cursor: pointer;
 }
 
@@ -808,7 +777,7 @@
 }
 
 .orb-count text {
-  font-size: 10px;
-  font-weight: 800;
+  font-size: var(--t-caption);
+  font-weight: 600;
   fill: var(--orb-ink);
 }

@@ -323,8 +323,8 @@ export function Orbit({ view, working }: { view: MindView | null; working: boole
               <stop offset="100%" stopColor="var(--orb-core)" />
             </radialGradient>
             <radialGradient id="orb-nebula" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="var(--orb-nebula)" stopOpacity="0.55" />
-              <stop offset="70%" stopColor="var(--orb-nebula)" stopOpacity="0.08" />
+              <stop offset="0%" stopColor="var(--orb-nebula)" stopOpacity="0.28" />
+              <stop offset="70%" stopColor="var(--orb-nebula)" stopOpacity="0.03" />
               <stop offset="100%" stopColor="var(--orb-nebula)" stopOpacity="0" />
             </radialGradient>
             <clipPath id="orb-core-clip">

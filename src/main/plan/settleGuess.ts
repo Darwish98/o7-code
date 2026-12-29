@@ -40,7 +40,7 @@ export async function settleOneGuess(ctx: Guesses, projectId: string, key: strin
       const own = parsePlan(text).find((t) => t.key === task.key) ?? parsePlan(text).find((t) => t.id === task.id)
       const slot = own ? goalOf(own) : 'other'
       const covers = slot === 'foundation' || slot === 'other' ? [] : [slot]
-      const r = addTask(text, `${guess.decision}: ${choice}`, `${guess.decision}: ${choice}, as ${from ? 'the person picked' : 'the person chose'}, and a test shows it.`, own && task.status !== 'landed' ? [own.id] : [], {
+      const r = addTask(text, `${guess.decision}: ${choice}`, `${guess.decision}: ${choice}, as ${from ? 'the person picked' : 'the person chose'}, and a test shows it.`, own ? [own.id] : [], {
         detail: `Task ${task.id} built "${guess.chosen}"; ${who} says "${choice}" (${settled.id}). Change that, and nothing else.`,
         kind: 'polish',
         size: 'S',

@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { syncDependencies, type Installer } from './deps'
+import { environmentFailure, syncDependencies, type Installer } from './deps'
+import { removePackages } from './nodeModules'
 
 let root: string
 let project: string
@@ -24,8 +25,12 @@ const fakeInstall = (calls: string[]): Installer => async (dir) => {
   }
   return { ok: true }
 }
-const sync = (install: Installer) => syncDependencies({ cwd: copy, project, cacheRoot: cache, signal, install })
-const linked = (): boolean => fs.lstatSync(path.join(copy, 'node_modules')).isSymbolicLink()
+const sync = (install: Installer) => syncDependencies({ cwd: copy, project, cacheRoot: cache, signal, install, againMs: [1, 1] })
+/** Its packages are links into a shared install, in a folder of its own. */
+const linked = (): boolean => {
+  const nm = path.join(copy, 'node_modules')
+  return !fs.lstatSync(nm).isSymbolicLink() && fs.readdirSync(nm).some((n) => fs.lstatSync(path.join(nm, n)).isSymbolicLink())
+}
 const has = (name: string): boolean => fs.existsSync(path.join(copy, 'node_modules', name, 'package.json'))
 
 beforeEach(() => {
@@ -38,11 +43,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   // Unlink first so removing the folder never recurses through a link into the cache.
-  try {
-    fs.unlinkSync(path.join(copy, 'node_modules'))
-  } catch {
-    /* not a link */
-  }
+  removePackages(path.join(copy, 'node_modules'))
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
 
@@ -80,11 +81,11 @@ describe('syncDependencies', () => {
     const calls: string[] = []
     manifest(copy, { three: '1' })
     await sync(fakeInstall(calls))
-    fs.unlinkSync(path.join(copy, 'node_modules'))
+    removePackages(path.join(copy, 'node_modules'))
     expect(await sync(fakeInstall(calls))).toEqual({ ok: true, action: 'cached' })
     expect(calls).toHaveLength(1)
 
-    fs.unlinkSync(path.join(copy, 'node_modules'))
+    removePackages(path.join(copy, 'node_modules'))
     manifest(copy, { three: '1', 'cannon-es': '1' })
     expect(await sync(fakeInstall(calls))).toEqual({ ok: true, action: 'installed' })
     expect(calls).toHaveLength(2)
@@ -96,7 +97,7 @@ describe('syncDependencies', () => {
     manifest(copy, { three: '1' })
     fs.writeFileSync(path.join(copy, 'package-lock.json'), '{"a":1}')
     await sync(fakeInstall(calls))
-    fs.unlinkSync(path.join(copy, 'node_modules'))
+    removePackages(path.join(copy, 'node_modules'))
     fs.writeFileSync(path.join(copy, 'package-lock.json'), '{"a":2}')
     await sync(fakeInstall(calls))
     expect(calls).toHaveLength(2)
@@ -164,7 +165,102 @@ describe('syncDependencies', () => {
     ])
     expect(a.ok && b.ok).toBe(true)
     expect(calls).toHaveLength(1)
-    fs.unlinkSync(path.join(other, 'node_modules'))
+    removePackages(path.join(other, 'node_modules'))
+  })
+})
+
+describe('a shared install that other tasks are using', () => {
+  // Reported: a builder ran `npm ci` in its copy, which emptied the folder every copy (or the person's own project)
+  // was linked to. The next test run said "'vitest' is not recognized", and cleaning up failed with ENOTEMPTY.
+  const shared = (): string => path.join(cache, fs.readdirSync(cache)[0], 'node_modules')
+
+  it('is not touched by an agent that reinstalls or deletes packages in its own copy', async () => {
+    const { execSync } = await import('node:child_process')
+    const local = path.join(root, 'local-pkg')
+    fs.mkdirSync(local)
+    fs.writeFileSync(path.join(local, 'package.json'), '{"name":"local-pkg","version":"1.0.0"}')
+    fs.writeFileSync(path.join(copy, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', dependencies: { 'local-pkg': 'file:../local-pkg' } }))
+    execSync('npm install --package-lock-only --offline --no-audit --no-fund', { cwd: copy, stdio: 'pipe' })
+    const install: Installer = async (dir) => {
+      for (const p of ['local-pkg', '@scope/tool']) {
+        fs.mkdirSync(path.join(dir, 'node_modules', p), { recursive: true })
+        fs.writeFileSync(path.join(dir, 'node_modules', p, 'package.json'), '{"version":"1.0.0"}')
+      }
+      return { ok: true }
+    }
+    expect(await sync(install)).toEqual({ ok: true, action: 'installed' })
+    const kept = path.join(shared(), 'local-pkg', 'package.json')
+    expect(fs.existsSync(path.join(copy, 'node_modules', '@scope', 'tool', 'package.json'))).toBe(true)
+    execSync('npm ci --offline --no-audit --no-fund', { cwd: copy, stdio: 'pipe' })
+    expect(fs.existsSync(kept)).toBe(true)
+    expect(fs.existsSync(path.join(shared(), '@scope', 'tool', 'package.json'))).toBe(true)
+    // And what the app itself removes stops at the links too.
+    removePackages(path.join(copy, 'node_modules'))
+    await sync(install)
+    removePackages(path.join(copy, 'node_modules'))
+    expect(fs.existsSync(kept)).toBe(true)
+  }, 60_000)
+
+  it('is replaced beside itself when it is damaged, never repaired in place', async () => {
+    const calls: string[] = []
+    manifest(copy, { three: '1' })
+    await sync(fakeInstall(calls))
+    const old = shared()
+    fs.rmSync(path.join(old, 'three'), { recursive: true })
+    removePackages(path.join(copy, 'node_modules'))
+    expect(await sync(fakeInstall(calls))).toEqual({ ok: true, action: 'installed' })
+    expect(calls).toHaveLength(2)
+    expect(calls[0]).not.toBe(calls[1])
+    expect(fs.existsSync(old)).toBe(true) // whoever still uses it is not disturbed
+    expect(has('three')).toBe(true)
+  })
+
+  it('a copy gets the versions its own lockfile names, not whatever the project has installed', async () => {
+    manifest(copy, { three: '^1' })
+    fs.writeFileSync(path.join(copy, 'package-lock.json'), JSON.stringify({ packages: { 'node_modules/three': { version: '1.2.0' } } }))
+    fs.mkdirSync(path.join(project, 'node_modules', 'three'), { recursive: true })
+    fs.writeFileSync(path.join(project, 'node_modules', 'three', 'package.json'), '{"version":"1.1.0"}')
+    expect(await sync(fakeInstall([]))).toEqual({ ok: true, action: 'installed' })
+  })
+
+  it("links a workspace's own package to this copy's version of it, not the project's", async () => {
+    const { linkPackages } = await import('./nodeModules')
+    for (const at of [project, copy]) {
+      fs.mkdirSync(path.join(at, 'packages', 'ui'), { recursive: true })
+      fs.writeFileSync(path.join(at, 'packages', 'ui', 'who.txt'), at === copy ? 'copy' : 'project')
+    }
+    fs.mkdirSync(path.join(project, 'node_modules', '.vite'), { recursive: true })
+    fs.symlinkSync(path.join(project, 'packages', 'ui'), path.join(project, 'node_modules', 'ui'), process.platform === 'win32' ? 'junction' : 'dir')
+    linkPackages(path.join(copy, 'node_modules'), path.join(project, 'node_modules'), project)
+    expect(fs.readFileSync(path.join(copy, 'node_modules', 'ui', 'who.txt'), 'utf8')).toBe('copy')
+    expect(fs.existsSync(path.join(copy, 'node_modules', '.vite'))).toBe(false)
+    removePackages(path.join(project, 'node_modules'))
+  })
+})
+
+describe("an install that fails for this computer's reasons", () => {
+  it('is tried again, and only then reported, as something no change to the code can fix', async () => {
+    manifest(copy, { three: '1' })
+    const calls: string[] = []
+    let left = 1
+    const flaky: Installer = async (dir, s) => (left-- > 0 ? { ok: false, output: 'npm error code ECONNRESET' } : fakeInstall(calls)(dir, s))
+    expect(await sync(flaky)).toEqual({ ok: true, action: 'installed' })
+    removePackages(path.join(copy, 'node_modules'))
+    manifest(copy, { four: '1' })
+    let tries = 0
+    const down: Installer = async () => (tries++, { ok: false, output: 'npm error code ENOTFOUND' })
+    expect(await sync(down)).toMatchObject({ ok: false, environment: true })
+    expect(tries).toBe(3)
+  })
+
+  it('a package that does not exist is the project\'s to fix, and is not tried again', async () => {
+    manifest(copy, { nope: '1' })
+    let tries = 0
+    const r = await sync(async () => (tries++, { ok: false, output: 'npm error code E404 ... ENOTFOUND' }))
+    expect(r).toMatchObject({ ok: false })
+    expect('environment' in r).toBe(false)
+    expect(tries).toBe(1)
+    expect(environmentFailure('ENOTEMPTY: directory not empty, rmdir')).toBe(true)
   })
 })
 
@@ -211,7 +307,7 @@ describe('the real npm installer', () => {
       expect(calls[1]).toContain('--legacy-peer-deps')
 
       process.env.FAKE_NPM_ALWAYS = '1'
-      fs.unlinkSync(path.join(copy, 'node_modules'))
+      removePackages(path.join(copy, 'node_modules'))
       fs.writeFileSync(path.join(copy, 'package.json'), JSON.stringify({ name: 'x-app', dependencies: { x: '2.0.0' } }))
       const r = await syncDependencies({ cwd: copy, project, cacheRoot: cache, signal, install: npmInstall })
       expect(r.ok).toBe(false)
@@ -274,7 +370,7 @@ describe('installCommand', () => {
     manifest(copy, { three: '1' })
     const calls: string[] = []
     await sd({ cwd: copy, project, cacheRoot: cache, signal, install: fakeInstall(calls) })
-    fs.unlinkSync(path.join(copy, 'node_modules'))
+    removePackages(path.join(copy, 'node_modules'))
     fs.writeFileSync(path.join(copy, 'pnpm-lock.yaml'), 'lockfileVersion: 9')
     await sd({ cwd: copy, project, cacheRoot: cache, signal, install: fakeInstall(calls) })
     expect(calls).toHaveLength(2)

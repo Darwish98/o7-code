@@ -65,7 +65,7 @@ export function Composer({
       style={live ? ({ '--lv': v.level.toFixed(2) } as CSSProperties) : undefined}
       onMouseDown={(e) => {
         // A click on the box's padding or bar background still lands in the text.
-        if (e.target === e.currentTarget) {
+        if (!(e.target as HTMLElement).closest('textarea, button, a, input, select')) {
           e.preventDefault()
           field.current?.focus()
         }

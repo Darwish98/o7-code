@@ -54,7 +54,7 @@ export interface Control {
 
 const ControlCtx = createContext<Control | null>(null)
 
-/** One control state for the whole window: the Live tab and the board's drawer share it. */
+/** One control state for the whole window: the Agents screen and the board's drawer share it. */
 export function ControlProvider({ children }: { children: ReactNode }): JSX.Element {
   return createElement(ControlCtx.Provider, { value: useControlState() }, children)
 }

@@ -105,6 +105,7 @@ export const PLAN_ITEM_FORMAT = [
   '      Covers: M1, M2',
   '      Rests on: A1',
   '      Kind: slice · Size: M',
+  '      Area: all',
   '      Needs: none'
 ].join('\n')
 
@@ -114,10 +115,13 @@ export const PLAN_ITEM_FORMAT = [
  */
 export const PLAN_RULES = [
   'How to write the plan\'s items:',
-  '1. Item 1 is the first usable version (Kind: slice): every must-have in OVERVIEW.md working end to end in its',
-  '   simplest form, with the look from DIRECTION.md already started. A person handed only item 1 has what they',
-  '   asked for. Not scaffolding and not one module. Only when the must-haves are truly too much for one agent in',
-  '   one session do the items straight after item 1 finish them, before anything else.',
+  '1. Item 1 is the first usable version (Kind: slice): the must-haves that only make sense together, working end to',
+  '   end in their simplest form, with the look from DIRECTION.md already started. A person handed only item 1 can',
+  '   use it for what they asked for. Not scaffolding and not one module. In a small idea that is every must-have. In',
+  '   a larger one, a must-have that stands on its own once that works (another provider, sharing, an installer, more',
+  '   languages) gets its own item straight after, needing only item 1: more than about six separate parts in item 1',
+  '   is too much for one agent to do well in one session. What is costly to add later (the text in string files, a',
+  '   layout that can mirror) is still prepared in item 1.',
   '2. Order the items by what a person would miss most: must-haves first, then the signature moments, then the',
   '   finish. The build can stop after any item, when its money runs out, and what has landed by then must be the',
   '   most useful product that money could buy. Nothing a person asked for waits behind a refinement.',
@@ -132,11 +136,17 @@ export const PLAN_RULES = [
   '   sound and details that make it feel good. Group them into one or two items after the must-haves.',
   '6. Each item is small enough for one agent in one session, and has a "Done when" line a test can check, an',
   '   "In the app" line saying what a person does and sees, a line with "Kind:" (slice, core, feature, ui, polish,',
-  '   integration or mechanical) and "Size:" (S, M or L), and a "Needs:" line naming the items it truly depends on.',
+  '   integration or mechanical) and "Size:" (S, M or L), an "Area:" line and a "Needs:" line (rule 7).',
   '   Size is the work, not its importance: S is a few files a developer would finish in an hour or two (a whole',
   '   calculator or to-do list, one form), M a screen or system with several parts, L many files or a hard system.',
-  '7. Items that change the same shared files (the entry point, the app shell, the main scene) depend on each other',
-  '   instead of running at once. Items that touch unrelated things do not depend on each other.',
+  '7. "Needs:" is only for what an item cannot be built without: it uses what the other makes. When the other fails,',
+  '   this one is stuck, so never use it for a tidy order. Items that only change the same part of the app say so',
+  '   with "Area:" instead: one or two short names for the parts they change (map, sign-in, export), the same names',
+  '   throughout the plan, "all" for item 1 and for what goes across everything. Items in one area take turns, and one',
+  '   agent can build several of them in a session. Items in different areas are built at the same time.',
+  '   Plan for that: item 1 gives each later goal a place of its own (its own component, layer, panel or module, wired',
+  '   in where it will show) and names those files, so that later items mostly work in their own. When the items end',
+  '   up in one long queue, each waiting for the one before, look again: aim for two or three areas side by side.',
   '8. "Not part of this build loop" is only for what truly needs a person (accounts, payments, publishing). Trying',
   '   the result out and judging how it looks happen in the loop.',
   '9. Every item says why it exists and what it depends on. "Covers:" names the must-haves (M1, M2 … in the order of',
@@ -146,7 +156,10 @@ export const PLAN_RULES = [
   '10. Each goal gets its own row on the person\'s board, so after item 1 every item covers exactly one goal: one',
   '   must-have (M) or one signature moment (D) on its "Covers:" line. Item 1 is the foundation and may cover many.',
   '   When two goals need the same thing and it does not fit in item 1, give it to the goal that comes first and',
-  '   let the other goal\'s item need it. An item that delivers no goal (a chore) says "Covers: none".'
+  '   let the other goal\'s item need it. An item that delivers no goal (a chore) says "Covers: none".',
+  '11. AI models, libraries and services move faster than what you remember. Never name an exact version from memory:',
+  '   look it up (WebSearch, the company\'s own docs), or, where you cannot, name the family ("the newest Claude',
+  '   Sonnet") and say the builder takes its current id from the docs.'
 ].join('\n')
 
 /** The empty document, headings and hints only: what "Paste a plan" and a

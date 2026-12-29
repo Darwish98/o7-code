@@ -9,11 +9,14 @@
 // but `{{name?}}` is left out when that value is empty.
 import builder from '../../agents/builder.md?raw'
 import checker from '../../agents/checker.md?raw'
+import filmmaker from '../../agents/filmmaker.md?raw'
 import interviewer from '../../agents/interviewer.md?raw'
 import judge from '../../agents/judge.md?raw'
 import launcher from '../../agents/launcher.md?raw'
 import merger from '../../agents/merger.md?raw'
+import orchestrator from '../../agents/orchestrator.md?raw'
 import planner from '../../agents/planner.md?raw'
+import poster from '../../agents/poster.md?raw'
 import reviewer from '../../agents/reviewer.md?raw'
 import sorter from '../../agents/sorter.md?raw'
 import standIn from '../../agents/stand-in.md?raw'
@@ -69,7 +72,7 @@ export function parseAgent(file: string, source: string): CrewMember {
   }
 }
 
-const SOURCES = { builder, checker, interviewer, judge, launcher, merger, planner, reviewer, sorter, 'stand-in': standIn, tester } as const
+const SOURCES = { builder, checker, filmmaker, interviewer, judge, launcher, merger, orchestrator, planner, poster, reviewer, sorter, 'stand-in': standIn, tester } as const
 
 export type AgentName = keyof typeof SOURCES
 

@@ -111,7 +111,10 @@ const ROLE_NAMES: Record<string, [string, SectionId]> = {
 }
 const KIND_NAMES: Record<string, string> = { slice: 'First version', core: 'Foundation', feature: 'Feature', ui: 'Screens', polish: 'Polish', integration: 'Joining parts', mechanical: 'Rote work' }
 const JOBS: Record<string, [string, string]> = {
-  judge: ['Judge', 'Picks the best of three tries and settles conflicts'],
+  judge: ['Judge', 'Picks the best of three tries'],
+  resolver: ['Merge conflicts', 'Settles them when two tasks changed the same lines'],
+  resolverStuck: ['Hard merge conflicts', 'Takes the ones the first could not settle'],
+  orchestrator: ['Orchestrator', 'Decides which agent must hear what'],
   reader: ['Reviews and checks', 'Reads work against a playbook'],
   dependencies: ['Task order', 'Works out which task waits on which'],
   signInCheck: ['Sign-in check', 'Asks a CLI whether you are signed in']
@@ -153,6 +156,14 @@ const LIMITS: Record<string, [string, string, Partial<Field>]> = {
   minStartUsd: ['Start a task with at least', 'Less left, and no new task starts', { unit: '$', step: 0.05 }],
   interviewCapUsd: ['The interview may spend', 'Its questions and the plan together', { unit: '$' }],
   minLookUsd: ['Try the result with at least', 'Less left, and the finished app is not tried out', { unit: '$', step: 0.5 }],
+  orchestratorUsd: ['One word from the orchestrator', 'Deciding which agents must hear what', { unit: '$', step: 0.05 }],
+  resolveBaseUsd: ['Settling conflicts, to start', 'What an agent gets for any merge conflict', { unit: '$', step: 0.5 }],
+  resolvePerFileUsd: ['And for each file', 'More files in conflict, more room', { unit: '$', step: 0.1 }],
+  resolveMaxUsd: ['One go at conflicts', 'The most one agent may spend on them', { unit: '$', min: 1 }],
+  resolveLeastUsd: ['Settle conflicts with at least', 'Less left, and it asks you for more first', { unit: '$', step: 0.1 }],
+  mergeUsd: ['All goes at one merge', 'Every agent on the same conflicts together', { unit: '$', min: 1 }],
+  repairUsd: ['Repair a failing merge', 'Each time the merged result fails its tests', { unit: '$', step: 0.5 }],
+  minTopUpUsd: ['Smallest top-up', 'What a step that ran out is given to carry on', { unit: '$', step: 0.1 }],
   agentStepMinutes: ['An agent step', 'The longest one step may run', { unit: 'min', min: 1, step: 5 }],
   gateMinutes: ['A test or check', 'The longest a test command may run', { unit: 'min', min: 1 }],
   installMs: ['Installing packages', 'The longest an install may take', { unit: 'min', scale: 60_000, min: 1 }],
@@ -161,7 +172,9 @@ const LIMITS: Record<string, [string, string, Partial<Field>]> = {
   resumeWindowMs: ['Keep a stopped run', 'How long it can still be resumed', { unit: 'days', scale: 86_400_000, min: 1 }],
   liveRuns: ['Runs', 'Runs going at the same time', { integer: true, min: 1, max: 16 }],
   copies: ['Copies of one step', 'Tries of one step side by side', { integer: true, min: 1, max: 16 }],
+  planTasks: ['Plan tasks at once', 'Tasks of one plan built side by side, where the plan allows it', { integer: true, min: 1, max: 4 }],
   tasksPerSession: ['Tasks per session', 'Plan tasks one session builds before a fresh one starts', { integer: true, min: 1, max: 10 }],
+  testRuns: ['Test runs at once', 'On this computer. One project never runs two', { integer: true, min: 1, max: 8 }],
   interviewTurns: ['Interview questions', 'Before it must write the plan', { integer: true, min: 1, max: 50 }],
   itemsPerSession: ['Autopilot items per session', 'Items one builder session works through', { integer: true, min: 1 }],
   rotateSessionTokens: ['Fresh session after', 'A session this long gets slow and costly', { unit: 'tokens', integer: true, min: 50_000, step: 50_000 }],
@@ -170,7 +183,11 @@ const LIMITS: Record<string, [string, string, Partial<Field>]> = {
   autopilotPasses: ['Autopilot sessions', 'The most one Autopilot run starts', { integer: true, min: 1, step: 5 }],
   carryOn: ['Carry on after a timeout', 'Times a build that ran out of time goes on by itself', { integer: true }],
   landAttempts: ['Tries to land a task', 'Before it waits for you', { integer: true, min: 1 }],
-  landRepairs: ['Repairs after merging', 'Fixes to a failing merged result before giving up', { integer: true }]
+  landRepairs: ['Repairs after merging', 'Fixes to a failing merged result before giving up', { integer: true }],
+  resolvePasses: ['Goes at the same conflicts', 'Each agent takes what the last one left', { integer: true, min: 1, max: 6 }],
+  landCatchUps: ['Catching up while shipping', 'Times it starts from the newest base when that moves', { integer: true, min: 1 }],
+  buildCatchUps: ['Catching up while building', 'Times a task takes in what landed before its tests', { integer: true }],
+  stepTopUps: ['Top-ups for one step', 'Times a step at its own limit gets more, while the run has it', { integer: true }]
 }
 
 function limitFields(): Field[] {

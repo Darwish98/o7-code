@@ -11,6 +11,7 @@ import { projectEnv } from './env'
 import { stopDescendants, treeEnv } from './strays'
 import { findOnPath, notInstalled } from './which'
 import type { Role } from '../../shared/models/router'
+import { versionIn } from '../../shared/models/cliNews'
 
 export interface StepRequest {
   /** The job this step does (the router's role): which company does it, where the person chose one. */
@@ -124,6 +125,8 @@ export interface LeanFlags {
   noPersist: boolean
   /** `--setting-sources`: a helper call reads only the person's own settings, never a repository's. */
   settingSources: boolean
+  /** The installed version, to say which models it was seen to run. */
+  version?: string
 }
 export const NO_LEAN: LeanFlags = { excludeDynamic: false, noSlash: false, strictMcp: false, tools: false, appendFile: false, effort: false, cumulativeCost: false, fallback: false, stream: false, noPersist: false, settingSources: false }
 
@@ -158,7 +161,8 @@ export function detectLean(): Promise<LeanFlags> {
         stream: has('stream-json'),
         noPersist: has('--no-session-persistence'),
         settingSources: has('--setting-sources'),
-        cumulativeCost: reportsCumulativeCost(String(version ?? ''))
+        cumulativeCost: reportsCumulativeCost(String(version ?? '')),
+        version: versionIn(String(version ?? ''))
       }))
     })
   })
@@ -355,11 +359,11 @@ export function describeActivity(block: unknown): string | null {
 
 interface StreamLine extends CliJson {
   type?: string
-  message?: { content?: unknown[] }
+  message?: { content?: unknown[]; model?: string }
 }
 
 /** One line of the CLI's stream: the final result, a usage report, or what the agent is doing. Exported for tests. */
-export function readStreamLine(line: string): { result?: CliJson; usage?: PlanUsage; said: string[] } {
+export function readStreamLine(line: string): { result?: CliJson; usage?: PlanUsage; model?: string; said: string[] } {
   let j: StreamLine
   try {
     j = JSON.parse(line) as StreamLine
@@ -368,7 +372,7 @@ export function readStreamLine(line: string): { result?: CliJson; usage?: PlanUs
   }
   if (j.type === 'result') return { result: j, said: [] }
   if (j.type === 'rate_limit_event') return { usage: usageFromEvent(j) ?? undefined, said: [] }
-  if (j.type === 'assistant') return { said: (j.message?.content ?? []).map(describeActivity).filter((x): x is string => Boolean(x)) }
+  if (j.type === 'assistant') return { ...(j.message?.model ? { model: j.message.model } : {}), said: (j.message?.content ?? []).map(describeActivity).filter((x): x is string => Boolean(x)) }
   return { said: [] }
 }
 
@@ -376,8 +380,8 @@ export class ClaudeCodeAdapter implements AgentAdapter {
   /** Each session's running total so far, to turn the CLI's total into this call's cost. */
   private readonly sessionTotals = new Map<string, number>()
 
-  /** `onUsage` hears the plan's live usage each time the CLI reports it, from any call. */
-  constructor(private readonly opts: { onUsage?: (u: PlanUsage) => void } = {}) {}
+  /** `onUsage` hears the plan's live usage each time the CLI reports it, from any call; `onModel`, which model answered. */
+  constructor(private readonly opts: { onUsage?: (u: PlanUsage) => void; onModel?: (id: string, cliVersion: string) => void } = {}) {}
 
   async run(req: StepRequest): Promise<StepResult> {
     const lean = await detectLean()
@@ -428,6 +432,7 @@ ${req.prompt}` : req.prompt
           usage = r.usage
           this.opts.onUsage?.(r.usage)
         }
+        if (r.model && lean.version) this.opts.onModel?.(r.model, lean.version)
         for (const said of r.said) req.onActivity?.(said)
       }
       child.stdout.on('data', (d) => {

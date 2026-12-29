@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { foldRun, type RunEvent } from '../shared/flows/runs'
 import { ClaudeCodeAdapter } from './engine/adapter'
-import { sweepWorktrees } from './engine/gitops'
+import { contains, landedFiles, sweepWorktrees } from './engine/gitops'
 import { resumableRunIds } from './engine/resume'
 import { RunEngine, worktreeRootFor } from './engine/runner'
 import { RunStore } from './engine/store'
@@ -17,7 +17,6 @@ import { installCrashLogging, log } from './log'
 import { startServer, type AgentEvent } from './live/server'
 import * as shipyard from './projects/projects'
 import { SessionControl } from './live/control'
-import { recordPr } from './plan/pr'
 import { currentPath, startPreview, stopAllPreviews, stopLeftoverPreviews, stopPreview } from './preview/preview'
 import { CodexAdapter, codexEffort } from './engine/codex'
 import { latestCodexUsage } from './live/codexLogs'
@@ -29,6 +28,7 @@ import { latestFromFeed, UpdateManager } from './updates'
 import { RELEASES_URL } from '../shared/release'
 import { DispatchAdapter, type Owned } from './engine/dispatch'
 import type { AgentAdapter } from './engine/adapter'
+import { SeenModelsFile } from './accounts/cliVersions'
 import { codexModels, loadModelSettings, saveModelSettings } from './accounts/models'
 import { ClaudeLogin, claudeAuthStatus, type SignedIn } from './accounts/signin'
 import { onSignedOut } from './engine/adapter'
@@ -36,6 +36,11 @@ import { projectEnv } from './engine/env'
 import { providerFor, type ModelSettings } from '../shared/models/providers'
 import { UsageGate, waitingAdapter } from './engine/usageGate'
 import type { PlanUsage } from '../shared/models/usageLimit'
+import { CrewRadio } from './plan/crewRadio'
+import { registerWindow, windowLook } from './window'
+import { askOrchestrator } from './plan/orchestrator'
+import { spentOf } from '../shared/plan/planRun'
+import { MONEY } from '../../config/limits'
 import { PlanRunner } from './plan/planRunner'
 import { describeRoute } from '../shared/models/router'
 import { FIXED_MODELS } from '../../config/models'
@@ -65,7 +70,9 @@ function reportUsage(u: PlanUsage): void {
 }
 
 /** Every Claude call Agent Ship makes reports the plan's usage as it goes. */
-const claudeAdapter = (): ClaudeCodeAdapter => new ClaudeCodeAdapter({ onUsage: reportUsage })
+const claudeAdapter = (): ClaudeCodeAdapter => new ClaudeCodeAdapter({ onUsage: reportUsage, onModel: (id, version) => seenModels.note(id, version) })
+/** Which model each Claude tier answered with last: Settings, Models says it. */
+const seenModels = new SeenModelsFile(() => path.join(userDataDir(), 'seen-models.json'))
 
 /** Updating the installed app from GitHub releases. */
 let updates: UpdateManager | null = null
@@ -218,6 +225,24 @@ let engine: RunEngine | null = null
 // root would run it the moment the project is opened. This must hold before anything spawns.
 process.env.NoDefaultCurrentDirectoryInExePath = '1'
 let planRunner: PlanRunner | null = null
+/** Agents building at the same time, telling each other what matters while it matters. */
+const radio = new CrewRadio({
+  tell: (sessionId, text) => control.tell(sessionId, text),
+  untell: (sessionId) => control.untell(sessionId),
+  // Codex has no hook to speak through, and neither has Claude while Live is switched off.
+  hears: (sessionId) => privacy().liveHook && !codexAdapter().owns(sessionId),
+  filesOf: landedFiles,
+  taskOf: (projectId, branch) => planRunner?.get(projectId)?.tasks.find((t) => t.branch === branch && !t.groupOf),
+  note: (projectId, note) => planRunner?.addCrewNote(projectId, note),
+  decide: async (project, builders, news) => {
+    const run = planRunner?.get(project.id)
+    // It comes out of the plan's own limit, and never takes the last of it.
+    if (!run || (run.limitUsd > 0 && run.limitUsd - spentOf(run) < 4 * MONEY.orchestratorUsd)) return null
+    const r = await askOrchestrator({ adapter: workAdapter(), projectPath: project.path, builders, news, signal: new AbortController().signal })
+    planRunner?.addAnswerSpend(project.id, r.costUsd, r.tokens)
+    return r.messages
+  }
+})
 let runStore: RunStore | null = null
 /** A person's notes, pauses and stops for live sessions (the Live tab), answered through the hook. */
 const control = new SessionControl()
@@ -318,7 +343,7 @@ function createWindow(): void {
     height: 900,
     minWidth: 900,
     minHeight: 600,
-    backgroundColor: '#F5F0E8',
+    ...windowLook(),
     icon: appIcon(),
     title: `Agent Ship (${BUILD})`,
     webPreferences: {
@@ -326,11 +351,11 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      // Preview plays the app's own sound as it would in a browser tab the person clicked into.
+      // App plays the app's own sound as it would in a browser tab the person clicked into.
       autoplayPolicy: 'no-user-gesture-required'
     }
   })
-  // Agent Ship makes no sound of its own: whatever is audible is the app in Preview.
+  // Agent Ship makes no sound of its own: whatever is audible is your app, open in App.
   mainWindow.webContents.on('audio-state-changed', (e) => {
     send('app-audible', e.audible)
   })
@@ -425,6 +450,7 @@ const ctx: AppContext = {
   userDataDir,
   projectById,
   models,
+  seenModels: () => seenModels.get(),
   setModels: (raw) => (modelSettings = saveModelSettings(modelsFile(), raw)),
   workAdapter,
   codexAdapter,
@@ -492,6 +518,8 @@ app.whenReady().then(() => {
         }
       }
     },
+    moreMoney: (runId, need) => planRunner?.moreMoney(runId, need) ?? 0,
+    crewNews: (runId) => radio.take(runId),
     brainDir: fs.existsSync(path.join(brainDir, '.claude-plugin', 'plugin.json')) ? brainDir : undefined,
     worktreeRoot: worktreeRootFor(userDataDir()),
     emit: (event) => {
@@ -500,6 +528,9 @@ app.whenReady().then(() => {
       send('run-event', event)
       notifyIfNeeded(event)
       planRunner?.onEvent(event)
+      // A build picked up again is on the radio again: its first event says what it builds.
+      if (event.type === 'run.resumed') void radio.onRun(runStore!.read(event.runId)[0])
+      else void radio.onRun(event)
       keepAwakeWhileWorking()
     }
   })
@@ -519,12 +550,15 @@ app.whenReady().then(() => {
     engine,
     project: projectById,
     readEvents: (runId) => runStore?.read(runId) ?? [],
-    recordPr: (rec) => void recordPr(userDataDir(), rec),
+    isIn: (projectPath, base, branch) => contains(projectPath, `refs/heads/${base}`, `refs/heads/${branch}`),
     onGuesses: (projectId, key) => void answerGuessesFromPicks(ctx, projectId, key),
     emit: (state) => {
       send('plan-state', state)
     }
   })
+
+  // Work landed by hand since a plan last looked is work done. Building on from there still waits for Continue.
+  for (const run of planRunner.list()) if (run.status !== 'finished') void planRunner.noticeLanded(run.projectId, false)
 
   // Test seam: a local update server in place of GitHub, so the whole download can be tried.
   const feed = process.env.AGENT_SHIP_UPDATE_URL
@@ -570,6 +604,7 @@ app.whenReady().then(() => {
     .catch((err: Error) => log.error('sweep', err.message))
 
   createWindow()
+  registerWindow(() => mainWindow)
   registerIpc(ctx)
 
   // Local-only HTTP server. The hook bridge POSTs agent events here. Nothing
@@ -581,6 +616,7 @@ app.whenReady().then(() => {
   startServer(
     (event: AgentEvent) => {
       send('agent-event', event)
+      if (!event.agentId || event.toolName) radio.onHook(event)
     },
     (event) => {
       const answer = control.respond(event)

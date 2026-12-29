@@ -15,7 +15,7 @@ const WEB = `- [ ] 1. **Playable reaction game.** A one-screen browser game.
       Needs: 1
 `
 const tasks = parsePlan(WEB)
-const OPTS = { projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local' as const, parallel: 2, limitUsd: 10, quality: 'balanced' as const }
+const OPTS = { projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 10, quality: 'balanced' as const }
 
 describe('what a plan will probably cost', () => {
   it('brackets what the real run spent on the same two tasks', () => {

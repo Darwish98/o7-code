@@ -1,110 +1,140 @@
-/* The palette, type and the pieces every screen uses: buttons, dialogs, form fields. */
+/* The palette, type and the pieces every screen uses: buttons, dialogs, form fields. How things move is feel.css. */
 
-/* One palette for the whole app, taken from Pip: a graphite head, a cream
-   body, espresso shadows and one orange spark. The neutrals are Pip's two
-   tones (cream paper in light, graphite in dark), and a primary button wears
-   them too. Colour is kept for meaning: the four status hues carry the board
-   (needs you / running / verified / failed), and Pip's orange spark is the
-   one that asks for you, so a button never reads as a state. */
+/* One palette for the whole app, taken from Pip: graphite and cream, and one orange spark. The greys are almost
+   neutral, so colour is free to mean something: the four status hues carry the board (needs you / running /
+   verified / failed). A primary button wears Pip's two tones, so a button never reads as a state.
+   Lines are see-through, so one line looks right on every surface. */
 :root {
   color-scheme: light;
-  --bg: #f5f0e8;
-  --surface: #fffcf7;
-  --surface-alt: #f3ece2;
-  --sunken: #ebe3d6;
-  --border: #e5dbcc;
-  --border-strong: #d2c5b2;
-  --text: #24201c;
-  --text-muted: #6a6055;
-  --text-faint: #958a7c;
-  --accent: #2b2622;
-  --accent-hover: #403933;
-  --accent-soft: #ede3d4;
-  --accent-soft-border: #dccdb8;
-  --accent-ink: #2b2622;
-  /* A primary button: graphite, with cream text on it. */
-  --accent-solid: #2b2622;
-  --accent-solid-hover: #423a33;
-  --on-accent: #fbebd4;
+  --bg: #f5f4f2;
+  --surface: #ffffff;
+  --surface-alt: #f1f0ed;
+  --sunken: #e9e7e3;
+  --border: rgb(30 26 20 / 9%);
+  --border-strong: rgb(30 26 20 / 18%);
+  --hover: rgb(30 26 20 / 5%);
+  --text: #1d1c1a;
+  --text-muted: #615e58;
+  --text-faint: #696660;
+  --accent: #2a2926;
+  --accent-hover: #403e3a;
+  --accent-soft: #e9e7e3;
+  --accent-soft-border: #d5d2cb;
+  --accent-ink: #1d1c1a;
+  /* A primary button: graphite, with white text on it. */
+  --accent-solid: #1f1e1c;
+  --accent-solid-hover: #3a3834;
+  --on-accent: #ffffff;
   /* Text on a status fill (badges, dots, filled segments). */
   --on-fill: #ffffff;
   /* Pip's orange, for the few places that are Pip's own. */
   --spark: #e8650a;
+  /* The selected part of a switch: a raised tile on a sunken track. */
+  --thumb: #ffffff;
+  --track: rgb(30 26 20 / 7%);
 
-  --needs: #c75608;
-  --needs-soft: #fdeee1;
-  --needs-border: #f4cba6;
-  --needs-ink: #9c4207;
-  --run: #2f6db5;
-  --run-soft: #e7eff8;
-  --run-border: #bdd2ea;
-  --run-ink: #23558e;
-  --ok: #3a8448;
-  --ok-soft: #e8f3ea;
-  --ok-border: #bfddc5;
-  --ok-ink: #2c6b3a;
-  --bad: #c63737;
-  --bad-soft: #fbeae8;
-  --bad-border: #f0c4bf;
-  --bad-ink: #9e2a2a;
+  --needs: #c4530a;
+  --needs-soft: #fdf0e6;
+  --needs-border: #f3cfae;
+  --needs-ink: #9a4206;
+  --run: #1f6fd0;
+  --run-soft: #e9f1fc;
+  --run-border: #bcd5f5;
+  --run-ink: #1a59a8;
+  --ok: #2c8a4a;
+  --ok-soft: #e7f5eb;
+  --ok-border: #b9dfc5;
+  --ok-ink: #1f6b38;
+  --bad: #cc3730;
+  --bad-soft: #fdecea;
+  --bad-border: #f3c3bf;
+  --bad-ink: #a3271f;
   --warn: #c98a0a;
   --low: var(--bad);
-  --idle: #d2c7b8;
+  --idle: #cfccc5;
 
-  --shadow-sm: 0 1px 2px rgb(52 38 24 / 7%);
-  --shadow-md: 0 4px 12px rgb(52 38 24 / 9%), 0 1px 3px rgb(52 38 24 / 7%);
-  --shadow-lg: 0 24px 48px rgb(52 38 24 / 18%);
-  --scrim: rgb(36 30 24 / 45%);
-  --font: Inter, 'Segoe UI Variable Text', 'Segoe UI', -apple-system, system-ui, sans-serif;
+  --shadow-sm: 0 1px 2px rgb(30 24 16 / 6%);
+  --shadow-md: 0 1px 2px rgb(30 24 16 / 6%), 0 6px 20px rgb(30 24 16 / 8%);
+  --shadow-lg: 0 2px 6px rgb(30 24 16 / 6%), 0 24px 64px rgb(30 24 16 / 20%);
+  --shadow-thumb: 0 1px 3px rgb(30 24 16 / 14%), 0 0 0 0.5px rgb(30 24 16 / 6%);
+  --scrim: rgb(28 25 21 / 32%);
+
+  /* The computer's own typeface, with its real weights. A font that is only installed in one weight gets a smeared,
+     made-up bold, so none is named here on the chance it is there. */
+  --font: 'Segoe UI Variable Text', -apple-system, 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Segoe UI Variable Display', -apple-system, 'Segoe UI', system-ui, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, monospace;
+
+  /* Nine sizes of text, and no others. */
+  --t-caption: 11px;
+  --t-small: 12px;
+  --t-body: 13px;
+  --t-callout: 14px;
+  --t-headline: 16px;
+  --t-title3: 18px;
+  --t-title2: 22px;
+  --t-title1: 28px;
+  --t-hero: 40px;
+
+  /* Five corners: a chip, a control, a tile, a card, a window. */
+  --r-xs: 6px;
+  --r-sm: 9px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-full: 999px;
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #141312;
-  --surface: #1c1a18;
-  --surface-alt: #24221f;
-  --sunken: #100f0e;
-  --border: #2d2a26;
-  --border-strong: #3e3934;
-  --text: #f2e6d6;
-  --text-muted: #b0a493;
-  --text-faint: #857a6d;
-  --accent: #f2e3cc;
-  --accent-hover: #fff0da;
-  --accent-soft: #2e2924;
-  --accent-soft-border: #4a4138;
-  --accent-ink: #f6e8d3;
+  --bg: #101010;
+  --surface: #1a1a1a;
+  --surface-alt: #242423;
+  --sunken: #0b0b0b;
+  --border: rgb(255 252 245 / 8%);
+  --border-strong: rgb(255 252 245 / 17%);
+  --hover: rgb(255 252 245 / 6%);
+  --text: #f5f3ef;
+  --text-muted: #aaa7a0;
+  --text-faint: #96938c;
+  --accent: #f2efe9;
+  --accent-hover: #ffffff;
+  --accent-soft: #2e2d2c;
+  --accent-soft-border: #474643;
+  --accent-ink: #f5f3ef;
   /* A primary button: cream, with graphite text on it. */
-  --accent-solid: #f2e3cc;
-  --accent-solid-hover: #fff0da;
-  --on-accent: #1c1a18;
-  --on-fill: #1a1512;
+  --accent-solid: #f4efe6;
+  --accent-solid-hover: #ffffff;
+  --on-accent: #171614;
+  --on-fill: #17120d;
   --spark: #ff7a1a;
+  --thumb: #3a3938;
+  --track: rgb(255 252 245 / 7%);
 
-  --needs: #ff7f24;
-  --needs-soft: #2e1d10;
-  --needs-border: #5c3516;
-  --needs-ink: #ffb070;
-  --run: #6aa8ea;
-  --run-soft: #15212e;
-  --run-border: #26405c;
-  --run-ink: #a5cbf3;
-  --ok: #6fc37e;
-  --ok-soft: #15241a;
-  --ok-border: #284a31;
-  --ok-ink: #a6e0b0;
-  --bad: #ff6b63;
-  --bad-soft: #2e1615;
-  --bad-border: #5c2a27;
-  --bad-ink: #ffa9a2;
-  --warn: #f2b93b;
-  --idle: #423d37;
+  --needs: #ff8a34;
+  --needs-soft: #2d1f14;
+  --needs-border: #573719;
+  --needs-ink: #ffb27a;
+  --run: #5ea8ff;
+  --run-soft: #16222f;
+  --run-border: #28425f;
+  --run-ink: #9dcaff;
+  --ok: #4fc873;
+  --ok-soft: #14251a;
+  --ok-border: #254a32;
+  --ok-ink: #8fe0a6;
+  --bad: #ff6961;
+  --bad-soft: #2e1817;
+  --bad-border: #5c2d2a;
+  --bad-ink: #ffa7a1;
+  --warn: #f5bd3d;
+  --idle: #45433f;
 
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 35%);
-  --shadow-md: 0 4px 14px rgb(0 0 0 / 40%);
-  --shadow-lg: 0 24px 48px rgb(0 0 0 / 60%);
-  --scrim: rgb(8 6 4 / 62%);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow-md: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 24px rgb(0 0 0 / 34%);
+  --shadow-lg: 0 2px 8px rgb(0 0 0 / 30%), 0 28px 80px rgb(0 0 0 / 62%);
+  --shadow-thumb: 0 1px 3px rgb(0 0 0 / 40%), inset 0 0.5px 0 rgb(255 255 255 / 9%);
+  --scrim: rgb(0 0 0 / 52%);
 }
 
 * {
@@ -120,7 +150,14 @@ body,
   font-family: var(--font);
   color: var(--text);
   overflow: hidden;
+  font-size: var(--t-body);
+  letter-spacing: -0.003em;
   -webkit-font-smoothing: antialiased;
+}
+
+strong,
+b {
+  font-weight: 600;
 }
 
 ::selection {
@@ -128,7 +165,7 @@ body,
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--run);
   outline-offset: 2px;
 }
 
@@ -141,7 +178,7 @@ body,
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border: 3px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   background-clip: padding-box;
 }
 
@@ -163,7 +200,7 @@ body,
 
 .stat strong {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--t-body);
 }
 
 .btn {
@@ -171,63 +208,61 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 7px;
+  min-height: 32px;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   font-weight: 600;
   line-height: 1.2;
   color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  padding: 7px 12px;
+  background: var(--track);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  padding: 6px 13px;
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
   transition:
-    background 0.12s ease,
-    border-color 0.12s ease;
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    opacity 0.15s ease,
+    scale var(--press);
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--surface-alt);
+  background: var(--border-strong);
 }
 
 .btn:disabled {
-  opacity: 0.5;
+  opacity: 0.4;
   cursor: default;
 }
 
 .btn-primary {
   background: var(--accent-solid);
-  border-color: var(--accent-solid);
   color: var(--on-accent);
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--accent-solid-hover);
-  border-color: var(--accent-solid-hover);
 }
 
 .btn-ghost {
   background: transparent;
-  border-color: transparent;
-  box-shadow: none;
   color: var(--text-muted);
 }
 
 .btn-ghost:hover:not(:disabled) {
   color: var(--text);
-  background: var(--surface-alt);
+  background: var(--hover);
 }
 
 .btn-danger {
   background: var(--bad);
-  border-color: var(--bad);
-  color: #fff;
+  color: var(--on-fill);
 }
 
 .btn-danger:hover:not(:disabled) {
-  filter: brightness(1.08);
+  background: color-mix(in srgb, var(--bad) 86%, var(--text));
 }
 
 /* ask(): the app's own confirmation, in place of the browser's. */
@@ -245,19 +280,25 @@ body,
 
 .ask-body {
   margin: 0 0 18px;
-  font-size: 13px;
+  font-size: var(--t-body);
   line-height: 1.5;
   color: var(--text-muted);
 }
 
 .btn-sm {
-  padding: 4px 9px;
-  font-size: 11.5px;
-  border-radius: 7px;
+  min-height: 28px;
+  padding: 4px 11px;
+  font-size: var(--t-small);
+  border-radius: var(--r-sm);
 }
 
 .btn-icon {
+  min-width: 32px;
   padding: 5px;
+}
+
+.btn-sm.btn-icon {
+  min-width: 28px;
 }
 
 .kbd {
@@ -265,13 +306,12 @@ body,
   min-width: 16px;
   padding: 0 4px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--t-caption);
   line-height: 16px;
   text-align: center;
   color: var(--text-faint);
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  background: var(--track);
+  border-radius: var(--r-xs);
 }
 
 .canvas {
@@ -315,7 +355,7 @@ body,
   padding: 2px 4px;
   background: var(--surface);
   border: 1px solid var(--accent-soft-border);
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   box-shadow: 0 2px 6px rgb(31 30 29 / 12%);
   z-index: 2;
 }
@@ -335,7 +375,8 @@ body,
   align-items: center;
   justify-content: center;
   z-index: 100;
-  animation: modal-in 0.12s ease-out;
+  backdrop-filter: blur(6px);
+  animation: modal-in 0.2s ease-out;
 }
 
 .modal-box {
@@ -343,8 +384,8 @@ body,
   max-width: calc(100vw - 32px);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 22px;
+  border-radius: var(--r-xl);
+  padding: 24px;
   box-shadow: var(--shadow-lg);
 }
 
@@ -356,12 +397,13 @@ body,
 
 .modal-box h3 {
   margin: 0 0 4px;
-  font-size: 17px;
+  font-family: var(--font-display);
+  font-size: var(--t-title3);
   letter-spacing: -0.01em;
 }
 
 .modal-subtitle {
-  font-size: 12px;
+  font-size: var(--t-body);
   color: var(--text-muted);
   margin-bottom: 14px;
 }
@@ -371,15 +413,15 @@ body,
   padding: 9px 11px;
   background: var(--needs-soft);
   border: 1px solid var(--needs-border);
-  border-radius: 9px;
-  font-size: 12px;
+  border-radius: var(--r-sm);
+  font-size: var(--t-small);
   color: var(--needs-ink);
   line-height: 1.55;
 }
 
 .modal-field {
   display: block;
-  font-size: 12px;
+  font-size: var(--t-small);
   font-weight: 600;
   color: var(--text-muted);
   margin-bottom: 12px;
@@ -390,12 +432,12 @@ body,
   display: block;
   width: 100%;
   margin-top: 5px;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  background: var(--track);
+  border: 0;
+  border-radius: var(--r-sm);
   color: var(--text);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--t-body);
   font-weight: 400;
   padding: 8px 10px;
   resize: vertical;
@@ -405,8 +447,7 @@ body,
 .modal-field textarea:focus,
 .modal-field select:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--run) 45%, transparent);
 }
 
 .modal-field select {
@@ -415,16 +456,16 @@ body,
   margin-top: 5px;
   padding: 8px 10px;
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--t-body);
   font-weight: 400;
   color: var(--text);
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  background: var(--track);
+  border: 0;
+  border-radius: var(--r-sm);
 }
 
 .modal-error {
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--low);
   margin-bottom: 10px;
 }
@@ -448,10 +489,10 @@ body,
 }
 
 .btn-lg {
-  height: 46px;
+  min-height: 46px;
   padding: 0 22px;
-  font-size: 15px;
-  border-radius: 12px;
+  font-size: var(--t-headline);
+  border-radius: var(--r-md);
 }
 
 .modal-field .ivh-mic {
@@ -465,12 +506,12 @@ body,
   min-height: 0;
   padding: 12px 14px 4px;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--t-callout);
   line-height: 1.55;
   color: var(--text);
   background: transparent;
   border: 0;
-  border-radius: 14px 14px 0 0;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
   outline: none;
   box-shadow: none;
   resize: none;

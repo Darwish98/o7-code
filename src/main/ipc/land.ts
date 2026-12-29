@@ -3,7 +3,7 @@ import * as gitops from '../engine/gitops'
 import { BRANCH_NAME, detectTestCommand, isClean, refExists, worktreeHolding } from '../engine/gitops'
 import { buildLandBlueprint, LAND_FLOW } from '../../shared/flows/patterns'
 import { gitState } from '../projects/git'
-import { createPrivateRepo, githubAccess, loadPrs, openPullRequest, prReadiness, recordPr } from '../plan/pr'
+import { createPrivateRepo, loadPrs, openPullRequest, prReadiness, recordPr } from '../plan/pr'
 import type { AppContext } from '../appContext'
 
 /** Shipping work: what it would do, then doing it, locally or through a pull request. The plan is computed from the repo itself, and the run is a normal engine run of a pipeline built here in the main process, so nothing the renderer sends can change what steps exist. */
@@ -168,11 +168,7 @@ export function registerLand(ctx: AppContext): void {
       })
     }
   )
-  ipcMain.handle('github:access', async (_evt, projectId: string) => {
-    const project = projectById(projectId)
-    return project ? githubAccess(project.path) : { ok: false as const, code: 'no-remote' as const, reason: 'Unknown project.' }
-  })
-  // Only on the person's click, in the map's Land-through-GitHub panel.
+  // Only on the person's click, in Launch.
   ipcMain.handle('github:createRepo', async (_evt, a: { projectId: string; name: string }) => {
     const project = projectById(a.projectId)
     return project ? createPrivateRepo(project.path, String(a.name ?? '')) : { ok: false as const, error: 'Unknown project.' }

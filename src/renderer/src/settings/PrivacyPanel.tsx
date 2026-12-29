@@ -3,9 +3,9 @@ import { PRIVACY_URL, type PrivacySettings } from '../../../shared/privacy'
 import { Icon, type IconName } from '../components/Icon'
 
 const SWITCHES: { key: keyof PrivacySettings; icon: IconName; title: string; what: string }[] = [
-  { key: 'updateChecks', icon: 'retry', title: 'Check for new versions', what: 'Asks GitHub when Agent Ship starts. GitHub sees your IP address. Off: only when you press Check again in Updates.' },
+  { key: 'updateChecks', icon: 'retry', title: 'Check for new versions', what: 'Asks GitHub for a newer Agent Ship, and npm for a newer Claude Code and Codex. They see your IP address. Off: only when you press Check again in Updates.' },
   { key: 'docsLookups', icon: 'search', title: 'Look up library docs online', what: 'While building, agents read the latest instructions for the code libraries your project uses, from a free online service (Context7). Off: they rely on what they already know.' },
-  { key: 'liveHook', icon: 'eye', title: 'Show Claude Code sessions in Live', what: 'A hook in your Claude Code settings tells Agent Ship what sessions do. Stays on this computer. Off: Live and steering stop.' }
+  { key: 'liveHook', icon: 'eye', title: 'Show Claude Code sessions in Agents', what: 'A hook in your Claude Code settings tells Agent Ship what sessions do. Stays on this computer. Off: Live and steering stop.' }
 ]
 
 /** Settings, Privacy: what leaves this computer, and a switch for each thing beyond the AI company you chose. */

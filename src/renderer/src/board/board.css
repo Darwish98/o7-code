@@ -10,27 +10,26 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px 16px;
-  background: var(--surface);
+  gap: 24px;
+  min-height: 64px;
+  padding: 12px 24px;
   border-bottom: 1px solid var(--border);
 }
 
 .fl-search {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   width: 220px;
-  padding: 6px 9px;
+  min-height: 32px;
+  padding: 0 11px;
   color: var(--text-faint);
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  background: var(--track);
+  border-radius: var(--r-sm);
 }
 
 .fl-search:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--run) 45%, transparent);
 }
 
 .fl-search input {
@@ -38,7 +37,7 @@
   min-width: 0;
   padding: 0;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   color: var(--text);
   background: none;
   border: 0;
@@ -51,7 +50,7 @@
   color: var(--text-muted);
   background: none;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   cursor: pointer;
 }
 
@@ -62,13 +61,12 @@
 }
 
 .fl-rail {
-  flex: 0 0 216px;
+  flex: 0 0 224px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 10px 8px;
+  padding: 18px 12px;
   overflow-y: auto;
-  background: var(--surface);
   border-right: 1px solid var(--border);
 }
 
@@ -76,17 +74,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 4px 6px 8px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  padding: 0 2px 6px 12px;
+  font-size: var(--t-small);
+  font-weight: 600;
   color: var(--text-faint);
 }
 
 .fl-proj-row {
   position: relative;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
 }
 
 .fl-proj {
@@ -95,23 +91,23 @@
   align-items: stretch;
   gap: 1px;
   width: 100%;
-  padding: 7px 8px;
+  padding: 8px 12px;
   text-align: left;
   font-family: inherit;
   color: var(--text);
   background: none;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   cursor: pointer;
 }
 
 .fl-proj:hover {
-  background: var(--surface-alt);
+  background: var(--hover);
 }
 
 .fl-proj.fl-proj-on,
 .fl-proj-on > .fl-proj {
-  background: var(--accent-soft);
+  background: var(--track);
 }
 
 .fl-proj-ghost .fl-proj-name strong {
@@ -124,7 +120,7 @@
   align-items: center;
   gap: 7px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--t-body);
 }
 
 .fl-proj-name strong {
@@ -138,13 +134,12 @@
 
 .fl-proj-count {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--t-caption);
   color: var(--text-faint);
 }
 
 .fl-proj-sub {
-  padding-left: 15px;
-  font-size: 11px;
+  font-size: var(--t-small);
   color: var(--text-faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -153,15 +148,14 @@
 
 .fl-dot {
   flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--idle);
 }
 
 .fl-dot-live {
   background: var(--run);
-  box-shadow: 0 0 0 3px var(--run-soft);
   animation: fl-pulse 1.6s ease-in-out infinite;
 }
 
@@ -179,24 +173,24 @@
 .fl-badge {
   margin-left: auto;
   padding: 0 6px;
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 17px;
+  font-size: var(--t-caption);
+  font-weight: 600;
+  line-height: 18px;
   color: var(--on-fill);
   background: var(--needs);
-  border-radius: 9px;
+  border-radius: var(--r-full);
 }
 
 .fl-proj-remove {
   position: absolute;
-  top: 7px;
-  right: 5px;
+  top: 8px;
+  right: 8px;
   display: none;
-  padding: 3px;
-  color: var(--text-faint);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  padding: 4px;
+  color: var(--text-muted);
+  background: var(--surface-alt);
+  border: 0;
+  border-radius: 50%;
   cursor: pointer;
 }
 
@@ -207,12 +201,11 @@
 
 .fl-proj-remove:hover {
   color: var(--bad);
-  border-color: var(--bad-border);
 }
 
 .fl-rail-empty {
   padding: 0 8px;
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--text-muted);
 }
 
@@ -220,12 +213,10 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 0 0 12px;
-  padding: 9px 12px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--r-lg);
 }
 
 .fl-board {
@@ -233,7 +224,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: 14px;
+  padding: 20px 24px 0;
   overflow: hidden;
 }
 
@@ -257,22 +248,20 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--sunken);
-  border-radius: 14px;
 }
 
 .fl-lane-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 11px 12px 8px 14px;
+  min-height: 40px;
+  padding: 0 8px 6px 4px;
 }
 
 .fl-lane-head h2 {
   margin: 0;
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-size: var(--t-body);
+  font-weight: 600;
 }
 
 .fl-lane-dot {
@@ -303,7 +292,7 @@
 }
 
 .fl-count {
-  font-size: 12px;
+  font-size: var(--t-small);
   font-weight: 600;
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
@@ -321,8 +310,8 @@
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 2px 8px 12px;
+  gap: 10px;
+  padding: 2px 2px 24px;
   overflow-y: auto;
 }
 
@@ -333,26 +322,25 @@
   gap: 6px;
   margin: 6px 0;
   padding: 18px 8px;
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--text-faint);
-  border: 1.5px dashed var(--border);
-  border-radius: 10px;
+  background: var(--hover);
+  border-radius: var(--r-lg);
 }
 
 .fl-empty-ok {
   color: var(--ok-ink);
-  border-color: var(--ok-border);
 }
 
 .fl-more {
   align-self: center;
   padding: 4px 8px;
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: var(--t-small);
   color: var(--text-muted);
   background: none;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   cursor: pointer;
 }
 
@@ -362,51 +350,34 @@
 }
 
 .fc {
+  --give: 0.985;
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
-  padding: 11px 12px;
+  padding: 14px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--r-lg);
   box-shadow: var(--shadow-sm);
   cursor: pointer;
   transition:
-    border-color 0.12s ease,
-    box-shadow 0.12s ease,
-    transform 0.12s ease;
+    background 0.15s ease,
+    box-shadow 0.2s ease,
+    scale var(--press);
 }
 
 .fc:hover {
-  border-color: var(--border-strong);
   box-shadow: var(--shadow-md);
 }
 
-.fc:focus-visible {
-  outline: none;
-  border-color: var(--accent);
+:root[data-theme='dark'] .fc:hover {
+  background: var(--surface-alt);
 }
 
 .fc-selected,
 .fc-selected:hover {
-  border-color: var(--accent);
-  box-shadow:
-    0 0 0 3px var(--accent-soft),
-    var(--shadow-md);
-}
-
-/* A needs-you card is marked on its edge, so the lane reads at a glance. */
-.fc-lane-needs::before {
-  content: '';
-  position: absolute;
-  top: 10px;
-  bottom: 10px;
-  left: -1px;
-  width: 3px;
-  background: var(--needs);
-  border-radius: 0 3px 3px 0;
+  box-shadow: 0 0 0 2px var(--run);
 }
 
 .fc-head {
@@ -429,8 +400,8 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 13px;
-  font-weight: 650;
+  font-size: var(--t-body);
+  font-weight: 600;
   line-height: 1.3;
   word-break: break-word;
 }
@@ -439,7 +410,7 @@
   display: flex;
   gap: 6px;
   min-width: 0;
-  font-size: 11px;
+  font-size: var(--t-caption);
   color: var(--text-faint);
   white-space: nowrap;
 }
@@ -469,12 +440,12 @@
 .fc-cost {
   flex: 0 0 auto;
   padding: 1px 7px;
-  font-size: 11.5px;
-  font-weight: 700;
+  font-size: var(--t-small);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   background: var(--surface-alt);
-  border-radius: 6px;
+  border-radius: var(--r-xs);
 }
 
 .fc-cost-hot {
@@ -490,7 +461,7 @@
   color: var(--text-faint);
   background: none;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   cursor: pointer;
 }
 
@@ -512,12 +483,12 @@
 .fc-look-goal,
 .fc-look-more {
   padding: 1px 6px;
-  font-size: 10.5px;
+  font-size: var(--t-caption);
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--text-muted);
   background: var(--surface-alt);
-  border-radius: 6px;
+  border-radius: var(--r-xs);
 }
 
 .fc-look-live {
@@ -534,7 +505,7 @@
   align-items: flex-start;
   gap: 6px;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--t-small);
   line-height: 1.4;
   color: var(--text-muted);
 }
@@ -586,82 +557,63 @@
 
 .fc-part {
   padding: 1px 7px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-size: var(--t-caption);
+  font-weight: 600;
   color: var(--text-muted);
   background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 5px;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
 }
 
 .trk {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 3px;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* Four slim steps; which is which shows on pointing at them, and in full in the drawer. */
 .trk-seg {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 18px;
-  color: var(--text-faint);
-  background: var(--surface-alt);
-  border-radius: 5px;
+  height: 5px;
+  overflow: hidden;
+  background: var(--track);
+  border-radius: var(--r-full);
 }
 
-.trk-seg:first-child {
-  border-radius: 7px 5px 5px 7px;
-}
-
-.trk-seg:last-child {
-  border-radius: 5px 7px 7px 5px;
+.trk-seg svg {
+  display: none;
 }
 
 .trk-passed {
-  color: var(--on-fill);
   background: var(--ok);
 }
 
 .trk-manual {
-  color: var(--ok-ink);
-  background: var(--ok-soft);
-  box-shadow: inset 0 0 0 1px var(--ok-border);
+  background: color-mix(in srgb, var(--ok) 45%, transparent);
 }
 
 .trk-failed {
-  color: var(--on-fill);
   background: var(--bad);
 }
 
 .trk-awaiting {
-  color: var(--on-fill);
   background: var(--needs);
 }
 
 /* Paused, not failed: a calm mark, its work kept. */
 .trk-paused {
-  color: var(--text-muted);
-  background: var(--surface-alt);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
+  background: var(--text-faint);
 }
 
 .trk-skipped {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--border);
-  opacity: 0.7;
+  background: var(--hover);
 }
 
 .trk-running {
   position: relative;
   z-index: 0;
-  overflow: hidden;
-  color: var(--on-fill);
   background: var(--run);
 }
 
@@ -693,18 +645,18 @@
 }
 
 .fl-drawer {
-  flex: 0 0 400px;
+  flex: 0 0 420px;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
   background: var(--surface);
   border-left: 1px solid var(--border);
-  animation: drawer-in 0.14s ease-out;
+  animation: drawer-in 0.42s var(--spring);
 }
 
 @keyframes drawer-in {
   from {
-    transform: translateX(16px);
+    transform: translateX(40px);
     opacity: 0;
   }
 }
@@ -723,14 +675,15 @@
 
 .fl-drawer-head h3 {
   margin: 1px 0 3px;
-  font-size: 15.5px;
+  font-size: var(--t-headline);
   line-height: 1.3;
+  font-family: var(--font-display);
   letter-spacing: -0.01em;
   word-break: break-word;
 }
 
 .fl-drawer-proj {
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--text-faint);
 }
 
@@ -739,11 +692,11 @@
   align-items: flex-start;
   gap: 7px;
   margin: 0 16px 12px;
-  padding: 9px 11px;
-  font-size: 12.5px;
+  padding: 11px 14px;
+  font-size: var(--t-body);
   line-height: 1.45;
   background: var(--surface-alt);
-  border-radius: 10px;
+  border-radius: var(--r-md);
 }
 
 .fl-drawer-signal .icon {
@@ -770,31 +723,51 @@
   padding: 6px 16px 0;
 }
 
+/* Was it proven? A gate's word, or none. */
+.vfy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: var(--t-small);
+  font-weight: 600;
+  border-radius: var(--r-full);
+  white-space: nowrap;
+}
+
+.vfy-ok {
+  color: var(--ok-ink);
+  background: var(--ok-soft);
+}
+
+.vfy-bad {
+  color: var(--bad-ink);
+  background: var(--bad-soft);
+}
+
+.vfy-none {
+  color: var(--text-muted);
+  background: var(--track);
+}
+
 /* The receipt: cost, proof, change, time. */
 .rcpt {
   display: grid;
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
-  margin: 0 16px 6px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  margin: 0 16px 10px;
+  background: var(--hover);
+  border-radius: var(--r-lg);
 }
 
 .rcpt > div {
   min-width: 0;
-  padding: 9px 10px;
-}
-
-.rcpt > div + div {
-  border-left: 1px solid var(--border);
+  padding: 12px 14px;
 }
 
 .rcpt dt {
   margin-bottom: 4px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-size: var(--t-small);
   color: var(--text-faint);
 }
 
@@ -804,18 +777,18 @@
   align-items: baseline;
   gap: 4px;
   margin: 0;
-  font-size: 14px;
-  font-weight: 700;
+  font-size: var(--t-callout);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.rcpt .vb {
-  padding: 1px 6px;
-  font-size: 10.5px;
+.rcpt .vfy {
+  padding: 1px 8px;
+  font-size: var(--t-small);
 }
 
 .rcpt-sub {
-  font-size: 11px;
+  font-size: var(--t-caption);
   font-weight: 500;
   color: var(--text-faint);
 }
@@ -825,7 +798,7 @@
   grid-template-columns: 76px 1fr;
   gap: 7px 10px;
   margin: 4px 0;
-  font-size: 12.5px;
+  font-size: var(--t-body);
 }
 
 .fl-dl dt {
@@ -840,10 +813,10 @@
 .fl-dl code,
 .rd-branch code {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--t-small);
   padding: 1px 5px;
   background: var(--surface-alt);
-  border-radius: 5px;
+  border-radius: var(--r-xs);
 }
 
 .diff-add {
@@ -899,19 +872,19 @@
   padding: 32px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--r-xl);
   box-shadow: var(--shadow-md);
 }
 
 .fl-welcome h2 {
   margin: 0 0 6px;
-  font-size: 22px;
+  font-size: var(--t-title2);
   letter-spacing: -0.02em;
 }
 
 .fl-welcome p,
 .fl-welcome li {
-  font-size: 13.5px;
+  font-size: var(--t-callout);
   line-height: 1.6;
   color: var(--text-muted);
 }
@@ -930,7 +903,7 @@
 }
 
 .nt-hint {
-  font-size: 11px;
+  font-size: var(--t-caption);
   color: var(--text-faint);
 }
 
@@ -941,7 +914,7 @@
   max-height: 260px;
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--r-md);
 }
 
 .la-row {
@@ -950,7 +923,7 @@
   align-items: baseline;
   gap: 3px 8px;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: var(--t-small);
 }
 
 .la-row + .la-row {
@@ -971,13 +944,13 @@
 
 .la-row-state {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--t-caption);
   color: var(--text-muted);
 }
 
 .la-row-detail {
   flex-basis: 100%;
-  font-size: 11px;
+  font-size: var(--t-caption);
   font-family: var(--font-mono);
   color: var(--text-muted);
 }
@@ -1041,12 +1014,12 @@
   min-width: 0;
   padding: 2px 8px 2px 3px;
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: var(--t-small);
   font-weight: 600;
   color: var(--text-muted);
   background: var(--surface);
   border: 1.5px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 button.pl-stage {
@@ -1056,7 +1029,7 @@ button.pl-stage {
 .pl-compact .pl-stage {
   gap: 3px;
   padding: 1px 5px 1px 2px;
-  font-size: 10px;
+  font-size: var(--t-caption);
 }
 
 .pl-label {
@@ -1073,8 +1046,8 @@ button.pl-stage {
   justify-content: center;
   width: 16px;
   height: 16px;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--t-caption);
+  font-weight: 600;
   color: var(--on-fill);
   background: var(--border-strong);
   border-radius: 50%;
@@ -1083,7 +1056,7 @@ button.pl-stage {
 .pl-compact .pl-dot {
   width: 14px;
   height: 14px;
-  font-size: 9px;
+  font-size: var(--t-caption);
 }
 
 .pl-passed {
@@ -1170,7 +1143,7 @@ button.pl-stage:hover {
   margin: 10px 16px 4px;
   padding: 10px 11px;
   background: var(--surface-alt);
-  border-radius: 12px;
+  border-radius: var(--r-md);
 }
 
 .pp-detail {
@@ -1183,7 +1156,7 @@ button.pl-stage:hover {
 
 .pp-detail p {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--t-small);
   line-height: 1.45;
 }
 
@@ -1211,35 +1184,34 @@ button.pl-stage:hover {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   text-align: left;
   font-family: inherit;
   color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  background: var(--hover);
+  border: 1px solid transparent;
+  border-radius: var(--r-lg);
   cursor: pointer;
 }
 
 .ld-mode strong {
-  font-size: 13px;
+  font-size: var(--t-body);
 }
 
 .ld-mode span {
-  font-size: 11.5px;
+  font-size: var(--t-small);
   line-height: 1.4;
   color: var(--text-muted);
 }
 
 .ld-mode-on {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  background: var(--track);
+  box-shadow: 0 0 0 2px var(--text);
 }
 
 .ld-body {
   font-family: var(--font-mono) !important;
-  font-size: 12px !important;
+  font-size: var(--t-small) !important;
 }
 
 /* The pull request's description, read as the receipt it is. */
@@ -1255,7 +1227,7 @@ button.pl-stage:hover {
   gap: 4px;
   padding: 0;
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--t-small);
   font-weight: 400;
   color: var(--text-muted);
   background: none;
@@ -1269,17 +1241,16 @@ button.pl-stage:hover {
 
 .ld-card {
   margin-top: 5px;
-  padding: 10px 12px;
+  padding: 14px 16px;
   font-weight: 400;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  background: var(--hover);
+  border-radius: var(--r-lg);
 }
 
 .ld-asked {
   margin: 0 0 8px;
   padding-left: 9px;
-  font-size: 13px;
+  font-size: var(--t-body);
   border-left: 2px solid var(--accent);
 }
 
@@ -1294,7 +1265,7 @@ button.pl-stage:hover {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
   gap: 10px;
-  font-size: 12.5px;
+  font-size: var(--t-body);
 }
 
 .ld-card dt {
@@ -1314,11 +1285,11 @@ button.pl-stage:hover {
   color: var(--ok-ink);
   background: var(--ok-soft);
   border: 1px solid var(--ok-border);
-  border-radius: 10px;
+  border-radius: var(--r-md);
 }
 
 .ld-opened a {
-  font-size: 12.5px;
+  font-size: var(--t-body);
   color: var(--accent-ink);
   overflow-wrap: anywhere;
 }
@@ -1326,7 +1297,7 @@ button.pl-stage:hover {
 .ld-steps {
   margin: 0;
   padding-left: 20px;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   line-height: 1.6;
 }
 
@@ -1362,8 +1333,8 @@ button.pl-stage:hover {
   text-align: left;
   color: var(--text);
   background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
   cursor: pointer;
 }
 
@@ -1390,11 +1361,11 @@ button.pl-stage:hover {
 }
 
 .rpd-choice strong {
-  font-size: 13.5px;
+  font-size: var(--t-callout);
 }
 
 .rpd-choice small {
-  font-size: 12px;
+  font-size: var(--t-small);
   line-height: 1.4;
   color: var(--text-muted);
 }
@@ -1422,11 +1393,11 @@ button.pl-stage:hover {
   align-items: center;
   gap: 10px;
   padding: 8px 10px 8px 14px;
-  font-size: 13px;
+  font-size: var(--t-body);
   background: var(--surface);
   border: 1px solid var(--border);
   border-left: 3px solid var(--warn);
-  border-radius: 10px;
+  border-radius: var(--r-md);
   box-shadow: var(--shadow-sm);
 }
 
@@ -1446,10 +1417,18 @@ button.pl-stage:hover {
   gap: 10px;
   margin-top: 12px;
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: var(--t-body);
   color: var(--text-muted);
   background: var(--surface-alt);
-  border-radius: 10px;
+  border-radius: var(--r-md);
+}
+
+.nt-working .iv-doing-line {
+  overflow: hidden;
+  font-size: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nt-working .iv-doing-line::after {
@@ -1458,7 +1437,7 @@ button.pl-stage:hover {
 
 .nt-placed {
   margin: 12px 0 0;
-  font-size: 13.5px;
+  font-size: var(--t-callout);
   line-height: 1.5;
   color: var(--text-muted);
 }
@@ -1534,11 +1513,11 @@ button.pl-stage:hover {
   gap: 8px;
   margin: 0 0 12px;
   padding: 12px 14px;
-  font-size: 13px;
+  font-size: var(--t-body);
   color: var(--needs-ink);
   background: var(--needs-soft);
   border: 1px solid var(--needs-border);
-  border-radius: 12px;
+  border-radius: var(--r-md);
 }
 
 .fl-setup-item {
@@ -1560,33 +1539,8 @@ button.pl-stage:hover {
 
 /* A task that a try-out suggested and the person (or Auto) added. */
 .fl-view {
-  display: inline-flex;
   align-self: flex-start;
-  gap: 2px;
   margin-bottom: 10px;
-  padding: 2px;
-  background: var(--sunken);
-  border-radius: 9px;
-}
-
-.fl-view button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  font: inherit;
-  font-size: 12px;
-  color: var(--text-muted);
-  background: transparent;
-  border: 0;
-  border-radius: 7px;
-  cursor: pointer;
-}
-
-.fl-view button.fl-view-on {
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
 }
 
 .gb {
@@ -1595,27 +1549,26 @@ button.pl-stage:hover {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding-bottom: 24px;
+  gap: 28px;
+  padding-bottom: 32px;
 }
 
 .gb-top {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px 12px;
 }
 
 .gb-waiting {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 8px;
+  padding: 10px 12px 10px 16px;
   background: var(--needs-soft);
-  border: 1px solid var(--needs-border);
-  border-radius: 12px;
+  border-radius: var(--r-lg);
 }
 
 .gb-waiting-head {
@@ -1623,8 +1576,8 @@ button.pl-stage:hover {
   align-items: center;
   gap: 5px;
   margin-right: 4px;
-  font-size: 12.5px;
-  font-weight: 700;
+  font-size: var(--t-body);
+  font-weight: 600;
   color: var(--needs-ink);
 }
 
@@ -1633,23 +1586,24 @@ button.pl-stage:hover {
   flex-direction: column;
   align-items: flex-start;
   max-width: 280px;
-  padding: 5px 9px;
+  padding: 7px 12px;
   font: inherit;
   text-align: left;
   background: var(--surface);
-  border: 1px solid var(--needs-border);
-  border-radius: 9px;
+  border: 0;
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
 }
 
 .gb-ask:hover {
-  border-color: var(--needs);
+  background: var(--surface-alt);
 }
 
 .gb-ask-what {
   max-width: 100%;
   overflow: hidden;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -1657,30 +1611,31 @@ button.pl-stage:hover {
 .gb-ask-where {
   max-width: 100%;
   overflow: hidden;
-  font-size: 11px;
+  font-size: var(--t-caption);
   color: var(--text-muted);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .gb-live {
+  margin-left: auto;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 7px;
+  min-height: 28px;
+  padding: 0 12px;
   font: inherit;
-  font-size: 12px;
-  color: var(--text-muted);
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  font-size: var(--t-small);
+  color: var(--run-ink);
+  background: var(--run-soft);
+  border: 0;
+  border-radius: var(--r-full);
   cursor: pointer;
 }
 
 .gb-live:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--run) 24%, var(--surface));
 }
 
 .gb-dot {
@@ -1707,14 +1662,14 @@ button.pl-stage:hover {
 
 .gb-error {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   color: var(--bad-ink);
 }
 
 .gb-proj {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
 }
 
 .gb-proj-head {
@@ -1732,23 +1687,23 @@ button.pl-stage:hover {
 }
 
 .cg-cost {
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--text-muted);
   padding: 0 4px;
 }
 
 .cg-sm .cg-cost {
-  font-size: 11.5px;
+  font-size: var(--t-small);
 }
 
 .cg-busy {
   padding: 0 8px;
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--run);
 }
 
 .cg-sm.cg-busy {
-  font-size: 11.5px;
+  font-size: var(--t-small);
 }
 
 .cg-dot {
@@ -1771,7 +1726,7 @@ button.pl-stage:hover {
   gap: 6px;
   padding: 2px 0;
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--t-headline);
   color: var(--text);
   background: transparent;
   border: 0;
@@ -1780,7 +1735,7 @@ button.pl-stage:hover {
 
 .gb-fold svg {
   transform: rotate(-90deg);
-  transition: transform 0.12s ease;
+  transition: transform 0.12s ease, scale var(--press);
 }
 
 .gb-fold svg.gb-fold-open {
@@ -1794,10 +1749,10 @@ button.pl-stage:hover {
   gap: 5px;
   padding: 3px 8px;
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--t-small);
   white-space: nowrap;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   cursor: pointer;
 }
 
@@ -1831,7 +1786,7 @@ button.pl-stage:hover {
 
 .gb-proj-sum {
   flex: 1 1 auto;
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--text-muted);
 }
 
@@ -1841,11 +1796,11 @@ button.pl-stage:hover {
 
 .gb-empty {
   margin: 0;
-  padding: 12px 14px;
-  font-size: 13px;
+  padding: 18px 20px;
+  font-size: var(--t-body);
   color: var(--text-muted);
-  background: var(--sunken);
-  border-radius: 12px;
+  background: var(--surface);
+  border-radius: var(--r-xl);
 }
 
 .gb-goal-text {
@@ -1853,7 +1808,7 @@ button.pl-stage:hover {
   min-width: 0;
   padding: 0;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--t-body);
   line-height: 1.35;
   text-align: left;
   color: var(--text);
@@ -1864,21 +1819,17 @@ button.pl-stage:hover {
 
 /* Goals only the foundation builds, folded under its row. */
 .gb-more {
-  font-size: 11px;
+  font-size: var(--t-caption);
   color: var(--text-faint);
 }
 
 /* An agent is trying this goal in the app right now. */
 .gb-add {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px 10px 32px;
-  border-top: 1px solid var(--border);
+  padding: 8px 12px 8px 46px;
 }
 
 .gb-add-note {
-  font-size: 11.5px;
+  font-size: var(--t-small);
   color: var(--text-muted);
 }
 
@@ -1901,16 +1852,15 @@ button.pl-stage:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 8px 10px;
-  background: var(--surface);
-  border: 1px dashed var(--border);
-  border-radius: 12px;
+  padding: 10px 12px 10px 16px;
+  background: var(--hover);
+  border-radius: var(--r-lg);
 }
 
 .gb-settle-head {
   margin-right: 4px;
-  font-size: 12.5px;
-  font-weight: 700;
+  font-size: var(--t-body);
+  font-weight: 600;
   color: var(--text-muted);
   cursor: help;
 }
@@ -1931,7 +1881,7 @@ button.pl-stage:hover {
 }
 
 .gb-guesses-note {
-  font-size: 11.5px;
+  font-size: var(--t-small);
 }
 
 .gb-guess {
@@ -1975,25 +1925,19 @@ button.pl-stage:hover {
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.fl-top {
-  gap: 18px;
-  padding: 12px 20px;
-  min-height: 60px;
-  box-sizing: border-box;
-}
-
 .fl-title {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 18px;
   min-width: 0;
 }
 
 .fl-title h1 {
   margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-family: var(--font-display);
+  font-size: var(--t-title2);
+  font-weight: 600;
+  letter-spacing: -0.015em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2012,8 +1956,7 @@ button.pl-stage:hover {
 
 .fl-top .fl-search {
   width: 150px;
-  padding: 7px 10px;
-  transition: width 0.25s var(--ease-out);
+  transition: width 0.35s var(--ease-out);
 }
 
 .fl-top .fl-search:focus-within,
@@ -2027,44 +1970,13 @@ button.pl-stage:hover {
   gap: 7px;
 }
 
-.fl-pick {
-  width: 420px;
-}
-
-.fl-pick-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  margin-top: 6px;
-  padding: 12px 14px;
-  font: inherit;
-  font-size: 13px;
-  color: var(--text-muted);
-  text-align: left;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  cursor: pointer;
-}
-
-.fl-pick-row strong {
-  margin-right: auto;
-  font-size: 14px;
-  color: var(--text);
-}
-
-.fl-pick-row:hover {
-  border-color: var(--border-strong);
-}
-
 .fl-welcome {
   max-width: 560px;
   text-align: center;
 }
 
 .fl-welcome h2 {
-  font-size: 28px;
+  font-size: var(--t-title1);
 }
 
 .fl-welcome .fl-welcome-steps {
@@ -2081,18 +1993,22 @@ button.pl-stage:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px 4px 4px;
-  font-size: 12.5px;
-  font-weight: 600;
+  padding: 6px 13px;
+  font-size: var(--t-body);
   color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  background: var(--track);
+  border-radius: var(--r-full);
+}
+
+.fl-welcome-steps b {
+  font-weight: 600;
+  color: var(--text-faint);
 }
 
 .fl-welcome-note {
   display: block;
   margin-top: 12px;
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--text-faint);
 }
 
@@ -2102,12 +2018,11 @@ button.pl-stage:hover {
 .fl-next {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin: 0 0 14px;
-  padding: 14px 16px;
+  gap: 16px;
+  margin: 0 0 20px;
+  padding: 18px 20px;
   background: var(--surface);
-  border: 1px solid var(--accent-soft-border);
-  border-radius: 14px;
+  border-radius: var(--r-xl);
   box-shadow: var(--shadow-sm);
   animation: screen-in 0.3s var(--ease-out);
 }
@@ -2120,11 +2035,12 @@ button.pl-stage:hover {
 }
 
 .fl-next-text strong {
-  font-size: 14.5px;
+  font-family: var(--font-display);
+  font-size: var(--t-headline);
 }
 
 .fl-next-text span {
-  font-size: 12.5px;
+  font-size: var(--t-body);
   color: var(--text-muted);
 }
 
@@ -2137,62 +2053,63 @@ button.pl-stage:hover {
 .gc-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  overflow: hidden;
+  background: var(--surface);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-sm);
 }
 
 .gc {
   position: relative;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  transition:
-    border-color 0.15s var(--ease-out),
-    box-shadow 0.2s var(--ease-out);
 }
 
-.gc:hover {
-  border-color: var(--border-strong);
+/* The line between two rows starts where their words do. */
+.gc::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 58px;
+  height: 1px;
+  background: var(--border);
 }
 
-.gc-open {
-  box-shadow: var(--shadow-sm);
+.gc-list > .gc:last-child::after {
+  display: none;
+}
+
+.gc-main:hover {
+  background: var(--hover);
 }
 
 .gc-over {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.gc-needs {
-  border-color: var(--needs);
-}
-
-.gc-quiet {
-  background: var(--surface-alt);
+  box-shadow: inset 0 0 0 2px var(--run);
 }
 
 .gc-main {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: 14px;
+  min-height: 60px;
+  padding: 11px 20px 11px 18px;
+  transition: background 0.15s ease;
 }
 
 .gc-grip {
   position: absolute;
-  left: 2px;
+  left: 3px;
   top: 50%;
   transform: translateY(-50%);
   padding: 4px 2px;
-  font-size: 11px;
+  font-size: var(--t-caption);
   letter-spacing: -2px;
   color: var(--text-faint);
   cursor: grab;
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity 0.15s, scale var(--press);
 }
 
-.gc:hover .gc-grip {
+.gc-main:hover .gc-grip {
   opacity: 1;
 }
 
@@ -2201,11 +2118,22 @@ button.pl-stage:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
-  color: var(--text-faint);
-  background: var(--surface-alt);
+  color: var(--text-muted);
+}
+
+/* Still to come: an open circle, as on any list of things to do. */
+.gc-state-planned {
+  width: 22px;
+  height: 22px;
+  margin: 0 2px;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+
+.gc-state-planned svg {
+  display: none;
 }
 
 .gc-state-built {
@@ -2243,14 +2171,14 @@ button.pl-stage:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  font-size: 14px;
+  gap: 8px;
+  font-size: var(--t-callout);
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.35;
 }
 
 .gc-sum {
-  font-size: 12.5px;
+  font-size: var(--t-body);
   line-height: 1.4;
   color: var(--text-muted);
   overflow: hidden;
@@ -2264,12 +2192,12 @@ button.pl-stage:hover {
 }
 
 .gc-tag {
-  padding: 1px 7px;
-  font-size: 10.5px;
-  font-weight: 600;
+  padding: 1px 8px;
+  font-size: var(--t-caption);
+  font-weight: 400;
   color: var(--text-muted);
-  background: var(--surface-alt);
-  border-radius: 999px;
+  background: var(--track);
+  border-radius: var(--r-full);
 }
 
 .gc-tag-q {
@@ -2282,28 +2210,31 @@ button.pl-stage:hover {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 10px;
+  min-height: 28px;
+  padding: 0 11px;
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--t-small);
   color: var(--text-muted);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  background: var(--track);
+  border: 0;
+  border-radius: var(--r-full);
   cursor: pointer;
 }
 
 .gc-fold:hover {
   color: var(--text);
-  border-color: var(--border-strong);
 }
 
-/* Four short steps and the one it is at, in a fixed column so every card lines up. */
+/* Where a goal is, in one place at the end of its row: in words, with four short steps while it is on its way. */
 .gc-prog {
-  flex: 0 0 150px;
+  flex: 0 0 132px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
+}
+
+.gc-prog-still {
+  align-items: flex-end;
 }
 
 .gc-track {
@@ -2313,9 +2244,9 @@ button.pl-stage:hover {
 }
 
 .gc-seg {
-  height: 5px;
-  background: var(--border);
-  border-radius: 3px;
+  height: 4px;
+  background: var(--track);
+  border-radius: 2px;
 }
 
 .gc-seg-done {
@@ -2331,8 +2262,7 @@ button.pl-stage:hover {
 }
 
 .gc-stage {
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: var(--t-small);
   color: var(--text-muted);
 }
 
@@ -2344,13 +2274,13 @@ button.pl-stage:hover {
   color: var(--run-ink);
 }
 
-.gc-stage-none {
+.gc-stage-none,
+.gc-prog-still .gc-stage {
   color: var(--text-faint);
-  font-weight: 400;
 }
 
 .gc-result {
-  flex: 0 0 120px;
+  flex: 0 0 132px;
   display: flex;
   justify-content: flex-end;
 }
@@ -2360,9 +2290,9 @@ button.pl-stage:hover {
   align-items: center;
   gap: 5px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--t-small);
   font-weight: 600;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   white-space: nowrap;
 }
 
@@ -2388,20 +2318,20 @@ button.pl-stage:hover {
 
 .gc-drop {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 4px;
+  right: 4px;
   display: inline-flex;
   padding: 3px;
   color: var(--text-faint);
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity 0.15s, scale var(--press);
 }
 
-.gc:hover .gc-drop,
+.gc-main:hover .gc-drop,
 .gc-drop:focus-visible {
   opacity: 1;
 }
@@ -2415,20 +2345,18 @@ button.pl-stage:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 0 14px 12px 56px;
+  padding: 0 20px 14px 58px;
 }
 
 .gc-task {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  background: var(--track);
+  border-radius: var(--r-full);
 }
 
 .gc-task-needs {
-  border-color: var(--needs);
   background: var(--needs-soft);
 }
 
@@ -2437,9 +2365,10 @@ button.pl-stage:hover {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 4px 10px;
+  min-height: 28px;
+  padding: 4px 12px;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--text);
   background: transparent;
   border: 0;
@@ -2464,7 +2393,7 @@ button.pl-stage:hover {
 
 .gc-task-building .gc-task-dot {
   background: var(--run);
-  animation: jr-pulse 1.6s ease-in-out infinite;
+  animation: fl-pulse 1.4s ease-in-out infinite;
 }
 
 .gc-task-ready .gc-task-dot {
@@ -2493,12 +2422,12 @@ button.pl-stage:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 0 14px 12px 56px;
+  padding: 0 20px 14px 58px;
 }
 
 .gc-saw {
   flex: 1 1 100%;
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--text-muted);
 }
 
@@ -2506,10 +2435,8 @@ button.pl-stage:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 0 14px 12px 56px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  font-size: 12.5px;
+  margin: 0 20px 16px 58px;
+  font-size: var(--t-body);
 }
 
 .gc-words {
@@ -2539,12 +2466,12 @@ button.pl-stage:hover {
   width: 100%;
   padding: 5px 6px;
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   text-align: left;
   color: var(--text);
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   cursor: pointer;
 }
 
@@ -2558,45 +2485,36 @@ button.pl-stage:hover {
 }
 
 .gc-all-stage {
-  font-size: 11.5px;
+  font-size: var(--t-small);
   color: var(--text-faint);
 }
 
-/* The First version and the goals it builds, held together; folds once all of it is built and fine. */
-.gc-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.gc-group-open {
-  padding: 6px;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-}
-
-.gc-group-open > .gc {
-  border-color: transparent;
-}
-
+/* The First version, and under it the goals it builds, one step in. */
 .gc-nest {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   animation: screen-in 0.22s var(--ease-out);
 }
 
-.gc-nested {
-  background: var(--surface);
+.gc-nested .gc-main {
+  padding-left: 46px;
+}
+
+.gc-nested .gc-tasks,
+.gc-nested .gc-judge {
+  padding-left: 86px;
+}
+
+.gc-nested .gc-detail {
+  margin-left: 86px;
+}
+
+.gc-nested::after {
+  left: 86px;
 }
 
 @media (max-width: 1100px) {
-  .gc-prog {
-    flex-basis: 110px;
-  }
+  .gc-prog,
   .gc-result {
-    flex-basis: auto;
+    flex-basis: 104px;
   }
 }
 
@@ -2623,15 +2541,6 @@ button.pl-stage:hover {
   background: var(--needs);
 }
 
-/* Cards in the open group sit 6px in: a narrower result column keeps every progress bar in one line. */
-.gc-group-open .gc-result {
-  flex-basis: 114px;
-}
-
-.gb-proj-head-one .gb-live {
-  margin-left: auto;
-}
-
 /* The header's one action never breaks over two lines. */
 .fl-top .btn {
   white-space: nowrap;
@@ -2656,16 +2565,14 @@ button.pl-stage:hover {
   max-width: 190px;
   padding: 0 10px;
   height: 30px;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   color: var(--text-muted);
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  background: var(--track);
+  border-radius: var(--r-full);
 }
 
 .nt-project:hover {
   color: var(--text);
-  border-color: var(--border-strong);
 }
 
 .nt-project select {
@@ -2678,7 +2585,6 @@ button.pl-stage:hover {
   background: transparent;
   border: 0;
   outline: none;
-  appearance: none;
   cursor: pointer;
 }
 
@@ -2691,7 +2597,7 @@ button.pl-stage:hover {
   align-items: center;
   gap: 10px;
   margin-bottom: 4px;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   color: var(--text-muted);
 }
 
@@ -2703,7 +2609,7 @@ button.pl-stage:hover {
   height: 28px;
   color: var(--accent);
   background: var(--accent-soft);
-  border-radius: 8px;
+  border-radius: var(--r-sm);
 }
 
 .nt-how-text {
@@ -2728,23 +2634,23 @@ button.pl-stage:hover {
   height: 28px;
   padding: 0 10px;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--t-small);
   font-weight: 600;
   color: var(--text-muted);
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  background: var(--track);
+  border: 1px solid transparent;
+  border-radius: var(--r-full);
   cursor: pointer;
   transition:
     color 0.12s,
     border-color 0.12s,
-    background 0.12s;
+    background 0.12s,
+    scale var(--press);
 }
 
 .nt-goal-chip:hover,
 .nt-how-more:hover {
   color: var(--text);
-  border-color: var(--border-strong);
 }
 
 .nt-goal-chip-on,
@@ -2755,12 +2661,12 @@ button.pl-stage:hover {
 }
 
 .nt-how-more {
-  border-color: transparent;
+  background: none;
 }
 
 .nt-how-more svg {
   transform: rotate(-90deg);
-  transition: transform 0.15s ease;
+  transition: transform 0.15s ease, scale var(--press);
 }
 
 .nt-how-more[aria-expanded='true'] svg {
@@ -2782,12 +2688,12 @@ button.pl-stage:hover {
   height: 30px;
   padding: 0 12px;
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   font-weight: 600;
   color: var(--text-muted);
   background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  border: 1px solid transparent;
+  border-radius: var(--r-full);
   cursor: pointer;
 }
 
@@ -2824,9 +2730,8 @@ button.pl-stage:hover {
   margin: 0 16px 10px;
   padding: 10px 12px;
   background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--bad);
-  border-radius: 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
 }
 
 .sb-fails {
@@ -2836,7 +2741,7 @@ button.pl-stage:hover {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--t-small);
 }
 
 .sb-fails li {
@@ -2858,7 +2763,7 @@ button.pl-stage:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: var(--t-small);
 }
 
 .sb-fails span {
@@ -2875,7 +2780,7 @@ button.pl-stage:hover {
 
 .sb-line {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   color: var(--text-muted);
 }
 

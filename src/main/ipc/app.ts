@@ -4,6 +4,7 @@ import { uninstallHooks } from '../live/hooks'
 import { privacy, savePrivacy } from '../privacy'
 import type { PrivacySettings } from '../../shared/privacy'
 import { log, logPath } from '../log'
+import { mutePreviews } from '../preview/preview'
 import type { AppContext } from '../appContext'
 
 /** The app itself: updates, privacy switches, saved config changes, sound, restart, and the renderer's crash reports. */
@@ -32,9 +33,10 @@ export function registerApp(ctx: AppContext): void {
   // Settings, Advanced: changes to config/, saved now and applied on the next start.
   ipcMain.handle('config:saved', () => savedOverrides())
   ipcMain.handle('config:save', (_evt, raw: unknown) => saveOverrides(raw))
-  // Agent Ship makes no sound of its own: this mutes the app in Preview.
+  // Agent Ship makes no sound of its own: this mutes your app, open in App.
   ipcMain.handle('app:mute', (_evt, muted: unknown) => {
     ctx.mainWindow?.webContents.setAudioMuted(muted === true)
+    mutePreviews(muted === true)
   })
   // Restart to apply them: runs in progress are suspended first (before-quit) and can be resumed.
   ipcMain.handle('app:relaunch', () => {

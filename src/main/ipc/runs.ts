@@ -1,5 +1,7 @@
 import { ipcMain } from 'electron'
 import { detectTestCommand, diffSummary } from '../engine/gitops'
+import { MONEY } from '../../../config/limits'
+import { foldRun } from '../../shared/flows/runs'
 import { buildPlanBlueprint, PLAN_FLOW } from '../../shared/flows/patterns'
 import { loadFlow } from '../projects/flows'
 import { gitState } from '../projects/git'
@@ -16,10 +18,6 @@ export function registerRuns(ctx: AppContext): void {
     const test = detectTestCommand(projectPath)
     return { base: git.baseBranch || 'main', test: test.command || 'npm test', testSource: test.source }
   }
-  ipcMain.handle('runs:defaults', async (_evt, projectId: string) => {
-    const project = projectById(projectId)
-    return project ? projectDefaults(project.path) : null
-  })
   ipcMain.handle(
     'runs:start',
     async (_evt, a: { projectId: string; slug: string; inputs: Record<string, string>; limitUsd?: number }) => {
@@ -71,6 +69,19 @@ export function registerRuns(ctx: AppContext): void {
   ipcMain.handle('runs:resume', async (_evt, runId: string) => {
     if (!ctx.engine || !ctx.runStore) return { ok: false, error: 'The run engine is not ready.' }
     return ctx.engine.resume(ctx.runStore.read(String(runId)))
+  })
+  // More (or less) for one run: while it works, or to carry on one that stopped at its limit. A plan's runs share the plan's.
+  ipcMain.handle('runs:setLimit', async (_evt, a: { runId: string; limitUsd: number }) => {
+    if (!ctx.engine || !ctx.runStore) return { ok: false, error: 'The run engine is not ready.' }
+    const runId = String(a?.runId)
+    const usd = Number(a?.limitUsd)
+    if (!Number.isFinite(usd) || usd < MONEY.minRunLimitUsd) return { ok: false, error: 'Give a limit in dollars.' }
+    const events = ctx.runStore.read(runId)
+    const view = foldRun(events)
+    if (!view) return { ok: false, error: 'That run is gone.' }
+    if (usd <= view.spentUsd) return { ok: false, error: `$${view.spentUsd.toFixed(2)} is already spent, so the limit has to be higher.` }
+    if (view.status === 'budget') return ctx.engine.resume(events, usd)
+    return ctx.engine.setLimit(runId, usd) ? { ok: true, runId } : { ok: false, error: 'That run is not working any more.' }
   })
   ipcMain.handle('runs:decide', (_evt, a: { runId: string; approve: boolean; note: string }) =>
     ctx.engine?.decide(a.runId, a.approve, String(a.note ?? '').slice(0, 2_000)) ?? false

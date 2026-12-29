@@ -18,11 +18,59 @@ const TEXT = `- [ ] 1. **Scaffold.**
       Needs: none
 `
 const tasks = parsePlan(TEXT)
-const OPTS = { projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local' as const, parallel: 2, limitUsd: 10 }
+const OPTS = { projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 10 }
 const start = (): PlanRunState => initialRun(tasks, OPTS, 1)
 const put = (r: PlanRunState, id: string, status: TaskStatus, extra: object = {}): PlanRunState =>
   settle({ ...r, tasks: r.tasks.map((t) => (t.id === id ? { ...t, status, ...extra } : t)) }, tasks)
 const statusOf = (r: PlanRunState, id: string): TaskStatus => r.tasks.find((t) => t.id === id)!.status
+
+const LANES = `- [ ] 1. **First version.**
+      Kind: slice
+      Area: all
+      Needs: none
+
+- [ ] 2. **More lines.**
+      Area: lines
+      Needs: 1
+
+- [ ] 3. **Lines draw themselves.**
+      Area: lines
+      Needs: 1
+
+- [ ] 4. **Held certs.**
+      Area: stations
+      Needs: 1
+
+- [ ] 5. **Interchanges.**
+      Area: stations, train
+      Needs: 1
+
+- [ ] 6. **The train moves.**
+      Area: train
+      Needs: 1
+`
+const lanes = parsePlan(LANES)
+
+describe('tasks that change the same part of the app', () => {
+  const at = (statuses: Record<string, TaskStatus>): PlanRunState => {
+    const r = initialRun(lanes, { ...OPTS, parallel: 3 }, 1)
+    return settle({ ...r, tasks: r.tasks.map((t) => ({ ...t, status: statuses[t.id] ?? t.status })) }, lanes)
+  }
+  const ready = (statuses: Record<string, TaskStatus>): string[] => readyToStart(at(statuses), lanes).map((t) => t.id)
+
+  it('take turns, while other parts are built beside them', () => {
+    expect(ready({ '1': 'landed', '2': 'running' })).toEqual(['4', '6'])
+    // Built is not enough: the next one starts from the code once it is in the project.
+    expect(ready({ '1': 'landed', '2': 'landing', '4': 'running', '6': 'running' })).toEqual([])
+    expect(ready({ '1': 'landed', '2': 'landed', '4': 'running', '6': 'running' })).toEqual(['3'])
+  })
+
+  it('do not hold each other up when one fails', () => {
+    const r = at({ '1': 'landed', '2': 'failed', '4': 'landed', '6': 'landed' })
+    expect(statusOf(r, '3')).toBe('waiting')
+    expect(readyToStart(r, lanes).map((t) => t.id)).toEqual(['3', '5'])
+  })
+})
 
 describe('scheduling', () => {
   it('creates every task up front', () => {
@@ -243,6 +291,17 @@ describe('building a chain in one session', () => {
   it('stops at a task already moving', () => {
     const r = { ...fresh(), tasks: fresh().tasks.map((t) => (t.id === '2' ? { ...t, status: 'running' as TaskStatus } : t)) }
     expect(chainFrom(r, chain, '1')).toEqual(['1'])
+  })
+
+  it('one session takes the tasks of one part of the app, and leaves the parts others are about to take', () => {
+    const run = initialRun(lanes, { ...OPTS, parallel: 3 }, 1)
+    const r = settle({ ...run, tasks: run.tasks.map((t) => (t.id === '1' ? { ...t, status: 'landed' as TaskStatus } : t)) }, lanes)
+    const ready = readyToStart(r, lanes).map((t) => t.id)
+    expect(ready).toEqual(['2', '4', '6'])
+    expect(chainFrom(r, lanes, '2', 3, ready)).toEqual(['2', '3'])
+    // 5 changes the stations and the train: with 6 about to start on the train, it waits its turn.
+    expect(chainFrom(r, lanes, '4', 3, ready)).toEqual(['4'])
+    expect(chainFrom(r, lanes, '4', 3, ['4'])).toEqual(['4', '5', '6'])
   })
 
   it('a grouped task follows the first of its group, and counts once for the parallel limit', () => {

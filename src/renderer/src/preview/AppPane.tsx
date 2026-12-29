@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import type { Knob, Radius } from '../../../shared/plan/knobs'
 import type { PlanTask } from '../../../shared/plan/planGraph'
 import { Icon } from '../components/Icon'
+import { useCurrentTheme } from '../lib/theme'
 
 /** A line of what X-ray says about a thing ("Fog: exponential, density 0.04"), and where it was made. */
 interface Detail {
@@ -83,7 +84,8 @@ export function AppPane({
   onHoverTasks,
   onPlanChanged,
   onClose,
-  closable = true
+  closable = true,
+  bare = false
 }: {
   projectId: string
   tasks: PlanTask[]
@@ -96,12 +98,17 @@ export function AppPane({
   onClose: () => void
   /** False on Preview's own screen, whose header already closes it. */
   closable?: boolean
+  /** The app is having its picture taken: X-ray's outlines are off for that moment, and come back after. */
+  bare?: boolean
 }): JSX.Element {
   const frame = useRef<HTMLIFrameElement>(null)
   const [url, setUrl] = useState('')
   const [error, setError] = useState('')
   /** What the app is made with ("Next.js"), and whether how it starts is what needs fixing. */
   const [via, setVia] = useState('')
+  /** An app with a window of its own, shown in it. */
+  const [desktop, setDesktop] = useState(false)
+  const theme = useCurrentTheme()
   const [fixRecipe, setFixRecipe] = useState(false)
   /** Working out how to start it: asked first (it uses Claude), then running. */
   const [workOut, setWorkOut] = useState<'' | 'ask' | 'running'>('')
@@ -158,6 +165,7 @@ export function AppPane({
       if (r.ok) {
         setUrl(r.url)
         setVia(r.via)
+        setDesktop(r.desktop === true)
       } else if (r.error !== 'Stopped.') {
         setError(r.error)
         setFixRecipe(r.fix === 'recipe')
@@ -339,7 +347,7 @@ export function AppPane({
     }
   }
 
-  useEffect(() => post({ type: 'agentship:xray', on: xray }), [xray, url]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => post({ type: 'agentship:xray', on: xray && !bare }), [xray, bare, url]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks])
   // A task that lands changes who wrote what: look everything up again, and ask the app what it shows.
@@ -414,12 +422,15 @@ export function AppPane({
     onPlanChanged()
   }
 
+  // Closed with its own button: nothing is wrong.
+  const closed = error === 'You closed the app.'
+
   return (
     <section className="ap" aria-label="Your app, running">
       <header className="ap-head">
         <Icon name="eye" size={14} />
-        <span className="ap-url" title={url}>
-          {url ? new URL(url).host : error ? 'Not running' : 'Starting your app…'}
+        <span className="ap-url" title={desktop ? undefined : url}>
+          {url ? (desktop ? 'Your app, in its own window' : new URL(url).host) : error ? 'Not running' : 'Starting your app…'}
         </span>
         {url && via && (
           <span className="ap-via" title={via === 'Vite' ? 'Agent Ship knows which line, and which task, made each part' : 'Agent Ship finds each part in the code from what the app says about it, then the task that wrote it'}>
@@ -429,7 +440,7 @@ export function AppPane({
         <button type="button" className={`btn btn-sm${xray ? ' ap-on' : ''}`} aria-pressed={xray} title="Point at any part of your app to see why it is there, and click it to ask for a change" onClick={() => setXray((x) => !x)}>
           <Icon name="pencil" size={13} /> Pick a part
         </button>
-        <button type="button" className="btn btn-sm btn-ghost" aria-label="Reload the app" title="Reload" disabled={!url} onClick={() => frame.current && url && (frame.current.src = url)}>
+        <button type="button" className="btn btn-sm btn-ghost" aria-label="Reload the app" title="Reload" disabled={!url} onClick={() => (desktop ? post({ type: 'agentship:reload' }) : frame.current && url && (frame.current.src = url))}>
           <Icon name="retry" size={13} />
         </button>
         {closable && (
@@ -464,7 +475,7 @@ export function AppPane({
       {error ? (
         <div className="ap-error" role="alert">
           <p>
-            <Icon name="alert" size={14} /> {error}
+            {!closed && <Icon name="alert" size={14} />} {error}
           </p>
           {workOut === 'ask' ? (
             <div className="ap-ask">
@@ -486,7 +497,7 @@ export function AppPane({
                 </button>
               )}
               <button type="button" className="btn btn-sm" disabled={workOut === 'running'} onClick={() => setAttempt((n) => n + 1)}>
-                <Icon name="retry" size={13} /> Try again
+                <Icon name="retry" size={13} /> {closed ? 'Open it again' : 'Try again'}
               </button>
               {fixRecipe && (
                 <button type="button" className="btn btn-sm btn-ghost" disabled={workOut === 'running'} title="Open .agentship/run.json, which says how the app is started" onClick={() => void editRecipe()}>
@@ -498,7 +509,7 @@ export function AppPane({
           {recipeNote && <p className="ap-hint">{recipeNote}</p>}
         </div>
       ) : url ? (
-        <iframe ref={frame} className="ap-frame" src={url} title="Your app" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals" allow="autoplay; fullscreen" />
+        <iframe ref={frame} className="ap-frame" src={desktop ? `${url}#${theme}` : url} title="Your app" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals" allow="autoplay; fullscreen" />
       ) : (
         <StartingApp doing={doing} since={startedAt} />
       )}

@@ -63,6 +63,8 @@ export function PlanSetupDialog({
   const [tab, setTab] = useState<"interview" | "idea" | "paste">("interview");
   /** The step of the journey the interview is on. */
   const [step, setStep] = useState<JourneyStep>("describe");
+  /** The finished plan, laid out to read before it is saved. */
+  const [reading, setReading] = useState(false);
   const [idea, setIdea] = useState("");
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState(false);
@@ -120,7 +122,7 @@ export function PlanSetupDialog({
           <Icon name="x" size={16} />
         </button>
       </header>
-      <div className={`ps-body${tab === "interview" && step !== "describe" ? " ps-body-wide" : ""}`}>
+      <div className={`ps-body${tab !== "interview" || step === "describe" ? "" : reading ? " ps-body-wide" : " ps-body-stage"}`}>
         {(tab !== "interview" || step === "describe") && (
         <div className="ps-tabs" role="tablist" aria-label="How to start">
           <button
@@ -157,14 +159,17 @@ export function PlanSetupDialog({
         )}
 
         {/* Stays mounted behind the other tabs so a half-done interview survives a look at them. */}
-        <div hidden={tab !== "interview"}>
+        <div className="ps-interview" hidden={tab !== "interview"}>
           <InterviewPane
             projectId={target.projectId}
             projectName={target.projectName}
             onBusy={setIvBusy}
             onWritten={onReady}
             onClose={onClose}
-            onPhase={(ph) => setStep(ph === "intro" ? "describe" : ph === "chat" ? "pick" : "plan")}
+            onPhase={(ph, planned) => {
+              setStep(ph === "intro" ? "describe" : ph === "preview" || planned ? "plan" : "pick");
+              setReading(ph === "preview");
+            }}
           />
         </div>
 

@@ -1,35 +1,5 @@
 /* Talking instead of typing: the mic, the live words, the composer. */
 
-/* verified / unverified */
-.vb {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  font-size: 11.5px;
-  font-weight: 700;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.vb-ok {
-  color: var(--ok-ink);
-  background: var(--ok-soft);
-  border: 1px solid var(--ok-border);
-}
-
-.vb-bad {
-  color: var(--bad-ink);
-  background: var(--bad-soft);
-  border: 1px solid var(--bad-border);
-}
-
-.vb-none {
-  color: var(--text-muted);
-  background: var(--surface-alt);
-  border: 1px dashed var(--border-strong);
-}
-
 .vb-wrap {
   position: relative;
   display: inline-flex;
@@ -45,13 +15,14 @@
   padding: 0;
   color: var(--text-muted);
   background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  border: 1px solid transparent;
+  border-radius: var(--r-full);
   cursor: pointer;
   transition:
     color 0.15s var(--ease-ui),
     background 0.15s var(--ease-ui),
-    transform 0.15s var(--ease-ui);
+    transform 0.15s var(--ease-ui),
+    scale var(--press);
 }
 
 .vb-md {
@@ -89,7 +60,7 @@
   border: 2px solid var(--spark);
   opacity: calc(0.25 + var(--lv) * 0.75);
   transform: scale(calc(1 + var(--lv) * 0.35));
-  transition: transform 0.08s linear;
+  transition: transform 0.08s linear, scale var(--press);
 }
 
 .vb-writing::after {
@@ -131,7 +102,7 @@
   height: calc(3px + var(--lv) * 11px);
   background: currentColor;
   border-radius: 2px;
-  transition: height 0.08s linear;
+  transition: height 0.08s linear, scale var(--press);
 }
 
 .vb-bars i:nth-child(2) {
@@ -161,13 +132,13 @@
   gap: 6px;
   width: 290px;
   padding: 12px 14px;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   line-height: 1.45;
   text-align: left;
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--r-md);
   box-shadow: var(--shadow-lg);
   animation: screen-in 0.18s var(--ease-out);
 }
@@ -176,11 +147,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--t-body);
 }
 
 .vb-pop-small {
-  font-size: 11.5px;
+  font-size: var(--t-small);
   color: var(--text-muted);
 }
 
@@ -204,14 +175,14 @@
   height: 6px;
   overflow: hidden;
   background: var(--sunken);
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 .vb-progress span {
   display: block;
   height: 100%;
   background: var(--spark);
-  transition: width 0.2s linear;
+  transition: width 0.2s linear, scale var(--press);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -318,18 +289,18 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 14px;
+  background: var(--track);
+  border: 1px solid transparent;
+  border-radius: var(--r-lg);
   cursor: text;
   transition:
     border-color 0.15s var(--ease-ui),
-    box-shadow 0.15s var(--ease-ui);
+    box-shadow 0.15s var(--ease-ui),
+    scale var(--press);
 }
 
 .cmp:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--run) 45%, transparent);
 }
 
 /* Listening: the box glows with the voice. */
@@ -337,7 +308,7 @@
 .cmp-live:focus-within {
   border-color: var(--spark);
   box-shadow: 0 0 0 calc(2px + var(--lv) * 7px) color-mix(in srgb, var(--spark) 22%, transparent);
-  transition: box-shadow 0.08s linear;
+  transition: box-shadow 0.08s linear, scale var(--press);
 }
 
 .cmp-off {
@@ -360,7 +331,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--text-faint);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -394,7 +365,7 @@
   border-radius: 3px;
   opacity: calc(0.45 + var(--h) * 0.55);
   animation: cmp-wave 0.8s ease-in-out infinite alternate;
-  transition: height 0.08s linear;
+  transition: height 0.08s linear, scale var(--press);
 }
 
 @keyframes cmp-wave {
@@ -411,7 +382,7 @@
   height: 32px;
   padding: 0 12px 0 10px;
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   font-weight: 600;
 }
 
@@ -430,16 +401,20 @@
   }
 }
 
-/* The Talk pill invites a click: warm, like the voice it listens for. */
+/* The Talk pill is quiet until it listens; its mic keeps the voice's colour. */
 .vb.vb-pill:not(.vb-live) {
-  color: var(--spark);
-  background: color-mix(in srgb, var(--spark) 10%, transparent);
-  border-color: color-mix(in srgb, var(--spark) 32%, transparent);
+  color: var(--text);
+  background: var(--track);
+  border-color: transparent;
 }
 
 .vb.vb-pill:not(.vb-live):hover:not(:disabled) {
+  color: var(--text);
+  background: var(--border-strong);
+}
+
+.vb.vb-pill:not(.vb-live) svg {
   color: var(--spark);
-  background: color-mix(in srgb, var(--spark) 18%, transparent);
 }
 
 .cmp-wave {

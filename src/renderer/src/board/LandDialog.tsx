@@ -1,6 +1,8 @@
 import { readReceipt } from '../../../shared/plan/receipt'
 import { useEffect, useState, type JSX } from 'react'
+import { MONEY } from '../../../../config/limits'
 import type { LandPlan } from '../../../preload'
+import { formatUsd } from '../../../shared/flows/runs'
 import { Icon } from '../components/Icon'
 
 export interface LandTarget {
@@ -136,7 +138,7 @@ export function LandDialog({ target, onClose }: { target: LandTarget; onClose: (
               <ol className="ld-steps">
                 <li>
                   <strong>Merge</strong> it into a scratch copy of <code>{plan.baseBranch}</code>.{' '}
-                  {resolve ? 'If it conflicts, an agent resolves the conflicts (up to $1).' : 'If it conflicts, shipping stops and nothing changes.'}
+                  {resolve ? `What git cannot combine by itself, an agent settles; what it settles is kept, so trying again never starts over (up to ${formatUsd(MONEY.mergeUsd)}, usually far less).` : 'If it conflicts, shipping stops and nothing changes.'}
                 </li>
                 <li>
                   <strong>Test the merged result</strong>
@@ -149,7 +151,7 @@ export function LandDialog({ target, onClose }: { target: LandTarget; onClose: (
                     ' is skipped: no test command is set.'
                   )}
                   {tests && resolve
-                    ? ' If it fails, an agent works out whether the code or an out-of-date test is wrong, fixes it in the scratch copy, and it is tested again (up to 2 repairs, up to $1 each).'
+                    ? ` If it fails, an agent works out whether the code or an out-of-date test is wrong, fixes it in the scratch copy, and it is tested again (up to 2 repairs, up to ${formatUsd(MONEY.repairUsd)} each).`
                     : tests
                       ? ' If it fails, shipping stops and nothing changes.'
                       : ''}
@@ -164,7 +166,7 @@ export function LandDialog({ target, onClose }: { target: LandTarget; onClose: (
 
             {plan.baseHasUncommittedChanges && (
               <div className="modal-warning">
-                {plan.baseBranch} is checked out with uncommitted changes, so the final step will refuse. Commit or stash them first.
+                You have uncommitted changes on {plan.baseBranch}. They are left as they are; only if this work changes the same files does it stop at the last step, and say which.
               </div>
             )}
 

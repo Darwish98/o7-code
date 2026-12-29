@@ -104,6 +104,25 @@ function python(f: ProjectFiles, windows: boolean): string {
   return windows ? 'python' : 'python3'
 }
 
+/**
+ * How to start an app that opens windows of its own, or null when this is not one. Its page alone is not the app:
+ * opened as a website it is missing everything Electron gives it, and usually shows nothing.
+ */
+export function electronRecipe(f: ProjectFiles, own: RunRecipe | null = null): RunRecipe | null {
+  const pkg = json(f.read('package.json'))
+  const deps = { ...pkg?.dependencies, ...pkg?.devDependencies }
+  if (!('electron' in deps)) return null
+  // A recipe that names a port or a folder is for its web version.
+  if (own) return own.command && !own.port && !picksPort(own) ? own : null
+  const scripts = pkg?.scripts ?? {}
+  const starts = (s: string): boolean => /\belectron(-vite (dev|preview)|-forge start|mon)?\b/.test(s) && !/electron-(builder|rebuild|packager)|electron-vite build|electron-forge (make|package|publish)/.test(s)
+  // Its plugin for Vite starts Electron from a script that only says "vite".
+  const plugin = Object.keys(deps).some((d) => /^vite-plugin-electron/.test(d))
+  const names = ['dev', 'electron:dev', 'dev:electron', 'electron-dev', 'start', 'electron', 'electron:start']
+  const name = names.find((n) => scripts[n] && (starts(scripts[n]) || (plugin && n === 'dev'))) ?? names.find((n) => scripts[n] && Object.entries(scripts).some(([k, v]) => k !== n && scripts[n].includes(k) && starts(v)))
+  return { name: 'Electron', command: name ? runScript(f, name) : 'electron-vite' in deps ? 'npx electron-vite dev' : 'npx electron .' }
+}
+
 /** The first of these files that exists. */
 const first = (f: ProjectFiles, names: string[]): string | undefined => names.find((n) => f.has(n))
 

@@ -1,8 +1,9 @@
 import { useState, type JSX } from 'react'
 import { parseGateOutput } from '../../../shared/flows/gateParse'
-import { isBuiltInFlow } from '../../../shared/flows/patterns'
+import { isBuiltInFlow, LAND_FLOW } from '../../../shared/flows/patterns'
 import { formatUsd, isActive, isResumable, type NodeState, type RunStatus, type RunView } from '../../../shared/flows/runs'
 import { formatAgo, formatTokens } from '../lib/agentColor'
+import { SpendLimit } from '../components/SpendLimit'
 import { useNav } from '../nav'
 import { MiniFlow } from './MiniFlow'
 import { useRuns } from './RunsProvider'
@@ -241,6 +242,15 @@ export function RunDetail({ run, onSelectNode, inEditor, summarized }: Props): J
 
       <div className="rd-actions">
         {isResumable(run.status) && <ResumeButton runId={run.runId} />}
+        {(active || run.status === 'budget') && run.ceilingUsd > 0 && (!isBuiltInFlow(run.flowSlug) || run.flowSlug === LAND_FLOW) && (
+          <SpendLimit
+            spent={run.spentUsd}
+            limit={run.ceilingUsd}
+            carriesOn={run.status === 'budget'}
+            note={active ? 'Holds from this moment. Nothing stops for it.' : 'It carries on where it stopped.'}
+            onSet={(usd) => window.agentShip.setRunLimit(run.runId, usd)}
+          />
+        )}
         {active && (
           <button type="button" className="btn rd-danger" onClick={() => void cancel(run.runId)}>
             Stop run

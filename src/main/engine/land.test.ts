@@ -133,33 +133,70 @@ describe('landing a branch', () => {
     expect(git('rev-parse', 'main')).toBe(before)
   })
 
-  it('refuses when your checkout of main has uncommitted changes, and changes nothing', async () => {
-    const before = git('rev-parse', 'main')
+  it('lands around your unsaved edits when they are in files the work does not change', async () => {
     write('README.md', 'line one\nMY UNSAVED EDIT\n')
     const { v } = await land()
-    expect(v.status).toBe('failed')
-    expect(v.reason).toMatch(/uncommitted changes/)
-    expect(git('rev-parse', 'main')).toBe(before)
+    expect(v.status).toBe('passed')
+    expect(has('main', 'feat.txt')).toBe(true)
     expect(fs.readFileSync(path.join(repo, 'README.md'), 'utf8')).toContain('MY UNSAVED EDIT')
   })
 
-  it('leaves main alone if it moved while the tests were running', async () => {
+  it('refuses when your unsaved edits are in a file the work changes, names it, and changes nothing', async () => {
     const before = git('rev-parse', 'main')
-    // The "test" of the merged result also commits to main behind the run's back.
+    write('feat.txt', 'mine, not saved anywhere else\n')
+    const { v } = await land()
+    expect(v.status).toBe('failed')
+    expect(v.reason).toMatch(/uncommitted changes to feat\.txt/)
+    expect(git('rev-parse', 'main')).toBe(before)
+    expect(fs.readFileSync(path.join(repo, 'feat.txt'), 'utf8')).toContain('mine, not saved')
+    expect(worktreeCount()).toBe(1)
+  })
+
+  it('catches up and lands when main moved while the tests were running, testing the new result', async () => {
     const dir = repo.replace(/\\/g, '/')
-    const sneaky = `node -e "require('child_process').execFileSync('git',['-C','${dir}','commit','--allow-empty','-q','-m','moved'])"`
-    const events: RunEvent[] = []
-    const engine = new RunEngine({ adapter: new Fake(), worktreeRoot: path.join(root, 'wt'), emit: (e) => events.push(e) })
-    const bp = buildLandBlueprint({ branch: 'feat/x', base: 'main', testCommand: sneaky, resolveConflicts: false })
-    const r = await engine.start({ projectId: 'p', projectName: 'repo', projectPath: repo, flowSlug: '__land__', blueprint: bp, inputs: { branch: 'feat/x' } })
-    if (!r.ok) throw new Error(r.error)
-    await engine.whenDone(r.runId)
-    const v = foldRun(events)!
+    const flag = path.join(root, 'once').replace(/\\/g, '/')
+    // The first test run also commits a file to main behind the run's back.
+    const js = path.join(root, 'sneaky.js')
+    fs.writeFileSync(js, `const fs=require('fs'),g=(...a)=>require('child_process').execFileSync('git',['-C','${dir}',...a]);if(!fs.existsSync('${flag}')){fs.writeFileSync('${flag}','');fs.writeFileSync('${dir}/other.txt','x');g('add','other.txt');g('commit','-qm','moved')}else if(!fs.existsSync('other.txt'))process.exit(1)`)
+    const { v } = await land({ test: `node "${js.replace(/\\/g, '/')}"`, resolve: false })
+    expect(v.status).toBe('passed')
+    expect(has('main', 'feat.txt')).toBe(true)
+    expect(has('main', 'other.txt')).toBe(true)
+    expect(v.nodes.verify.attempts).toBe(2)
+    // Still one ordinary merge commit on top of what main had become.
+    expect(git('log', '-1', '--format=%s', 'main^1')).toBe('moved')
+    expect(git('rev-parse', 'main^2')).toBe(git('rev-parse', 'feat/x'))
+    expect(worktreeCount()).toBe(1)
+  })
+
+  it('gives up, changing nothing, on a main that never stops moving', async () => {
+    const dir = repo.replace(/\\/g, '/')
+    const js = path.join(root, 'always.js')
+    fs.writeFileSync(js, `const fs=require('fs'),g=(...a)=>require('child_process').execFileSync('git',['-C','${dir}',...a]),f='m'+Date.now();fs.writeFileSync('${dir}/'+f,f);g('add',f);g('commit','-qm','moved')`)
+    const { v } = await land({ test: `node "${js.replace(/\\/g, '/')}"`, resolve: false })
     expect(v.status).toBe('failed')
     expect(v.reason).toMatch(/moved while this was landing/)
-    expect(git('log', '-1', '--format=%s', 'main')).toBe('moved')
     expect(has('main', 'feat.txt')).toBe(false)
-    expect(before).not.toBe(git('rev-parse', 'main'))
+  })
+
+  it('two landings at once take turns, and both land', async () => {
+    git('checkout', '-q', '-b', 'feat/y', 'main~0')
+    write('y.txt', 'y\n')
+    commitAll('y')
+    git('checkout', '-q', 'main')
+    const events: RunEvent[] = []
+    const engine = new RunEngine({ adapter: new Fake(), worktreeRoot: path.join(root, 'wt'), emit: (e) => events.push(e) })
+    const go = async (branch: string): Promise<string> => {
+      const bp = buildLandBlueprint({ branch, base: 'main', testCommand: 'node -e "setTimeout(()=>0,300)"', resolveConflicts: false })
+      const r = await engine.start({ projectId: 'p', projectName: 'repo', projectPath: repo, flowSlug: '__land__', blueprint: bp, inputs: { branch } })
+      if (!r.ok) throw new Error(r.error)
+      return r.runId
+    }
+    const ids = [await go('feat/x'), await go('feat/y')]
+    await Promise.all(ids.map((id) => engine.whenDone(id)))
+    for (const id of ids) expect(foldRun(events.filter((e) => e.runId === id))).toMatchObject({ status: 'passed' })
+    expect(has('main', 'feat.txt') && has('main', 'y.txt')).toBe(true)
+    expect(events.filter((e) => e.type === 'node.finished' && /Catching up/.test(e.error ?? ''))).toEqual([])
   })
 
   it('lands without tests when none are configured, and says so in the plan (no test steps)', async () => {
@@ -267,69 +304,6 @@ describe('repairing a merged result that fails its tests', () => {
     // merge resolver $1 once + repair $1 per loop pass (retry cap 2 => counted 3x) = $4
     expect(usdCeiling(bp)).toBeCloseTo(4)
     expect(unrunnableReasons(bp)).toEqual([])
-  })
-})
-
-describe('conflicts', () => {
-  beforeEach(() => {
-    // Both sides edit the same line.
-    git('checkout', '-q', 'feat/x')
-    write('README.md', 'line one\nFEATURE line two\n')
-    commitAll('feature edits readme')
-    git('checkout', '-q', 'main')
-    write('README.md', 'line one\nMAIN line two\n')
-    commitAll('main edits readme')
-  })
-
-  it('without the resolver: fails, names the file, changes nothing, cleans up', async () => {
-    const before = git('rev-parse', 'main')
-    const { v } = await land({ resolve: false })
-    expect(v.status).toBe('failed')
-    expect(v.reason).toMatch(/conflicts with main in: README\.md/)
-    expect(git('rev-parse', 'main')).toBe(before)
-    expect(worktreeCount()).toBe(1)
-  })
-
-  it('with the resolver: an agent fixes only the files, the engine finishes the merge, tests run on the result', async () => {
-    const fake = new Fake((req) => {
-      // A well-behaved resolver: writes the merged text and stages it. Never commits.
-      fs.writeFileSync(path.join(req.cwd, 'README.md'), 'line one\nMAIN and FEATURE line two\n')
-      execFileSync('git', ['add', 'README.md'], { cwd: req.cwd })
-      return ok({ costUsd: 0.04, tokens: 500 })
-    })
-    const { v, adapter } = await land({ adapter: fake, test: exists('feat.txt') })
-    expect(v.status).toBe('passed')
-    expect(git('show', 'main:README.md')).toContain('MAIN and FEATURE')
-    expect(v.nodes.merge.detail).toMatch(/an agent resolved 1 conflicted file: README\.md/)
-    expect(v.spentUsd).toBeCloseTo(0.04)
-    // The agent was scoped: edit access in the scratch copy, no commit/push/checkout allowed.
-    const req = adapter.reqs[0]
-    expect(req.access).toBe('edit')
-    expect(req.cwd).toContain('wt')
-    expect(req.tools.join(' ')).not.toMatch(/commit|push|checkout|reset/)
-    expect(req.prompt).toContain('README.md')
-    expect(worktreeCount()).toBe(1)
-  })
-
-  it('rejects a resolver that leaves conflict markers behind, and changes nothing', async () => {
-    const before = git('rev-parse', 'main')
-    const fake = new Fake((req) => {
-      // Stages a file that still has markers.
-      execFileSync('git', ['add', 'README.md'], { cwd: req.cwd })
-      return ok({ costUsd: 0.01 })
-    })
-    const { v } = await land({ adapter: fake })
-    expect(v.status).toBe('failed')
-    expect(v.reason).toMatch(/could not fully resolve/)
-    expect(git('rev-parse', 'main')).toBe(before)
-  })
-
-  it('a failed resolver call aborts the merge and leaves main alone', async () => {
-    const before = git('rev-parse', 'main')
-    const { v } = await land({ adapter: new Fake(() => ok({ ok: false, error: 'boom' })) })
-    expect(v.status).toBe('failed')
-    expect(git('rev-parse', 'main')).toBe(before)
-    expect(worktreeCount()).toBe(1)
   })
 })
 

@@ -77,7 +77,7 @@ describe('the goal board', () => {
   })
 
   it('places each task by its stage, and marks what needs you', () => {
-    const r = run([tr('1', 'First version', 'landed'), tr('2', 'Share link', 'running', { runId: 'r2' }), tr('3', 'Share button', 'waiting'), tr('4', 'Offline cache', 'attention', { reason: 'Approve the package idb' }), tr('5', 'Paper theme', 'landing'), tr('6', 'Clean up', 'waiting')])
+    const r = run([tr('1', 'First version', 'landed'), tr('2', 'Share link', 'running', { runId: 'r2' }), tr('3', 'Share button', 'waiting'), tr('4', 'Offline cache', 'failed', { reason: 'Approve the package idb' }), tr('5', 'Paper theme', 'landing'), tr('6', 'Clean up', 'waiting')])
     const items = [card('run:r2', 'running', { run: { runId: 'r2' } as WorkItem['run'] }), card('plan:p:offline-cache', 'needs', { kind: 'plan', reasons: ['Approve the package idb'], planTask: r.tasks[3] })]
     const b = deriveGoalBoard({ goals, tasks, run: r, items })
     const row = (s: string) => b.rows.find((x) => x.slot === s)!

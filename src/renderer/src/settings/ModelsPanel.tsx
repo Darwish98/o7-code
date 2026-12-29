@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState, type DragEvent, type JSX } from 'reac
 import { PROVIDERS, providerInfo, type Job, type ModelSettings, type ProviderId } from '../../../shared/models/providers'
 import { describeOpenaiLadder, openaiModelFor } from '../../../shared/models/ladder'
 import { Icon } from '../components/Icon'
-import { MODELS_CHANGED } from '../components/UsageGauge'
+import { refreshModelNews, useModelNews } from '../components/useModelNews'
+import { MODELS_CHANGED } from '../rail/UsageGauge'
 
 type State = 'ready' | 'signed-out' | 'missing' | 'unknown' | 'coming'
 interface ModelCard {
@@ -41,15 +42,18 @@ export function ModelsPanel(): JSX.Element {
   const [note, setNote] = useState('')
   const [over, setOver] = useState<Job | 'all' | null>(null)
 
+  const news = useModelNews()
+
   const refresh = useCallback(() => {
     void window.agentShip.modelStatus().then((list) => setStatus(Object.fromEntries(list.map((s) => [s.id, s.state]))))
+    void window.agentShip.listModels('openai').then(setCodexModels)
+    refreshModelNews()
   }, [])
   // A sign-in that finished (or ran out) shows here at once.
   const signIn = useSignIn().state
   useEffect(() => refresh(), [signIn.needed, signIn.login.phase, refresh])
   useEffect(() => {
     void window.agentShip.getModels().then(setSettings)
-    void window.agentShip.listModels('openai').then(setCodexModels)
     refresh()
     // Back from the terminal: look again.
     window.addEventListener('focus', refresh)
@@ -69,10 +73,10 @@ export function ModelsPanel(): JSX.Element {
   const crew = PROVIDERS.filter((p) => p.ready && stateOf(p.id) !== 'missing')
   const canWork = (id: ProviderId): boolean => crew.some((p) => p.id === id)
 
-  async function open(id: ProviderId, what: 'signIn' | 'install'): Promise<void> {
+  async function open(id: ProviderId, what: 'signIn' | 'install' | 'update'): Promise<void> {
     const r = await window.agentShip.openModelTerminal(id, what)
     const name = providerInfo(id).name
-    setNote(r.ok ? (what === 'install' ? `Installing in a terminal. When it is done, sign in to ${name}.` : `Finish signing in to ${name} in the terminal, then come back.`) : r.error)
+    setNote(r.ok ? (what === 'update' ? `Updating ${providerInfo(id).product} in a terminal. Come back here when it is done.` : what === 'install' ? `Installing in a terminal. When it is done, sign in to ${name}.` : `Finish signing in to ${name} in the terminal, then come back.`) : r.error)
   }
 
   if (!settings) {
@@ -132,9 +136,7 @@ export function ModelsPanel(): JSX.Element {
     <div className="mdl" aria-label="Models">
       <div>
         <header className="mdl-head">
-          <h3>
-            <Icon name="bot" size={16} /> Models
-          </h3>
+          <h3>Models</h3>
           <span className="mdl-sum">{summary}</span>
         </header>
 
@@ -143,6 +145,7 @@ export function ModelsPanel(): JSX.Element {
           {PROVIDERS.map((p) => {
             const st = stateOf(p.id)
             const works = canWork(p.id)
+            const cli = works ? news.find((n) => n.id === p.id) : undefined
             return (
               <div key={p.id} role="listitem" className={`mdl-member${p.ready ? '' : ' mdl-member-soon'}`}>
                 <div
@@ -159,6 +162,23 @@ export function ModelsPanel(): JSX.Element {
                 </div>
                 <strong>{LABEL[p.id]}</strong>
                 <span className={`mdl-st mdl-st-${st ?? 'wait'}`}>{st ? SAY[st] : '…'}</span>
+                {cli && cli.runs.length > 0 && (
+                  <span className="mdl-runs" title={`What each step can run on now, with ${p.product} ${cli.version}`}>
+                    {cli.runs.map((m) => (
+                      <span key={m}>{m}</span>
+                    ))}
+                  </span>
+                )}
+                {cli?.behind && st !== 'signed-out' && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm${cli.brings.length ? ' btn-primary' : ''}`}
+                    title={`Updates ${p.product}${cli.latest ? ` from ${cli.version} to ${cli.latest}` : ` ${cli.version}`} in a terminal${cli.brings.length ? `, for ${cli.brings.join(' and ')}` : ''}`}
+                    onClick={() => void open(p.id, 'update')}
+                  >
+                    <Icon name="download" size={11} /> {cli.brings.length ? `Get ${cli.brings[0]}` : 'Update'}
+                  </button>
+                )}
                 {st === 'missing' && (
                   <button type="button" className="btn btn-sm" title={p.install} onClick={() => void open(p.id, 'install')}>
                     <Icon name="terminal" size={11} /> Install

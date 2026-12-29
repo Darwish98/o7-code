@@ -1,6 +1,7 @@
 // Dev-only stand-in for the preload bridge, so the renderer can be opened in
 // a plain browser (no Electron, no Claude Code) while working on the UI.
 // Guarded by import.meta.env.DEV at the call site, so it never ships.
+import { mockStudio } from './mockStudio'
 import type {
   AgentEvent,
   AgentShipApi,
@@ -10,6 +11,7 @@ import type {
   Settings
 } from '../../../preload'
 import { slugify, usdCeiling } from '../../../shared/flows/blueprint'
+import { cliNews } from '../../../shared/models/cliNews'
 import { applyTurn, compilePackage, editSection, emptySections, readinessOf, reviseAssumptions, type AssumptionChange, type InterviewOption, type InterviewState } from '../../../shared/plan/interview'
 import { parseMind, type SessionControlState } from '../../../shared/live/mind'
 import { PLAN_TEMPLATE } from '../../../shared/plan/planTemplate'
@@ -18,7 +20,8 @@ import { addMustHave, dropGoal, goalOf, goalsOf, markKept } from '../../../share
 import { guessesIn, settleGuess } from '../../../shared/plan/guesses'
 import { answersFromPicks, fixesUntilPass, holdsLanding } from '../../../shared/plan/mode'
 import { addTask, parsePlan, sequentialNeeds, untickAll } from '../../../shared/plan/planGraph'
-import { initialRun, recordChecks, overallStatus, pickFixes, readyToStart, retryTask, settle, syncPlan, wantsQa, type PlanRunState, type SuggestedFix, type TaskRun } from '../../../shared/plan/planRun'
+import { modeSettings } from '../../../shared/plan/mode'
+import { initialRun, recordChecks, overallStatus, pickFixes, readyToStart, retryTask, settle, spentOf, syncPlan, wantsQa, type PlanRunState, type SuggestedFix, type TaskRun } from '../../../shared/plan/planRun'
 import { buildLandBlueprint, buildPlanBlueprint, fromPattern, LAND_FLOW, PATTERNS, PLAN_FLOW } from '../../../shared/flows/patterns'
 import type { RunEvent } from '../../../shared/flows/runs'
 import type { UsageWait } from '../../../shared/models/usageLimit'
@@ -154,6 +157,18 @@ const gitStates: Record<string, GitState> = {
 }
 
 const MOCK_SCRIPT: { message: string; options?: InterviewOption[]; sections: { key: string; content: string }[]; assumptions?: string[] }[] = [
+  // As long as a real first question: three concepts, each with its moments and its look.
+  {
+    message:
+      "The repository is empty, so we are starting fresh. Every server you named already answers a health address, so the first version can be honest about what is up without installing anything on them.\n\nFirst decision: the concept. Here are three different takes. I'd pick **Night Watch**. Which one feels like yours?\n\nSources: [Health check patterns](https://learn.microsoft.com/azure/architecture/patterns/health-endpoint-monitoring) · [systemd restart](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)",
+    options: [
+      { label: 'Night Watch', detail: 'A calm wall of lights, one per server, that you can read from across the room. Memorable moments: a healthy server breathes slowly, a failing one turns amber and rises to the top by itself. Restarting is a key you hold for two seconds, so it can never happen by accident. Look and feel: a deep ink background with warm signal colours, large type and almost no chrome, like the bridge of a ship at night.', recommended: true, preview: { kind: 'palette', colors: ['#0f1419', '#1d2730', '#e8b04a', '#5fb98a', '#f1ede4'] } },
+      { label: 'The Logbook', detail: 'Every server keeps a diary, and the page reads like one. Memorable moments: each morning opens with "All quiet" or the one thing that was not, and every restart asks for a sentence on why, which becomes the history. Look and feel: an editorial page with serif headings, ruled lines and one red for trouble. It feels like a record someone cared to write.', recommended: false, preview: { kind: 'flow', steps: ['Open the day', 'Read what happened', 'Restart, and say why', 'It joins the record'] } },
+      { label: 'Control Room', detail: 'Everything at once for someone who lives in it all day. Memorable moments: type a server name anywhere to jump to it, and undo a restart within ten seconds. Look and feel: dense and precise, monospaced numbers, thin lines, keyboard first.', recommended: false, preview: { kind: 'layout', blocks: [{ x: 0, y: 0, w: 3, h: 8, label: 'Servers' }, { x: 3, y: 0, w: 9, h: 5, label: 'Health' }, { x: 3, y: 5, w: 9, h: 3, label: 'Log' }] } }
+    ],
+    sections: [{ key: 'overview/goal', content: 'See which servers are healthy, and restart one safely.' }, { key: 'overview/users', content: 'One operator, and whoever is on call.' }],
+    assumptions: ['A4 Where it runs: this computer | a shared server']
+  },
   {
     message: 'How should the main screen be laid out?',
     options: [
@@ -182,7 +197,7 @@ const MOCK_SCRIPT: { message: string; options?: InterviewOption[]; sections: { k
   { message: 'I looked through the repo. Who is this for: just you, or other developers too?', options: [{ label: 'Just me', detail: 'No accounts, no sharing', recommended: true }, { label: 'Other developers', detail: 'Needs docs and a stable interface', recommended: false }], sections: [{ key: 'overview/goal', content: 'Find branches that are safe to delete.' }] },
   { message: 'What does "safe to delete" mean? Give me a real example of a branch you would delete and one you would not.', sections: [{ key: 'overview/users', content: 'A solo developer.' }], assumptions: ['Runs locally, no network'] },
   {
-    message: 'That is enough for me to write the plan. I assumed a few things: settle them on the right if you like.',
+    message: 'That is enough for me to write the plan. I assumed a few things: settle the ones you care about.',
     sections: [],
     assumptions: ['A1 Branches: local only | local and remote', 'A2 Deleting: ask each time | undo for 30 seconds', 'A3 Look: warm paper | night mode | follow the system', 'Merged means merged into main']
   }
@@ -241,6 +256,10 @@ const mockPlans: Record<string, string> = {
 const mockDocs: Record<string, { overview: string; direction: string }> = {
   p1: {
     overview: `# Dashboard - Overview
+
+## Goal
+
+See how your business is doing before your coffee is ready.
 
 ## Must-haves
 
@@ -307,6 +326,11 @@ function simulatePlan(projectId: string): void {
       }
     }
     for (const t of readyToStart(r, tasks)) set(t.key, { status: 'running', runId: `mock-${t.key}` })
+    const busy = r!.tasks.filter((t) => t.status === 'running').map((t) => t.id)
+    if (busy.length > 1) {
+      const said = (r!.crew ?? []).length % 2
+      r = { ...r!, crew: [...(r!.crew ?? []), said ? { at: Date.now(), kind: 'said' as const, from: busy[0], to: busy.slice(1), text: 'the card now takes a "tone" prop, src/Card.tsx' } : { at: Date.now(), kind: 'overlap' as const, from: busy[0], to: busy.slice(1), text: 'src/App.tsx' }] }
+    }
     // Everything landed: a look at the result, which then suggests fixes for the person to pick.
     if (r.qa?.status === 'running') {
       // It checks each goal it can see in the app, in the person's words; taste is left to the person.
@@ -495,7 +519,8 @@ export function installDevMock(): void {
   let runSeq = 0
   const newRunId = (): string => `00000000-0000-4000-8000-${String(++runSeq).padStart(12, '0')}`
 
-  // A landing that walks its steps and then stops in a conflict, so the failure state can be seen.
+  // A landing that walks its steps. The first one of a branch named "regression" stops in a conflict, so that can be seen.
+  let conflicted = false
   const simulateLand = (project: Project, bp: Blueprint, branch: string): string => {
     const runId = newRunId()
     pushRun({ type: 'run.started', at: Date.now(), runId, projectId: project.id, projectName: project.name, projectPath: project.path, flowSlug: LAND_FLOW, blueprint: bp, inputs: { branch }, ceilingUsd: usdCeiling(bp) ?? 0 })
@@ -510,6 +535,13 @@ export function installDevMock(): void {
       const n = bp.nodes.find((x) => x.id === id)!
       pushRun({ type: 'node.started', at: Date.now(), runId, nodeId: id, attempt: 1, cwd: '/w' })
       setTimeout(() => {
+        if (n.kind === 'merge' && branch.includes('regression') && !conflicted) {
+          conflicted = true
+          const reason = `${branch} still conflicts with main in src/App.tsx. What was settled is kept.`
+          pushRun({ type: 'node.finished', at: Date.now(), runId, nodeId: id, attempt: 1, status: 'failed', costUsd: 0.6, tokens: 90_000, summary: reason })
+          pushRun({ type: 'run.finished', at: Date.now(), runId, status: 'failed', reason, branch })
+          return
+        }
         if (n.kind === 'gate') pushRun({ type: 'gate.result', at: Date.now(), runId, nodeId: id, attempt: 1, pass: true, by: 'command', detail: 'exit 0\n24 passed' })
         else pushRun({ type: 'node.finished', at: Date.now(), runId, nodeId: id, attempt: 1, status: 'passed', costUsd: 0, tokens: 0, summary: n.kind === 'merge' ? `Merged ${branch} into a scratch copy of main with no conflicts.` : 'main is now at 4f2a9c1.' })
         i++
@@ -747,7 +779,6 @@ export function installDevMock(): void {
       const project = projects.find((x) => x.id === projectId)!
       return { ok: true, runId: simulateLand(project, buildLandBlueprint({ branch, base, testCommand, resolveConflicts }), branch) }
     },
-    runDefaults: async () => ({ base: 'main', test: 'npm test', testSource: 'package.json "test" script' }),
     prReady: async () => ({ ok: true, remote: 'git@github.com:acme/frontend-app.git' }),
     openPr: async (projectId, branch) => {
       const pr = { projectId, branch, url: `https://github.com/acme/frontend-app/pull/${41 + prs.length}`, number: 41 + prs.length, at: Date.now() }
@@ -757,17 +788,24 @@ export function installDevMock(): void {
     listPrs: async () => [...prs],
     checkPlan: async (projectId) => (mockPlans[projectId] ? { exists: true, file: 'planning/PLAN.md' } : { exists: false, file: null }),
     projectState: async (projectId) => ({ inRepo: true, hasCommit: true, empty: !mockPlans[projectId] && projectId === 'p3', plan: mockPlans[projectId] ? 'planning/PLAN.md' : null }),
+    ...mockStudio,
+    launchLook: async (projectId) => ({ web: projectId !== 'p3', title: 'Vite + React', description: '', picture: false, icon: true, readme: projectId === 'p1', remote: projectId === 'p1', link: '', keys: [] }),
     readPlan: async (projectId) => (mockPlans[projectId] ? { file: 'planning/PLAN.md', text: mockPlans[projectId] } : null),
     writePlan: async (projectId, text) => {
       mockPlans[projectId] = text
       return { ok: true }
     },
-    inferPlanNeeds: async (_projectId, text) => {
+    inferPlanNeeds: async (_projectId, text, again) => {
       await new Promise((r) => setTimeout(r, 700))
-      return { needs: sequentialNeeds(parsePlan(text)), inferred: true, costUsd: 0.002 }
+      const tasks = parsePlan(text)
+      if (!again) return { needs: sequentialNeeds(tasks), areas: {}, inferred: true, costUsd: 0.002 }
+      return { needs: Object.fromEntries(tasks.map((t, i) => [t.id, i ? [tasks[0].id] : []])), areas: Object.fromEntries(tasks.map((t, i) => [t.id, [i ? `part ${i % 3}` : 'all']])), inferred: true, costUsd: 0.004 }
     },
     // `?limit` in the preview's address shows the app waiting out a usage limit, an hour and a half to go.
     usageWait: async () => mockUsageWait,
+    setWindowTheme: async () => undefined,
+    windowAct: async () => undefined,
+    onSay: () => () => undefined,
     setAppMuted: async () => undefined,
     onAppAudible: () => () => undefined,
     // Voice: in the browser preview the model comes straight from Hugging Face (the app reads it from disk).
@@ -800,7 +838,7 @@ export function installDevMock(): void {
     },
     startPlanRun: async (a) => {
       const tasks = parsePlan(mockPlans[a.projectId] ?? '')
-      const state = initialRun(tasks, { projectId: a.projectId, planFile: 'planning/PLAN.md', base: a.base, test: a.test, landVia: a.landVia, parallel: a.parallel, limitUsd: a.limitUsd, quality: a.quality, afterBuild: a.afterBuild, checkGoals: a.checkGoals, mode: a.mode }, Date.now())
+      const state = initialRun(tasks, { projectId: a.projectId, planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 3, limitUsd: a.limitUsd, quality: a.quality, ...(({ afterBuild, checkGoals }) => ({ afterBuild, checkGoals }))(modeSettings(a.mode ?? 'guided')), mode: a.mode }, Date.now())
       mockRuns.set(a.projectId, state)
       simulatePlan(a.projectId)
       return { ok: true, state }
@@ -855,6 +893,19 @@ export function installDevMock(): void {
       const r = mockRuns.get(projectId)
       if (r) emitPlan({ ...r, status: 'running', needsMoney: false, limitUsd: limitUsd && limitUsd > r.limitUsd ? limitUsd : r.limitUsd })
       simulatePlan(projectId)
+    },
+    setPlanLimit: async (projectId, limitUsd) => {
+      const r = mockRuns.get(projectId)
+      if (!r) return { ok: false, error: 'This project has no plan run.' }
+      if (limitUsd < spentOf(r)) return { ok: false, error: `$${spentOf(r).toFixed(2)} is already spent, so the limit cannot be lower than that.` }
+      const carryOn = r.status === 'budget'
+      emitPlan({ ...r, limitUsd, ...(carryOn ? { status: 'running' as const, needsMoney: false } : {}) })
+      if (carryOn) simulatePlan(projectId)
+      return { ok: true }
+    },
+    setRunLimit: async (runId, limitUsd) => {
+      pushRun({ type: 'run.limit', at: Date.now(), runId, ceilingUsd: limitUsd })
+      return { ok: true, runId }
     },
     retryPlanTask: async (projectId, key) => {
       const r = mockRuns.get(projectId)
@@ -1016,6 +1067,11 @@ export function installDevMock(): void {
       { id: 'openrouter', state: 'coming' },
       { id: 'local', state: 'coming' }
     ],
+    // `?current` in the preview's address: both agents up to date.
+    modelNews: async () =>
+      location.search.includes('current')
+        ? [cliNews('anthropic', '2.1.358', '2.1.358'), cliNews('openai', '0.180.0', '0.180.0')]
+        : [cliNews('anthropic', '2.1.310', '2.1.358', { opus: { id: 'claude-opus-5-5', version: '2.1.310' }, sonnet: { id: 'claude-sonnet-5-5', version: '2.1.310' } }), cliNews('openai', '0.172.0', '0.180.0')],
     openModelTerminal: async () => ({ ok: true }),
     // `?signedout` in the preview's address starts signed out; signing in "finishes" a few seconds later
     // (`?signincode` asks for a code first).
@@ -1054,7 +1110,6 @@ export function installDevMock(): void {
       if (mockPlans[projectId]) mockPlans[projectId] = untickAll(mockPlans[projectId])
       return Boolean(mockPlans[projectId])
     },
-    githubAccess: async (projectId) => (projectId === 'p1' ? { ok: true, defaultBranch: 'main', methods: ['merge'] } : { ok: false, code: 'no-remote', reason: 'This project has no GitHub repository yet.' }),
     createGithubRepo: async () => ({ ok: true, url: 'https://github.com/demo/repo' }),
     savePlan: async () => ({ ok: true }),
     generatePlan: async (projectId, idea) => {

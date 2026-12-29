@@ -288,7 +288,7 @@ export function pipelineForBranch(verification: Verification, authors: string[],
 
 /**
  * The tasks of a plan that nothing else on the board shows: waiting, blocked, or
- * stuck on a pull request. Once a task has a run, branch or landing, that card is
+ * failed before it had a run. Once a task has a run, branch or landing, that card is
  * the task, so it is never on the board twice.
  */
 function planItems(plan: PlanRunState): WorkItem[] {
@@ -296,7 +296,7 @@ function planItems(plan: PlanRunState): WorkItem[] {
   return plan.tasks.flatMap((t, i): WorkItem[] => {
     // A grouped task is on its group's card already.
     if (t.groupOf) return []
-    const attention = t.status === 'attention' || (t.status === 'failed' && !t.runId)
+    const attention = t.status === 'failed' && !t.runId
     if (t.status !== 'waiting' && t.status !== 'blocked' && !attention) return []
     return [
       {
@@ -501,6 +501,8 @@ export function deriveBoard(input: BoardInput): BoardModel {
     let lane: Lane = 'ready'
     let reasons: string[] = []
     let subtitle = b.subject
+    // Trying to ship it counts as working on it: a dismissed conflict is not folded away with old work.
+    const touched = Math.max(b.lastCommitAt, landRun?.endedAt ?? landRun?.startedAt ?? 0)
     // Proven work first, then recency.
     let priority = (verification.state === 'verified' ? 10 : 0) + (verification.state === 'failed' ? -5 : 0)
     if (landRun) {
@@ -513,10 +515,13 @@ export function deriveBoard(input: BoardInput): BoardModel {
         priority = 60
         const step = landRun.blueprint.nodes.find((n) => n.id === landRun.currentNodeId)
         subtitle = step ? `Shipping: ${step.label || step.kind}` : 'Shipping'
-      } else if (landRun.status !== 'passed' && landRun.status !== 'cancelled' && !acknowledged.has(landRun.runId)) {
-        lane = 'needs'
-        priority = landRun.status === 'budget' ? 90 : 85
+      } else if (landRun.status !== 'passed' && landRun.status !== 'cancelled') {
         reasons = [`Shipping stopped: ${landRun.reason}`]
+        // Dismissed, it no longer asks for attention, but it is still work that did not ship: it says so and offers another try.
+        if (!acknowledged.has(landRun.runId)) {
+          lane = 'needs'
+          priority = landRun.status === 'budget' ? 90 : 85
+        }
       }
     }
     items.push({
@@ -527,7 +532,7 @@ export function deriveBoard(input: BoardInput): BoardModel {
       // The task a run built it for reads better than `agentship/1a2b3c4d-build`.
       title: (run && askedOf(run)) || b.branch,
       subtitle,
-      updatedAt: landRun && isActive(landRun.status) ? landRun.startedAt : b.lastCommitAt,
+      updatedAt: landRun && isActive(landRun.status) ? landRun.startedAt : touched,
       reasons,
       priority,
       branch: b,
@@ -538,7 +543,7 @@ export function deriveBoard(input: BoardInput): BoardModel {
       landRun,
       authors,
       authorSessions,
-      stale: lane === 'ready' && now - b.lastCommitAt > STALE_BRANCH_MS
+      stale: lane === 'ready' && now - touched > STALE_BRANCH_MS
     })
   }
 
@@ -658,7 +663,8 @@ export function deriveBoard(input: BoardInput): BoardModel {
 
   const byLane: Record<Lane, WorkItem[]> = { needs: [], planned: [], running: [], ready: [], done: [] }
   for (const it of tasks) byLane[it.lane].push(it)
-  for (const lane of LANES) byLane[lane].sort((a, b) => b.priority - a.priority || b.updatedAt - a.updatedAt)
+  // Work in progress keeps its place: sorted by its last step, the cards would swap under the pointer at every step.
+  for (const lane of LANES) byLane[lane].sort((a, b) => b.priority - a.priority || (lane === 'running' ? a.id.localeCompare(b.id) : b.updatedAt - a.updatedAt))
 
   const attentionByProject = new Map<string, number>()
   for (const it of byLane.needs) attentionByProject.set(it.projectId, (attentionByProject.get(it.projectId) ?? 0) + 1)

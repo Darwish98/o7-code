@@ -233,18 +233,52 @@ export function applyTurn(sections: readonly SectionState[], assumptions: readon
     s.status = u.status
     s.content = u.content
   }
-  const merged = [...assumptions]
-  // A knob ("A2 Who uses it: …") said again replaces itself, so a corrected knob is never listed twice.
-  const knobId = (a: string): string | null => /^\s*(A\d+)\b/i.exec(a)?.[1].toUpperCase() ?? null
-  const pinned = new Set(settled)
-  for (const a of turn.assumptions) {
-    const id = knobId(a)
-    if (id ? settled.some((k) => k.startsWith(`${id}=`)) : pinned.has(settleKey(a))) continue
-    const at = id ? merged.findIndex((m) => knobId(m) === id) : -1
-    if (at >= 0) merged[at] = a
-    else if (!merged.includes(a)) merged.push(a)
+  return { sections: next, assumptions: mergeAssumptions(assumptions, turn.assumptions, settled) }
+}
+
+/** An assumption's number, however it is written: "A2 …", "✓ A2 …", "- **A2 …**". */
+const assumptionId = (a: string): string | null => /^(A\d+)\b/i.exec(plainAssumption(a))?.[1].toUpperCase() ?? null
+/** Its words, without a list dash, a "✓" or markdown emphasis. */
+const plainAssumption = (a: string): string => a.replace(/[*_`]/g, '').replace(/^\s*(?:-\s+)?(?:✓\s*)?/, '').trim()
+/** What it is about: "Platform" in "A1 Platform: …". Null for a plain sentence. */
+const assumptionTopic = (a: string): string | null => (assumptionId(a) && /^A\d+[.:)]?\s*([^:]+?)\s*:/i.exec(plainAssumption(a))?.[1].toLowerCase()) || null
+
+/** Two lines about the same thing: the same number, the same topic under another number, or the same words. */
+function sameAssumption(a: string, b: string): boolean {
+  const [x, y] = [assumptionId(a), assumptionId(b)]
+  if (x && y) return x === y || (assumptionTopic(a) !== null && assumptionTopic(a) === assumptionTopic(b))
+  if (x || y) return false
+  const words = (s: string): string => settleKey(s).replace(/^-\s+/, '').replace(/[.\s]+$/, '')
+  return words(a) === words(b)
+}
+
+/**
+ * What the interviewer said this turn, folded into the list: each thing is on it once, in the place it was first
+ * said. It says an assumption again when it corrects it, and with a "✓" when the person picks it, so the later
+ * line takes the earlier one's place. One the person settled in the list keeps what they settled.
+ */
+export function mergeAssumptions(list: readonly string[], said: readonly string[], settled: readonly string[] = []): string[] {
+  const merged: string[] = []
+  const add = (a: string): void => {
+    const at = merged.findIndex((m) => sameAssumption(m, a))
+    if (at < 0) return void merged.push(a)
+    const was = merged[at]
+    // Under a new number it is still the one the plan's items name by the old number.
+    const [from, to] = [assumptionId(a), assumptionId(was)]
+    let next = from && to && from !== to ? a.replace(new RegExp(`\\b${from}\\b`, 'i'), to) : a
+    // A "✓" stays when the same choice is said again without one.
+    if (/^\s*✓/.test(was) && !/^\s*✓/.test(next) && settleKey(was) === settleKey(next)) next = `✓ ${next.trim()}`
+    merged[at] = next
   }
-  return { sections: next, assumptions: merged }
+  list.forEach(add)
+  const pinned = new Set(settled)
+  for (const a of said) {
+    const at = merged.find((m) => sameAssumption(m, a))
+    const id = (at && assumptionId(at)) ?? assumptionId(a)
+    if (id ? settled.some((k) => k.startsWith(`${id}=`)) : pinned.has(settleKey(a))) continue
+    add(a)
+  }
+  return merged
 }
 
 /** The person's own edit of a section: it counts as ready and the agent may not overwrite it. */

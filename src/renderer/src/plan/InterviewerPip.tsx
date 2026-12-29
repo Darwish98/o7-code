@@ -9,7 +9,7 @@ type Mood = { state?: PipState; look?: number; line: string; tone: 'idle' | 'lis
  * down when they pause, waits while they think, and works while it reads the answer. One glance says whose
  * turn it is.
  */
-export function InterviewerPip({ owner, pending, doing, draft, asked, ended }: { owner: string; pending: boolean; doing: string; draft: string; /** How many questions so far: a new one gets a wave. */ asked: number; ended: boolean }): JSX.Element {
+export function InterviewerPip({ owner, pending, doing, draft, asked, ended, options }: { owner: string; pending: boolean; doing: string; draft: string; /** How many questions so far: a new one gets a wave. */ asked: number; ended: boolean; /** There are cards to pick from. */ options: boolean }): JSX.Element {
   const v = useVoice()
   const voiceOn = v.owner === owner && ['listening', 'hearing', 'writing', 'loading'].includes(v.phase)
 
@@ -54,7 +54,7 @@ export function InterviewerPip({ owner, pending, doing, draft, asked, ended }: {
                 ? { look: 112, line: 'Reading as you type', tone: 'listen' }
                 : hello
                   ? { state: 'waving', line: 'Your turn', tone: 'hello' }
-                  : { state: 'idle', line: draft.trim() ? 'Send it when you are ready' : 'Your turn: pick one, type, or talk', tone: 'idle' }
+                  : { state: 'idle', line: draft.trim() ? 'Send it when you are ready' : options ? 'Your turn: pick one, type, or talk' : 'Your turn: type or talk', tone: 'idle' }
 
   const lv = voiceOn && v.phase === 'hearing' ? v.level : 0
   return (

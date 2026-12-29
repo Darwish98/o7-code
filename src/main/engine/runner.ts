@@ -14,20 +14,22 @@ import path from 'node:path'
 import { parallelSection, renderTemplate, unrunnableReasons, usdCeiling } from '../../shared/flows/blueprint'
 import { brainTools, mcpConfigJson } from '../../shared/toolkit'
 import { route, type Route } from '../../shared/models/router'
-import { ranNoTests, repairFeedback } from '../../shared/flows/gateParse'
+import { parseGateOutput, ranNoTests, repairFeedback } from '../../shared/flows/gateParse'
 import { planProgress, type PlanProgress } from '../../shared/plan/planProgress'
 import { tickTasks } from '../../shared/plan/planGraph'
-import { RESOLVER_PROMPT } from '../../shared/flows/patterns'
 import { BASE_MOVED, ENGINE_FULL, foldRun, isResumable, promptVars, RAN_OUT_OF_TIME, type NodeRun, type RunEvent, type RunView } from '../../shared/flows/runs'
 import type { Blueprint, BlueprintNode, RouteConfig } from '../../shared/flows/schema'
 import { killTree, type AgentAdapter, type StepResult } from './adapter'
 import { browserChannel } from './browser'
+import { combine, type Combined } from './combine'
 import { missingPackageHint, syncDependencies, type Installer } from './deps'
 import { projectEnv } from './env'
 import { mcpLaunch } from './which'
 import { allowedMcp } from '../../shared/privacy'
 import { privacy } from '../privacy'
 import * as git from './gitops'
+import { removePackages } from './nodeModules'
+import { Turns } from './turns'
 import { freshSeed, nextNode, planResume, type Seed } from './resume'
 import { FIXED_MODELS } from '../../../config/models'
 import { MONEY, TIME, PARALLEL, ROUNDS } from '../../../config/limits'
@@ -44,14 +46,33 @@ export interface EngineDeps {
   depsRoot?: string
   /** Test seam: how a manifest is installed. Defaults to npm. */
   install?: Installer
+  /** Test seam: how long to wait before installing again after the computer got in the way. */
+  againMs?: readonly number[]
   /** Agent Ship's brain, a Claude Code plugin directory loaded into steps that ask for it (`brain: true`). */
   brainDir?: string
   /** Starts the app in `cwd` for a step that asks (`serve: true`), and how to stop it; or why it could not. */
   serveApp?: (cwd: string, signal: AbortSignal) => Promise<{ url: string; stop: () => void } | { error: string }>
+  /** A run has used its limit and has work left: how many dollars more it may have, from whoever set the limit (a plan with money left). */
+  moreMoney?: (runId: string, needUsd: number) => number
+  /** What a builder should know about the others at work, for the start of its next prompt. Empty when there is nothing. */
+  crewNews?: (runId: string) => string
 }
 
 /** What a step that uses the app is told when Agent Ship cannot start it for it: start it yourself. */
 const START_IT_YOURSELF = "Start the app with its dev command using the Bash tool's run_in_background option, and open it with the browser tools."
+
+/** A desktop app has only its page at a web address: what its desktop side does is missing there, and is not a fault. */
+const DESKTOP_APP = " This is a desktop (Electron) app: that address shows its page alone, so anything its desktop side provides (files, windows, its preload API) is missing there and is not a fault. To judge those, build it and drive the real app with a short script using Playwright's `_electron`, written outside the project's own files."
+
+/** Whether the project in `dir` is an Electron app, from its package.json. */
+function isDesktopApp(dir: string): boolean {
+  try {
+    const p = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as Record<string, Record<string, string> | undefined>
+    return Boolean(p.dependencies?.electron ?? p.devDependencies?.electron)
+  } catch {
+    return false
+  }
+}
 
 export interface StartArgs {
   /** A hard stop the person chose, in dollars. The run's ceiling is this or the blueprint's own worst case, whichever is lower. */
@@ -97,7 +118,7 @@ const DEFAULT_ROTATE_TOKENS = ROUNDS.rotateSessionTokens
 /** Sessions in a row that complete no plan item before the run stops. */
 const PLAN_STALL_LIMIT = ROUNDS.stalledSessions
 
-/** The steps that only read and judge (the tournament judge, the conflict resolver) do not need the most capable model (config/models.ts). */
+/** The tournament judge only reads: it does not need the most capable model (config/models.ts). */
 const JUDGING_MODEL = FIXED_MODELS.judge
 const AGENT_GATE_SCHEMA = JSON.stringify({
   type: 'object',
@@ -106,6 +127,17 @@ const AGENT_GATE_SCHEMA = JSON.stringify({
 })
 
 const clip = (s: string, n = OUTPUT_CAP): string => (s.length > n ? `${s.slice(0, n)}\n…(truncated)` : s)
+/** The first sentence or two of what someone said: a card shows a reason at a glance, the run keeps the rest. */
+const brieflyPut = (s: string, n = 220): string => {
+  const one = s.replace(/\s+/g, ' ').trim()
+  if (one.length <= n) return one
+  const end = one.lastIndexOf('. ', n)
+  return end > n / 3 ? one.slice(0, end + 1) : `${one.slice(0, n - 1).trimEnd()}…`
+}
+/** A command whose own tool is missing: the packages went from under it, whatever the code says. */
+const TOOL_MISSING = /is not recognized as an internal or external command|: command not found|: not found\s*$|Cannot find module '[^']*node_modules/m
+/** A test run longer than this is not run a second time to see whether a failure was a fluke. */
+const RERUN_UNDER_MS = 5 * 60_000
 const tail = (s: string, n = 6_000): string => (s.length > n ? `…(truncated)\n${s.slice(-n)}` : s)
 
 /** A builder that needs a person ends its reply with a line `QUESTION: ...`; this finds it. */
@@ -140,6 +172,10 @@ interface Ctx {
   feedbackLead?: string
   /** An agent step cut off mid-way last time (its time ran out, the app closed): it carries on in the same session. */
   cutOff?: { nodeId: string; id: string; cwd: string }
+  /** Files that conflict in this walker's own branch while the newest base is merged into it: its builder settles them. */
+  merging?: { files: string[]; marked: string[]; rounds: number }
+  /** Times this branch was brought up to date with its base. */
+  catchUps?: number
   /** Set inside a parallel copy (1-based). */
   copy?: { index: number; total: number }
   /** What this copy's nodes returned, shadowing the run-wide results in prompts. */
@@ -153,6 +189,21 @@ interface Stop {
   superseded?: boolean
 }
 
+/** The merged result being tested, and what it was made of. */
+interface Merged {
+  wt: git.Worktree
+  baseTip: string
+  sha: string
+  base: string
+  source: string
+  sourceTip: string
+  message: string
+  /** The merge step that made it. */
+  node: BlueprintNode
+  /** Times it was brought up to date with a base that had moved on. */
+  catchUps: number
+}
+
 type Step = { stop: Stop } | { next: BlueprintNode | undefined }
 
 interface Live {
@@ -160,6 +211,8 @@ interface Live {
   /** The app is closing: end as "interrupted" (resumable), not "cancelled". */
   suspend?: boolean
   decide?: (d: { approve: boolean; note: string }) => void
+  /** Moves the most this run may spend, from now on. */
+  setLimit?: (usd: number) => void
   done: Promise<void>
 }
 
@@ -177,6 +230,15 @@ export function judgePrompt(o: { count: number; task: string; criteria: string; 
 export class RunEngine {
   private readonly live = new Map<string, Live>()
   private readonly now: () => number
+  /** One landing at a time into each repository, whoever started it: each merges onto the result of the last. */
+  private readonly landings = new Turns()
+  /** One test command at a time in a project, and a few on the computer: side by side they fail each other. */
+  private readonly testsOfProject = new Turns()
+  private readonly testsHere = new Turns(PARALLEL.testRuns)
+  /** Trees that passed a command, for the next run that has the very same one. `ran`: tests really ran. */
+  private readonly passed = new Map<string, { by: string; ran: boolean }>()
+  /** Branches whose merged result failed its tests for good: next time their conflicts are settled afresh. */
+  private readonly settleAfresh = new Set<string>()
 
   constructor(private readonly deps: EngineDeps) {
     this.now = deps.now ?? Date.now
@@ -193,6 +255,17 @@ export class RunEngine {
 
   hasRoom(): boolean {
     return this.live.size < MAX_LIVE_RUNS
+  }
+
+  /**
+   * Moves a running run's spending limit. More counts at once: a step that reaches its old limit carries on. Less counts
+   * from the next step, because the one running was given its share when it started. Never under what is already spent.
+   */
+  setLimit(runId: string, usd: number): boolean {
+    const live = this.live.get(runId)
+    if (!live?.setLimit || !Number.isFinite(usd) || usd < MIN_LIMIT_USD) return false
+    live.setLimit(usd)
+    return true
   }
 
   async start(a: StartArgs): Promise<{ ok: true; runId: string } | { ok: false; error: string }> {
@@ -270,12 +343,14 @@ export class RunEngine {
   /**
    * Continues an interrupted run from its event log. Everything already spent,
    * every branch and every finished session carries over; the step that was in
-   * flight when the app stopped runs again from the top.
+   * flight when the app stopped runs again from the top. A run that ran out of
+   * money continues the same way, once `limitUsd` gives it more.
    */
-  async resume(events: readonly RunEvent[]): Promise<{ ok: true; runId: string } | { ok: false; error: string }> {
+  async resume(events: readonly RunEvent[], limitUsd?: number): Promise<{ ok: true; runId: string } | { ok: false; error: string }> {
     const view = foldRun(events)
     if (!view) return { ok: false, error: 'That run has no record to resume.' }
-    if (!isResumable(view.status)) return { ok: false, error: 'Only an interrupted run can be resumed.' }
+    if (!isResumable(view.status) && view.status !== 'budget') return { ok: false, error: 'Only an interrupted run can be resumed.' }
+    const ceilingUsd = Math.max(view.ceilingUsd, limitUsd !== undefined && Number.isFinite(limitUsd) ? limitUsd : 0)
     const runId = view.runId
     if (this.live.has(runId)) return { ok: false, error: 'That run is already in progress.' }
     if (!this.hasRoom()) return { ok: false, error: ENGINE_FULL }
@@ -283,7 +358,7 @@ export class RunEngine {
 
     const reasons = unrunnableReasons(view.blueprint)
     if (reasons.length) return { ok: false, error: reasons.join(' ') }
-    if (view.ceilingUsd - view.spentUsd < MIN_STEP_USD) {
+    if (ceilingUsd - view.spentUsd < MIN_STEP_USD) {
       return { ok: false, error: 'This run has used its spending ceiling, so there is nothing left to spend on resuming it.' }
     }
 
@@ -311,6 +386,11 @@ export class RunEngine {
     this.live.set(runId, live)
     const resumed: RunEvent = { type: 'run.resumed', at: this.now(), runId }
     this.deps.emit(resumed)
+    const began: RunEvent[] = [resumed]
+    if (ceilingUsd > view.ceilingUsd) {
+      began.push({ type: 'run.limit', at: this.now(), runId, ceilingUsd })
+      this.deps.emit(began[1])
+    }
 
     const a: StartArgs = {
       projectId: view.projectId,
@@ -320,7 +400,7 @@ export class RunEngine {
       blueprint: view.blueprint,
       inputs: view.inputs
     }
-    live.done = this.execute(runId, a, live, [...events, resumed], seed).finally(() => this.live.delete(runId))
+    live.done = this.execute(runId, a, live, [...events, ...began], seed).finally(() => this.live.delete(runId))
     return { ok: true, runId }
   }
 
@@ -345,7 +425,13 @@ export class RunEngine {
     const view = (): NonNullable<ReturnType<typeof foldRun>> => foldRun(events)!
     // What the run recorded when it started (a limit the person set, or the blueprint's worst case),
     // so a resumed run keeps the limit it was given.
-    const ceilingUsd = view().ceilingUsd
+    let ceilingUsd = view().ceilingUsd
+    live.setLimit = (usd) => {
+      const next = Math.max(usd, spent)
+      if (next === ceilingUsd) return
+      ceilingUsd = next
+      emit({ type: 'run.limit', at: this.now(), runId, ceilingUsd })
+    }
 
     const short = runId.slice(0, 8)
     /** Attempts are counted per node across every parallel copy, so (node, attempt) names one step. */
@@ -361,6 +447,15 @@ export class RunEngine {
     let spent = seed.spent
     let reserved = 0
     const remainingUsd = (): number => ceilingUsd - spent - reserved
+    /** What is left to spend, after asking whoever set the limit for more when it is under `need`. */
+    const roomFor = (need: number): number => {
+      if (remainingUsd() < need) {
+        const more = this.deps.moreMoney?.(runId, need - remainingUsd()) ?? 0
+        if (more > 0) live.setLimit!(ceilingUsd + more)
+      }
+      return remainingUsd()
+    }
+    const usedUp = (): Stop => ({ status: 'budget', reason: `The run's spending ceiling ($${ceilingUsd < 1 ? ceilingUsd.toFixed(3) : ceilingUsd.toFixed(2)}) is used up.` })
     /** The router's pick for this attempt: retries climb, and a run near its limit steps routine work down. */
     const routed = (cfg: RouteConfig | undefined, attempt: number): Route | null =>
       cfg ? route({ ...cfg, attempt, budgetLeft: Number.isFinite(ceilingUsd) && ceilingUsd > 0 ? Math.max(0, remainingUsd()) / ceilingUsd : undefined }) : null
@@ -381,7 +476,17 @@ export class RunEngine {
     }
     // Set by the Merge step: the scratch copy holding the merged result, and
     // what the base branch pointed at when it was made (so Land can tell if it moved).
-    let integ: { wt: git.Worktree; baseTip: string; sha: string; base: string } | null = null
+    let integ: Merged | null = null
+    // This run's turn at landing, from the merge until the base has moved.
+    let endTurn: (() => void) | null = null
+    const letOthersLand = (): void => {
+      endTurn?.()
+      endTurn = null
+    }
+    /** A finished result an agent was paid for is kept, so landing the same work again starts from it. */
+    const keepResult = async (): Promise<void> => {
+      if (integ) await git.keepMerge(a.projectPath, integ.source, await git.sealed(integ.wt.path, integ.baseTip, integ.sourceTip, integ.message)).catch(() => undefined)
+    }
 
     // Said once the scratch copies are gone and the branch holds everything: whatever reacts to it
     // (landing the branch, say) must not find a half-removed worktree or a branch still being committed to.
@@ -433,21 +538,23 @@ export class RunEngine {
 
     // A command gate that passed on exactly this tree, so the same command on the
     // same tree is not run again (the merged result is usually the tested branch).
-    const passedTrees = new Map<string, string>()
+    const passedTrees = new Map<string, { by: string; ran: boolean }>()
+    /** What already fails on the base branch by itself, by the commit that was tried. */
+    const failsOnBase = new Map<string, string>()
     const depsRoot = this.deps.depsRoot ?? path.join(path.dirname(this.deps.worktreeRoot), 'deps')
     const syncDeps = (cwd: string, signal: AbortSignal): ReturnType<typeof syncDependencies> =>
-      syncDependencies({ cwd, project: a.projectPath, cacheRoot: depsRoot, signal, install: this.deps.install }).catch((err: Error) => ({ ok: false as const, reason: err.message }))
+      syncDependencies({ cwd, project: a.projectPath, cacheRoot: depsRoot, signal, install: this.deps.install, againMs: this.deps.againMs }).catch((err: Error) => ({ ok: false as const, reason: err.message }))
 
     // --- one agent step -----------------------------------------------------------
-    const agentStepInner = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'agent' }>, attempt: number, running = ''): Promise<Step> => {
-      const remaining = remainingUsd()
-      if (remaining < MIN_STEP_USD) {
-        return { stop: { status: 'budget', reason: `The run's spending ceiling ($${ceilingUsd < 1 ? ceilingUsd.toFixed(3) : ceilingUsd.toFixed(2)}) is used up.` } }
-      }
+    const agentStepInner = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'agent' }>, attempt: number, running = '', copyDir?: string): Promise<Step> => {
+      const remaining = roomFor(MIN_STEP_USD)
+      if (remaining < MIN_STEP_USD) return { stop: usedUp() }
 
       const prior = c.sessions.get(node.id)
       let stepCwd = c.cwd
       let stepBranch = c.branch
+      // An agent that uses the app works in the copy it runs in, never in the person's own folder.
+      if (copyDir && !node.config.worktree && c.cwd === a.projectPath) stepCwd = copyDir
       if (node.config.worktree) {
         let wt = c.worktrees.get(node.id)
         if (!wt) {
@@ -471,7 +578,12 @@ export class RunEngine {
       if (cut) c.cutOff = undefined
       let sessionId = prior?.id ?? cut?.id ?? crypto.randomUUID()
       const resume = Boolean(prior || cut)
-      if (cut) c.feedbackLead = 'You were stopped partway through this task (your time ran out, or Agent Ship closed). Everything you changed so far is still in the files on this branch. Look at what is already done, finish the rest, run the build and the tests, then reply with the short summary the task asks for.'
+      if (cut) c.feedbackLead = 'You were stopped partway through this task (your time or your money ran out, or Agent Ship closed). Everything you changed so far is still in the files on this branch. Look at what is already done, finish the rest, run the build and the tests, then reply with the short summary the task asks for.'
+      // A merge the app closed in the middle of is still there to be settled.
+      if (node.config.worktree && !c.merging && (await git.mergeInProgress(stepCwd))) {
+        const files = await git.unmergedPaths(stepCwd)
+        c.merging = { files, marked: git.withMarkers(stepCwd, files), rounds: 0 }
+      }
       const extra: Record<string, string> = { branch: stepBranch ?? '', running: running || START_IT_YOURSELF }
       if (c.copy) Object.assign(extra, { copy: String(c.copy.index), copies: String(c.copy.total) })
       const vars = promptVars(viewFor(c), c.upstream, extra)
@@ -500,6 +612,8 @@ export class RunEngine {
       // The step sees its own limits: a budget it cannot see cuts work short at random.
       const minutes = node.budget?.maxMinutes ?? DEFAULT_AGENT_MINUTES
       const callAgent = async (callPrompt: string, callResume: boolean, cap: number): Promise<StepResult> => {
+        const news = node.config.worktree ? this.deps.crewNews?.(runId) : ''
+        if (news) callPrompt = `${callPrompt}\n\n${news}`
         reserved += cap
         try {
           return await this.deps.adapter.run({
@@ -557,6 +671,24 @@ export class RunEngine {
       spent += res.costUsd
       c.cost += res.costUsd
 
+      // It reached the step's own limit with work left. Stopping there throws away everything it was paid for, so while
+      // the run has money it goes on in the same session: a couple of times by itself, and whenever the limit was raised.
+      let limitWas = ceilingUsd
+      for (let given = 0; res.budgetExhausted && !c.signal.aborted; given++) {
+        const want = Math.max(MONEY.minTopUpUsd, capUsd / 2)
+        const kept = Number.isFinite(held) ? held : 0
+        const room = roomFor(want + kept) - kept
+        if (room < Math.min(want, MONEY.minTopUpUsd) || (given >= ROUNDS.stepTopUps && ceilingUsd <= limitWas)) break
+        limitWas = ceilingUsd
+        const more = await callAgent('You reached your spending limit for this step and have been given more. Carry on exactly where you left off: do not read again what you already know, finish what is left, and reply the way the task asks.', true, Math.min(want, room))
+        stepCost += more.costUsd
+        stepTokens += more.tokens
+        spent += more.costUsd
+        c.cost += more.costUsd
+        for (const d of more.denials ?? []) denied.add(d)
+        res = more
+      }
+
       // The agent finished one item and stopped, as models do. Instead of ending the step (and starting a
       // fresh session that re-reads everything), ask the SAME session for the next one, for as long as it is
       // completing items and its context is healthy. The engine decides when to stop, not the model.
@@ -609,12 +741,26 @@ export class RunEngine {
           if (t.changed) fs.writeFileSync(file, t.text)
         }
       }
+      // It was settling a merge with what landed meanwhile: finished if nothing conflicts any more. Otherwise it goes
+      // back once, and after that the merge is undone and left for landing. Markers are never committed.
+      let stillMerging: string[] = []
+      if (c.merging && node.config.worktree) {
+        const m = c.merging
+        const open = await git.mergeInProgress(stepCwd)
+        stillMerging = open ? await git.stillConflicted(stepCwd, m.files, m.marked) : []
+        if (stillMerging.length && (!res.ok || ++m.rounds > 1)) {
+          await git.abortMerge(stepCwd)
+          stillMerging = []
+          c.merging = undefined
+          c.catchUps = ROUNDS.buildCatchUps
+        } else if (!stillMerging.length) c.merging = undefined
+      }
       // Whatever the agent left becomes commits on its branch, so the
       // work survives the worktree being removed.
       let changed: boolean | undefined
-      if (node.config.worktree && stepBranch) {
+      if (node.config.worktree && stepBranch && !stillMerging.length) {
         try {
-          changed = await git.commitAll(stepCwd, `agentship: ${node.label || node.config.role} (${bp.name})`)
+          changed = (await git.finishMerge(stepCwd)) || (await git.commitAll(stepCwd, `agentship: ${node.label || node.config.role} (${bp.name})`))
         } catch (err) {
           res.ok = false
           res.error = `Could not commit the agent's work: ${(err as Error).message}`
@@ -629,7 +775,10 @@ export class RunEngine {
       if (integ && !node.config.worktree && stepCwd === integ.wt.path) {
         try {
           changed = await git.commitAll(stepCwd, `agentship: ${node.label || node.config.role} (${bp.name})`)
-          if (changed) integ.sha = await git.head(stepCwd)
+          if (changed) {
+            integ.sha = await git.head(stepCwd)
+            await keepResult()
+          }
         } catch (err) {
           res.ok = false
           res.error = `Could not commit the repair: ${(err as Error).message}`
@@ -655,7 +804,7 @@ export class RunEngine {
         summary,
         error,
         branch: stepBranch,
-        ...(res.cancelled || res.timedOut ? { cutOff: true as const } : {})
+        ...(res.cancelled || res.timedOut || res.budgetExhausted ? { cutOff: true as const } : {})
       })
       if (c.local) {
         const before = c.local[node.id]
@@ -681,6 +830,11 @@ export class RunEngine {
       // Out of time is not wrong: the work so far is kept on its branch, and continuing picks it up in the same session.
       if (res.timedOut) return { stop: { status: 'interrupted', reason: `"${label}" ${RAN_OUT_OF_TIME} (${node.budget?.maxMinutes ?? DEFAULT_AGENT_MINUTES} minutes). Its work so far is kept; continuing picks it up where it stopped.` } }
       if (!res.ok) return { stop: { status: 'failed', reason: `"${label}" failed: ${res.error ?? 'unknown error'}` } }
+      if (stillMerging.length) {
+        c.feedbackLead = 'Some files still have conflicts. Settle these too, keeping both your work and what landed, and remove every marker:'
+        c.feedback = stillMerging.map((f) => `- ${f}`).join('\n')
+        return { next: node }
+      }
 
       // A step that edits the tree and leaves it exactly as it was. Once is fine (the
       // brief tells a repair to change nothing for an environmental failure). Twice in a
@@ -692,7 +846,7 @@ export class RunEngine {
       if (repairing && changed === false) {
         c.idleRepairs = (c.idleRepairs ?? 0) + 1
         if (c.idleRepairs >= IDLE_REPAIRS_LIMIT) {
-          return { stop: { status: 'failed', reason: `"${label}" changed nothing ${c.idleRepairs} times in a row, so this is not making progress. What it said: ${clip(summary, 600)}` } }
+          return { stop: { status: 'failed', reason: `"${label}" changed nothing ${c.idleRepairs} times in a row, so this is not making progress. It said: ${brieflyPut(summary)}` } }
         }
       } else if (changed) {
         c.idleRepairs = 0
@@ -706,7 +860,7 @@ export class RunEngine {
      * The app running for a step that looks at it: in a scratch copy of what it is looking at, with its dependencies
      * installed. `use` is told where (or why not); the app and the copy go when it ends.
      */
-    const withApp = async <T>(c: Ctx, nodeId: string, use: (running: string) => Promise<T>): Promise<T> => {
+    const withApp = async <T>(c: Ctx, nodeId: string, use: (running: string, dir?: string) => Promise<T>): Promise<T> => {
       if (!this.deps.serveApp) return use('')
       let copy: Awaited<ReturnType<typeof git.createDetachedWorktree>> | null = null
       let stop = (): void => undefined
@@ -717,13 +871,13 @@ export class RunEngine {
         const r = await this.deps.serveApp(copy.path, c.signal)
         if ('url' in r) {
           stop = r.stop
-          running = `Agent Ship has already started the app for you at ${r.url}. Open that address with the browser tools; do not start the app yourself. If it does not load, that is the first thing to fix.`
+          running = `Agent Ship has already started the app for you at ${r.url}. Open that address with the browser tools; do not start the app yourself. If it does not load, that is the first thing to fix.${isDesktopApp(copy.path) ? DESKTOP_APP : ''}`
         } else running = `Agent Ship tried to start the app and could not: ${clip(r.error, 400)}. An app that does not start is the first thing to fix: say so, then look at what you can.`
       } catch (err) {
         running = `Agent Ship could not prepare the app (${clip((err as Error).message, 300)}). ${START_IT_YOURSELF}`
       }
       try {
-        return await use(running)
+        return await use(running, copy?.path)
       } finally {
         stop()
         if (copy) await git.removeWorktree(a.projectPath, copy).catch(() => undefined)
@@ -732,7 +886,137 @@ export class RunEngine {
 
     /** One agent step. One that asks for the app (`serve`) gets it running first and is told where. */
     const agentStep = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'agent' }>, attempt: number): Promise<Step> =>
-      node.config.serve ? withApp(c, node.id, (running) => agentStepInner(c, node, attempt, running)) : agentStepInner(c, node, attempt)
+      node.config.serve ? withApp(c, node.id, (running, dir) => agentStepInner(c, node, attempt, running, dir)) : agentStepInner(c, node, attempt)
+
+    // --- running the tests --------------------------------------------------------
+
+    /** The failing tests by name, to end a sentence with. */
+    const failing = (detail: string): string => {
+      const names = parseGateOutput(detail).failures.map((f) => brieflyPut(f.name, 90))
+      return names.length ? ` Failing: ${names.slice(0, 3).join('; ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}.` : ''
+    }
+
+    /** One command, in its turn. The clock starts when it does, not while it waits. */
+    const runInTurn = async (command: string, cwd: string, minutes: number, signal: AbortSignal): Promise<{ code: number; tail: string; timedOut: boolean; ms: number }> => {
+      const mine = await this.testsOfProject.take(a.projectPath, signal)
+      const here = mine && (await this.testsHere.take('here', signal))
+      try {
+        if (!here) return { code: 1, tail: 'Stopped before it ran.', timedOut: false, ms: 0 }
+        const from = Date.now()
+        return { ...(await runCommand(command, cwd, minutes * 60_000, signal)), ms: Date.now() - from }
+      } finally {
+        here?.()
+        mine?.()
+      }
+    }
+
+    /** Whether the base branch passes the same command by itself: a failure that was already there is not this work's doing. */
+    const alreadyFails = async (command: string, minutes: number, signal: AbortSignal): Promise<string> => {
+      if (!integ) return ''
+      const { baseTip, base } = integ
+      const known = failsOnBase.get(baseTip)
+      if (known !== undefined) return known
+      let said = ''
+      let copy: git.Worktree | null = null
+      try {
+        copy = await git.createDetachedWorktree(a.projectPath, this.deps.worktreeRoot, `${short}-base`, baseTip)
+        if ((await syncDeps(copy.path, signal)).ok) {
+          const out = await runInTurn(command, copy.path, minutes, signal)
+          if (out.code !== 0 && !out.timedOut && !signal.aborted) said = `The tests already fail on ${base} by itself, without this work.${failing(`exit ${out.code}\n${out.tail}`)} Fix those too if you can.`
+        }
+      } catch {
+        /* a question that could not be answered changes nothing */
+      } finally {
+        if (copy) await git.removeWorktree(a.projectPath, copy).catch(() => undefined)
+      }
+      failsOnBase.set(baseTip, said)
+      return said
+    }
+
+    const checkByCommand = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'gate' }>): Promise<{ pass: boolean; detail: string; note: string; stop?: Stop }> => {
+      const steady = Boolean(node.config.steady)
+      const minutes = node.budget?.maxMinutes ?? DEFAULT_GATE_MINUTES
+      // Dependencies first: what THIS copy's package.json declares, installed
+      // or linked, so the command answers for the project and nothing else.
+      const env = await syncDeps(c.cwd, c.signal)
+      const noPackages = (r: { reason: string }): { pass: false; detail: string; note: string; stop: Stop } => ({
+        pass: false,
+        detail: `exit 1\n${r.reason}`,
+        note: '',
+        stop: { status: 'failed', reason: `The project's packages could not be installed on this computer, so nothing was tested. The code is not the problem: try again. ${brieflyPut(r.reason.split('\n').find((l) => /\bE[A-Z]{4,}\b/.test(l)) ?? '', 140)}`.trim() }
+      })
+      if (!env.ok) return 'environment' in env && env.environment ? noPackages(env) : { pass: false, detail: `exit 1\n${env.reason}`, note: '' }
+
+      const command = renderTemplate(node.config.command, promptVars(view(), c.upstream, { branch: c.branch ?? '' })).trim()
+      let treeId = await git.workingTreeId(c.cwd).catch(() => '')
+      // The plan's own documents change while work lands, and no test reads them.
+      if (treeId && steady) treeId = await git.treeWithoutPlan(a.projectPath, treeId).catch(() => treeId)
+      const trees = steady ? this.passed : passedTrees
+      const key = `${a.projectPath}\0${command}\0${treeId}`
+      const seen = treeId ? trees.get(key) : undefined
+      if (seen && (seen.ran || !node.config.requireTests)) return { pass: true, detail: `exit 0\nSkipped: this exact tree already passed this command at "${seen.by}".`, note: '' }
+
+      const run = (): Promise<{ code: number; tail: string; timedOut: boolean; ms: number }> =>
+        steady ? runInTurn(command, c.cwd, minutes, c.signal) : runCommand(command, c.cwd, minutes * 60_000, c.signal).then((o) => ({ ...o, ms: 0 }))
+      let out = await run()
+      // Its own tool is missing: something emptied the packages. Put back, and run again; that is not a failed test.
+      if (out.code !== 0 && !out.timedOut && !c.signal.aborted && TOOL_MISSING.test(out.tail) && fs.existsSync(path.join(c.cwd, 'package.json'))) {
+        const again = await Promise.resolve().then(() => removePackages(path.join(c.cwd, 'node_modules'))).then(() => syncDeps(c.cwd, c.signal)).catch((err: Error) => ({ ok: false as const, reason: err.message, environment: true }))
+        if (!again.ok) return noPackages(again)
+        out = await run()
+      }
+      let fluke = ''
+      if (steady && out.code !== 0 && !out.timedOut && out.ms < RERUN_UNDER_MS && !c.signal.aborted) {
+        const first = `exit ${out.code}\n${out.tail}`
+        out = await run()
+        if (out.code === 0) fluke = `Passed the second time it was run, on the same code.${failing(first).replace(' Failing:', ' Failed the first time:')}\n`
+      }
+      let pass = out.code === 0
+      let detail = out.timedOut ? `Timed out.\n${out.tail}` : `exit ${out.code}\n${fluke}${out.tail}`
+      const ran = !ranNoTests(out.tail)
+      if (pass && treeId) {
+        trees.set(key, { by: node.label || 'a gate', ran })
+        if (trees.size > 400) trees.delete(trees.keys().next().value!)
+      }
+      if (pass && node.config.requireTests && !ran) {
+        pass = false
+        detail = [
+          'exit 0, but NO TESTS RAN, so this gate verified nothing.',
+          'Write at least one real test for what you built (the plan item\'s "Done when" line says what to check).',
+          'Do not change the test script or its flags to tolerate having no tests.',
+          '',
+          out.tail
+        ].join('\n')
+      }
+      const note = !pass && steady && !out.timedOut && !c.signal.aborted && c === main ? await alreadyFails(command, minutes, c.signal) : ''
+      return { pass, detail, note }
+    }
+
+    /**
+     * Brings a builder's branch up to date with the base before its tests, so they answer for what will really land.
+     * Mostly free. What conflicts goes back to the builder, which still knows what its own changes are for: cheaper and
+     * better than an agent that meets both sides for the first time at landing.
+     */
+    const catchUpWithBase = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'gate' }>): Promise<{ detail: string; lead: string; next: BlueprintNode } | null> => {
+      if (!node.config.freshBase || !c.branch || integ || (c.catchUps ?? 0) >= ROUNDS.buildCatchUps) return null
+      const builder = outEdge(node, 'fail')
+      const base = renderTemplate(node.config.freshBase, promptVars(view(), c.upstream, { branch: c.branch })).trim()
+      if (builder?.kind !== 'agent' || !c.sessions.has(builder.id) || !(await git.refExists(a.projectPath, `refs/heads/${base}`))) return null
+      const now = await git.tip(a.projectPath, `refs/heads/${base}`)
+      if (await git.contains(a.projectPath, c.branch, now)) return null
+      c.catchUps = (c.catchUps ?? 0) + 1
+      const fork = await git.mergeBase(a.projectPath, c.branch, now).catch(() => '')
+      if (!fork) return null
+      const m = await git.mergeNoFf(c.cwd, now, `Merge ${base} into ${c.branch}`).catch(() => null)
+      if (!m || m.ok) return null
+      c.merging = { files: m.conflicts, marked: git.withMarkers(c.cwd, m.conflicts), rounds: 0 }
+      const list = m.conflicts.map((f) => `  - ${f}`).join('\n')
+      return {
+        next: builder,
+        detail: `Other work landed on ${base} meanwhile and changed ${m.conflicts.length} of the same files. The builder is combining them: ${m.conflicts.join(', ')}`,
+        lead: brief('builder', 'catch-up', { base, conflicts: list, landed: (await git.storyOf(a.projectPath, fork, now)) || 'Its commits do not say.' })
+      }
+    }
 
     // --- one gate ---------------------------------------------------------------
     const gateStep = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'gate' }>, attempt: number): Promise<Step> => {
@@ -743,9 +1027,13 @@ export class RunEngine {
       let stop: Stop | undefined
       let gateCost = 0
       let gateTokens = 0
+      let note = ''
+      let uncounted: Extract<RunEvent, { type: 'gate.result' }>['uncounted']
 
       if (node.config.check === 'human') {
         by = 'human'
+        // A person may take hours: other work need not wait to land. If the base moves meanwhile, Land catches up.
+        letOthersLand()
         // A question gate only stops when the step before asked something.
         const question = node.config.askOnly ? questionIn(c.upstream) : null
         if (node.config.askOnly && !question) {
@@ -773,9 +1061,10 @@ export class RunEngine {
         // command, reusing the gate's own retry cap as the loop's iteration
         // cap and its `fail` edge as "not done yet, go around again".
         by = 'agent'
-        const remaining = remainingUsd()
+        const remaining = roomFor(MIN_STEP_USD)
         if (remaining < MIN_STEP_USD) {
-          stop = { status: 'budget', reason: `The run's spending ceiling ($${ceilingUsd < 1 ? ceilingUsd.toFixed(3) : ceilingUsd.toFixed(2)}) is used up.` }
+          stop = usedUp()
+          uncounted = 'no-answer'
           detail = 'No budget left to ask.'
         } else {
           const judgeWith = (running: string): string =>
@@ -787,24 +1076,34 @@ export class RunEngine {
           reserved += capUsd
           let res: StepResult
           try {
-            const judge = (running: string): Promise<StepResult> => this.deps.adapter.run({
+            const session = crypto.randomUUID()
+            const ask = (prompt: string, resume: boolean, maxUsd: number): Promise<StepResult> => this.deps.adapter.run({
               role: node.config.agentRoute?.role ?? 'review',
-              prompt: judgeWith(running),
+              prompt,
               cwd: c.cwd,
-              sessionId: crypto.randomUUID(),
-              resume: false,
+              sessionId: session,
+              resume,
               model: pick?.model ?? node.config.agentModel,
               effort: pick?.effort,
               fallbackModels: pick?.fallback,
               mcpConfig: judgeMcp.length ? mcpConfigJson(judgeMcp, process.platform, browserChannel(), mcpLaunch()) : undefined,
               access: 'read',
               tools: [...node.config.agentTools.map((t) => renderTemplate(t, promptVars(view(), c.upstream, { branch: c.branch ?? '' }))), ...brainTools(false, judgeMcp)],
-              maxUsd: capUsd,
+              maxUsd,
               jsonSchema: AGENT_GATE_SCHEMA,
               env: { AGENT_SHIP_NAME: label, AGENT_SHIP_ROLE: 'Gate', AGENT_SHIP_TASK: `${bp.name}: ${label}` },
               timeoutMs: (node.budget?.maxMinutes ?? DEFAULT_AGENT_MINUTES) * 60_000,
               signal: c.signal
             })
+            const judge = async (running: string): Promise<StepResult> => {
+              const first = await ask(judgeWith(running), false, capUsd)
+              if (!first.budgetExhausted || c.signal.aborted) return first
+              // It looked for longer than its share: what it has seen is paid for, so it is asked for its answer.
+              const room = Math.min(Math.max(MONEY.minTopUpUsd, capUsd / 2), roomFor(Math.max(0, MONEY.minTopUpUsd + first.costUsd - capUsd)) + capUsd - first.costUsd)
+              if (room < MONEY.minTopUpUsd) return first
+              const last = await ask('You reached your spending limit for looking. Do not look at anything else: answer now, from what you have already seen.', true, room)
+              return { ...last, costUsd: first.costUsd + last.costUsd, tokens: first.tokens + last.tokens }
+            }
             res = node.config.agentServe ? await withApp(c, node.id, judge) : await judge('')
           } finally {
             reserved -= capUsd
@@ -817,6 +1116,7 @@ export class RunEngine {
             detail = 'Cancelled.'
           } else if (res.budgetExhausted) {
             stop = { status: 'budget', reason: `"${label}" hit its dollar limit.` }
+            uncounted = 'no-answer'
             detail = 'Hit its dollar limit before answering.'
           } else if (!res.ok) {
             // Ambiguous, not fatal: let the ordinary retry cap decide how long
@@ -859,40 +1159,23 @@ export class RunEngine {
           }
         }
       } else {
-        // Dependencies first: what THIS copy's package.json declares, installed
-        // or linked, so the command answers for the project and nothing else.
-        const env = await syncDeps(c.cwd, c.signal)
-        if (!env.ok) {
-          detail = `exit 1\n${env.reason}`
-        } else {
-          const command = renderTemplate(node.config.command, promptVars(view(), c.upstream, { branch: c.branch ?? '' })).trim()
-          const treeId = await git.workingTreeId(c.cwd).catch(() => '')
-          const seen = treeId ? passedTrees.get(`${command}\0${treeId}`) : undefined
-          const out = seen
-            ? { code: 0, timedOut: false, tail: `Skipped: this exact tree already passed this command at "${seen}".` }
-            : await runCommand(command, c.cwd, (node.budget?.maxMinutes ?? DEFAULT_GATE_MINUTES) * 60_000, c.signal)
-          pass = out.code === 0
-          detail = out.timedOut ? `Timed out.\n${out.tail}` : `exit ${out.code}\n${out.tail}`
-          if (pass && node.config.requireTests && !seen && ranNoTests(out.tail)) {
-            pass = false
-            detail = [
-              'exit 0, but NO TESTS RAN, so this gate verified nothing.',
-              'Write at least one real test for what you built (the plan item\'s "Done when" line says what to check).',
-              'Do not change the test script or its flags to tolerate having no tests.',
-              '',
-              out.tail
-            ].join('\n')
-          }
-          if (pass && treeId && !seen) passedTrees.set(`${command}\0${treeId}`, node.label || 'a gate')
+        const behind = await catchUpWithBase(c, node)
+        if (behind) {
+          emit({ type: 'gate.result', at: this.now(), runId, nodeId: node.id, attempt, pass: false, by, detail: behind.detail, uncounted: 'catch-up' })
+          c.feedbackLead = behind.lead
+          c.feedback = ''
+          return { next: behind.next }
         }
+        const r = await checkByCommand(c, node)
+        ;({ pass, detail, note, stop } = r)
       }
 
       // A missing package is an environment fact, not a code failure: say which.
-      const hint = !pass && by === 'command' ? missingPackageHint(detail, c.cwd) : ''
+      const hint = !pass && by === 'command' ? [missingPackageHint(detail, c.cwd), note].filter(Boolean).join('\n\n') : ''
       if (hint) detail = `${detail}
 
 ${hint}`
-      emit({ type: 'gate.result', at: this.now(), runId, nodeId: node.id, attempt, pass, by, detail: clip(detail, 6_000), costUsd: gateCost, tokens: gateTokens })
+      emit({ type: 'gate.result', at: this.now(), runId, nodeId: node.id, attempt, pass, by, detail: clip(detail, 6_000), costUsd: gateCost, tokens: gateTokens, ...(uncounted ? { uncounted } : {}) })
       if (stop) return { stop }
       if (c.signal.aborted) return { stop: stopOf(c) }
 
@@ -913,7 +1196,7 @@ ${hint}`
         if (node.config.check === 'plan') {
           return { stop: { status: 'failed', reason: `Stopped after ${failCount} passes with the plan unfinished (the cap is ${maxRetries}). ${detail}` } }
         }
-        return { stop: { status: 'failed', reason: `"${node.label || 'A check'}" still failed after ${failCount} tr${failCount === 1 ? 'y' : 'ies'}, the most it may try.` } }
+        return { stop: { status: 'failed', reason: `"${node.label || 'A check'}" still failed after ${failCount} tr${failCount === 1 ? 'y' : 'ies'}, the most it may try.${by === 'command' ? failing(detail) : ''}` } }
       }
       // A recognised test/lint runner's own failure list makes a far more
       // addressable prompt than a raw output tail; falls back to the tail
@@ -966,7 +1249,10 @@ ${hint}` : repairFeedback(detail)
     /** Removes a copy's scratch directory, keeping (or, for a loser, dropping) its branch. */
     const discard = async (wt: git.Worktree, dropBranch: boolean): Promise<void> => {
       try {
-        if (!wt.detached) await git.commitAll(wt.path, 'agentship: work in progress at end of parallel section').catch(() => false)
+        if (!wt.detached) {
+          await git.dropUnfinishedMerge(wt.path)
+          await git.commitAll(wt.path, 'agentship: work in progress at end of parallel section').catch(() => false)
+        }
       } finally {
         await git.removeWorktree(a.projectPath, wt)
       }
@@ -1194,8 +1480,18 @@ ${hint}` : repairFeedback(detail)
         const attempt = nextAttempt(node.id)
 
         if (node.kind === 'agent' || node.kind === 'gate' || node.kind === 'fanout') {
+          // Back to building (Autopilot's repair of a merged result): that can take long, so others may land meanwhile.
+          if (node.kind === 'fanout' || (node.kind === 'agent' && node.config.worktree)) letOthersLand()
           const r = node.kind === 'agent' ? await agentStep(main, node, attempt) : node.kind === 'gate' ? await gateStep(main, node, attempt) : await section(node, attempt)
-          if ('stop' in r) return finish(r.stop.status, r.stop.reason)
+          if ('stop' in r) {
+            // The merged result failed its tests for good: next time its conflicts are settled afresh, not the same way again.
+            const gaveUp = node.kind === 'gate' ? (main.fails.get(node.id) ?? 0) > 0 : (main.idleRepairs ?? 0) >= IDLE_REPAIRS_LIMIT
+            if (integ && r.stop.status === 'failed' && gaveUp) {
+              this.settleAfresh.add(`${a.projectPath}\0${integ.source}`)
+              await git.dropKeptMerge(a.projectPath, integ.source)
+            }
+            return finish(r.stop.status, r.stop.reason)
+          }
           node = r.next
           continue
         }
@@ -1203,6 +1499,13 @@ ${hint}` : repairFeedback(detail)
         if (node.kind === 'merge' || node.kind === 'land') {
           const label = node.label || node.kind
           const thisId = node.id
+          if (node.kind === 'land') endTurn ??= await this.landings.take(a.projectPath, live.abort.signal)
+          if (live.abort.signal.aborted) return stopped()
+          // The base moved after the merge: do the merge step again, which only brings the result up to date.
+          if (node.kind === 'land' && integ && integ.catchUps < ROUNDS.landCatchUps && (await git.tip(a.projectPath, `refs/heads/${integ.base}`).catch(() => integ!.baseTip)) !== integ.baseTip) {
+            node = integ.node
+            continue
+          }
           emit({ type: 'node.started', at: this.now(), runId, nodeId: thisId, attempt, cwd: main.cwd })
           const failed = (reason: string, cost = 0, tokens = 0): void => {
             emit({ type: 'node.finished', at: this.now(), runId, nodeId: thisId, attempt, status: 'failed', costUsd: cost, tokens, summary: '', error: reason })
@@ -1216,83 +1519,62 @@ ${hint}` : repairFeedback(detail)
           if (node.kind === 'merge') {
             const source = main.branch ?? ''
             if (!source) return failed('There is no branch to merge. Nothing was changed.')
+            endTurn ??= await this.landings.take(a.projectPath, live.abort.signal)
+            if (!endTurn) {
+              emit({ type: 'node.finished', at: this.now(), runId, nodeId: thisId, attempt, status: 'failed', costUsd: 0, tokens: 0, summary: '', error: 'Cancelled.' })
+              return stopped()
+            }
             const baseTip = await git.tip(a.projectPath, `refs/heads/${base}`)
-            const wt = await git.createDetachedWorktree(a.projectPath, this.deps.worktreeRoot, `${short}-merge`, baseTip)
+            const sourceTip = await git.tip(a.projectPath, source)
+            const afresh = this.settleAfresh.delete(`${a.projectPath}\0${source}`)
+            // The result from a moment ago, with the base having moved under it; or the one an earlier try was paid for.
+            const before = integ as Merged | null
+            const again: Merged | null = before && before.node.id === node.id && before.sourceTip === sourceTip && before.base === base ? before : null
+            const kept: { sha: string; base: string } | null = again ? { sha: again.sha, base: again.baseTip } : node.config.resolveConflicts && !afresh ? await git.keptMerge(a.projectPath, source) : null
+            const wt: git.Worktree = again ? again.wt : await git.createDetachedWorktree(a.projectPath, this.deps.worktreeRoot, `${short}-merge`, kept?.sha ?? baseTip)
             main.worktrees.set('__merge', wt)
+            // What its tests left lying about must not get in the way of another merge.
+            if (again) await git.discardEdits(wt.path)
+            const message: string = node.config.message ?? (kept ? await git.messageOf(a.projectPath, kept.sha) : `Merge branch '${source}' into ${base}`)
 
-            let cost = 0
-            let tokens = 0
+            const cfg = node.config
+            const cap = node.budget?.maxUsd ?? bp.defaultBudget.maxUsd ?? Infinity
+            let used = 0
+            const job = {
+              cwd: wt.path, repo: a.projectPath, base, baseTip, source, sourceTip, message,
+              resolve: cfg.resolveConflicts, prompt: cfg.resolverPrompt, about: cfg.about, forget: afresh,
+              vars: promptVars(view(), main.upstream), minutes: node.budget?.maxMinutes, signal: live.abort.signal,
+              room: (usd: number) => Math.min(roomFor(usd), cap - used),
+              run: async (req: Parameters<Parameters<typeof combine>[0]['run']>[0]) => {
+                const res = await this.deps.adapter.run({ ...req, env: { AGENT_SHIP_NAME: 'Conflict resolver', AGENT_SHIP_ROLE: 'Merge', AGENT_SHIP_TASK: `Combine ${source} with ${base}` } })
+                spent += res.costUsd
+                used += res.costUsd
+                return res
+              }
+            }
+            let made: Combined = { ok: true, how: '', paid: false, costUsd: 0, tokens: 0 }
             let summary = ''
-            const m = await git.mergeNoFf(wt.path, source, node.config.message).catch((err: Error) => err)
-            if (m instanceof Error) return failed(`Could not merge ${source} into ${base}: ${m.message}`)
-            if (m.ok) {
-              summary = `Merged ${source} into a scratch copy of ${base} with no conflicts.`
-            } else {
-              const files = m.conflicts
-              if (!node.config.resolveConflicts) {
-                await git.abortMerge(wt.path)
-                return failed(`${source} conflicts with ${base} in: ${files.join(', ')}. Nothing was changed.`)
+            if (!kept) {
+              made = await combine(job, 'source')
+              if (made.ok) summary = `Merged ${source} into a scratch copy of ${base}. ${made.how}`
+            } else if (kept.base === baseTip) summary = `Used the merge of ${source} into ${base} that was settled last time.`
+            else {
+              const moved = await git.changedBetween(a.projectPath, kept.base, baseTip)
+              made = await combine(job, 'base')
+              if (made.ok) {
+                await git.sealMerge(wt.path, baseTip, sourceTip, message)
+                summary = `${base} had moved on by ${moved.length} file${moved.length === 1 ? '' : 's'}, so the result was brought up to date with it. ${made.how}`
               }
-              const remaining = ceilingUsd - spent
-              if (remaining < MIN_STEP_USD) {
-                await git.abortMerge(wt.path)
-                emit({ type: 'node.finished', at: this.now(), runId, nodeId: node.id, attempt, status: 'failed', costUsd: 0, tokens: 0, summary: '', error: 'No budget left to resolve the conflicts.' })
-                return finish('budget', 'The run has no budget left to resolve merge conflicts.')
-              }
-              const prompt = renderTemplate(node.config.resolverPrompt || RESOLVER_PROMPT, {
-                ...promptVars(view(), main.upstream),
-                branch: source,
-                baseBranch: base,
-                conflicts: files.map((f) => `  - ${f}`).join('\n')
-              })
-              const res = await this.deps.adapter.run({
-                role: 'merge',
-                prompt,
-                cwd: wt.path,
-                sessionId: crypto.randomUUID(),
-                resume: false,
-                model: JUDGING_MODEL,
-                access: 'edit',
-                // The agent may look and stage; it may not commit, push, or switch branches.
-                tools: ['Bash(git add *)', 'Bash(git status *)', 'Bash(git diff *)', 'Bash(git show *)', 'Bash(git log *)'],
-                maxUsd: Math.min(node.budget?.maxUsd ?? bp.defaultBudget.maxUsd ?? remaining, remaining),
-                jsonSchema: '',
-                env: { AGENT_SHIP_NAME: 'Conflict resolver', AGENT_SHIP_ROLE: 'Merge', AGENT_SHIP_TASK: `Resolve ${files.length} conflict(s): ${source} into ${base}` },
-                timeoutMs: (node.budget?.maxMinutes ?? DEFAULT_AGENT_MINUTES) * 60_000,
-                signal: live.abort.signal
-              })
-              spent += res.costUsd
-              cost = res.costUsd
-              tokens = res.tokens
-              if (res.cancelled) {
-                await git.abortMerge(wt.path)
-                emit({ type: 'node.finished', at: this.now(), runId, nodeId: node.id, attempt, status: 'failed', costUsd: cost, tokens, summary: '', error: 'Cancelled.' })
-                return stopped()
-              }
-              if (!res.ok) {
-                await git.abortMerge(wt.path)
-                emit({ type: 'node.finished', at: this.now(), runId, nodeId: node.id, attempt, status: 'failed', costUsd: cost, tokens, summary: '', error: res.error ?? 'The conflict resolver failed.' })
-                return finish(res.budgetExhausted ? 'budget' : 'failed', res.budgetExhausted ? 'The conflict resolver hit its dollar limit. Nothing was changed.' : `The conflict resolver failed: ${res.error ?? 'unknown error'}. Nothing was changed.`)
-              }
-              // Trust, but verify: nothing may be left unresolved or carry markers.
-              const left = await git.unmergedPaths(wt.path)
-              if (left.length > 0 || (await git.hasConflictMarkers(wt.path))) {
-                await git.abortMerge(wt.path)
-                return failed(`The agent could not fully resolve the conflicts${left.length ? ` (still conflicted: ${left.join(', ')})` : ' (conflict markers remain)'}. Nothing was changed.`, cost, tokens)
-              }
-              try {
-                await git.concludeMerge(wt.path)
-              } catch (err) {
-                await git.abortMerge(wt.path)
-                return failed(`Could not finish the merge: ${(err as Error).message}`, cost, tokens)
-              }
-              summary = `Merged ${source} into a scratch copy of ${base}; an agent resolved ${files.length} conflicted file${files.length === 1 ? '' : 's'}: ${files.join(', ')}.`
+            }
+            if (!made.ok) {
+              emit({ type: 'node.finished', at: this.now(), runId, nodeId: thisId, attempt, status: 'failed', costUsd: made.costUsd, tokens: made.tokens, summary: '', error: made.reason })
+              return made.status === 'cancelled' ? stopped() : finish(made.status, made.reason)
             }
 
-            const sha = await git.head(wt.path)
-            integ = { wt, baseTip, sha, base }
+            integ = { wt, baseTip, sha: await git.head(wt.path), base, source, sourceTip, message, node, catchUps: (again?.catchUps ?? 0) + (again ? 1 : 0) }
+            if (made.paid) await keepResult()
             main.cwd = wt.path // later gates test the merged result, not the branch
-            emit({ type: 'node.finished', at: this.now(), runId, nodeId: node.id, attempt, status: 'passed', costUsd: cost, tokens, summary })
+            emit({ type: 'node.finished', at: this.now(), runId, nodeId: thisId, attempt, status: 'passed', costUsd: made.costUsd, tokens: made.tokens, summary })
             node = outEdge(node, 'next')
             continue
           }
@@ -1300,38 +1582,65 @@ ${hint}` : repairFeedback(detail)
           // land: advance the base branch to the merge result that was tested.
           if (!integ) return failed('Nothing to land: a Merge step has to run first.')
           if (integ.base !== base) return failed(`This Land step targets ${base} but the merge was into ${integ.base}.`)
+          const held = integ
           const holder = await git.worktreeHolding(a.projectPath, base)
-          const moved = `${base} ${BASE_MOVED}, so it was left alone. Run it again.`
-          if (holder) {
-            // The branch is checked out somewhere, so it has to move together with its files.
-            //
-            // Case 1, the ordinary one: nothing uncommitted is in the way, so fast-forward.
-            // Case 2 (Commit & land, a session working directly on the base branch): the
-            // uncommitted files in that checkout ARE the work being landed. Only if they
-            // are byte-identical to the tested result may the branch move to it and the
-            // index be re-pointed, which changes no file and loses nothing. This is also
-            // what a fast-forward needs when the session's new files are untracked and
-            // would be "overwritten" by it.
-            const ff = (await git.isClean(holder)) && (await git.fastForward(holder, integ.sha))
-            if (!ff) {
-              if (!(await git.workingTreeMatches(holder, integ.sha))) {
-                // Say what is actually true: did the branch move, or are those files not the work being landed?
-                const nowTip = await git.tip(a.projectPath, `refs/heads/${base}`)
+          const moveBase = (): Promise<boolean> =>
+            // Not while Agent Ship is saving the plan in the same checkout.
+            git.inTurn(a.projectPath, async () => {
+              if (!holder) return git.updateBranch(a.projectPath, base, held.sha, held.baseTip)
+              // The branch is checked out somewhere, so it has to move together with its files.
+              //
+              // Case 1, the ordinary one: a fast-forward. Git allows it with uncommitted edits in that checkout, as
+              // long as they are in files this work does not change, and never touches them.
+              // Case 2 (Commit & land, a session working directly on the base branch): the
+              // uncommitted files in that checkout ARE the work being landed. Only if they
+              // are byte-identical to the tested result may the branch move to it and the
+              // index be re-pointed, which changes no file and loses nothing. This is also
+              // what a fast-forward needs when the session's new files are untracked and
+              // would be "overwritten" by it.
+              if (await git.fastForward(holder, held.sha)) return true
+              if (!(await git.workingTreeMatches(holder, held.sha))) return false
+              if (!(await git.updateBranch(a.projectPath, base, held.sha, held.baseTip))) return false
+              await git.resetIndexToHead(holder)
+              return true
+            })
+          let landed = await moveBase()
+          if (!landed) {
+            const movedOn = async (): Promise<boolean> => (await git.tip(a.projectPath, `refs/heads/${base}`)) !== held.baseTip
+            const inTheWay = async (): Promise<string[]> => {
+              if (!holder) return []
+              const [mine, theirs] = await Promise.all([git.changedBetween(a.projectPath, held.baseTip, held.sha), git.uncommitted(holder)])
+              return mine.filter((f) => theirs.includes(f))
+            }
+            let blocked = await inTheWay()
+            // The plan being written this moment is not somebody's unsaved work: it is committed in a second or two.
+            for (let i = 0; i < 6 && !landed && blocked.length && blocked.every((f) => f.startsWith('planning/')) && !(await movedOn()); i++) {
+              await new Promise((done) => setTimeout(done, 500))
+              landed = await moveBase()
+              if (!landed) blocked = await inTheWay()
+            }
+            if (!landed) {
+              await keepResult()
+              if (!(await movedOn())) {
                 return failed(
-                  nowTip !== integ.baseTip
-                    ? moved
-                    : `${base} is checked out in ${holder} with uncommitted changes that are not the work being landed (you may have edited files while it ran). Commit or stash them, then land again. Nothing was changed.`
+                  blocked.length
+                    ? `You have uncommitted changes to ${blocked.slice(0, 3).join(', ')}${blocked.length > 3 ? ` and ${blocked.length - 3} more` : ''} in ${holder}, and this work changes ${blocked.length === 1 ? 'it' : 'them'} too. Commit or stash them, then try again: the finished merge is kept.`
+                    : `${base} is checked out in ${holder} and git would not move it. Nothing was changed; the finished merge is kept, so try again.`
                 )
               }
-              if (!(await git.updateBranch(a.projectPath, base, integ.sha, integ.baseTip))) return failed(moved)
-              await git.resetIndexToHead(holder)
+              if (held.catchUps >= ROUNDS.landCatchUps) return failed(`${base} ${BASE_MOVED}, ${held.catchUps} times over, so it was left alone. The finished merge is kept: try again.`)
+              emit({ type: 'node.finished', at: this.now(), runId, nodeId: thisId, attempt, status: 'failed', costUsd: 0, tokens: 0, summary: '', error: `${base} ${BASE_MOVED}. Catching up with it.` })
+              node = held.node
+              continue
             }
-          } else if (!(await git.updateBranch(a.projectPath, base, integ.sha, integ.baseTip))) {
-            return failed(moved)
           }
+          await git.dropKeptMerge(a.projectPath, held.source)
+          letOthersLand()
           emit({ type: 'node.finished', at: this.now(), runId, nodeId: node.id, attempt, status: 'passed', costUsd: 0, tokens: 0, summary: `${label}: ${base} is now at ${integ.sha.slice(0, 7)}.` })
           // The base really moved: that is progress, whatever came before.
           if (integ.sha !== integ.baseTip) main.idleRepairs = 0
+          // A loop that comes round again (Autopilot) merges its next work from the start.
+          integ = null
           node = outEdge(node, 'next')
           continue
         }
@@ -1343,12 +1652,17 @@ ${hint}` : repairFeedback(detail)
     } catch (err) {
       finish('failed', `Engine error: ${(err as Error).message}`)
     } finally {
+      letOthersLand()
       // Branches stay; only the scratch directories go.
       try {
         for (const wt of main.worktrees.values()) {
           try {
             // Only branches an agent made keep their work; scratch copies just go.
-            if (!wt.detached) await git.commitAll(wt.path, 'agentship: work in progress at end of run').catch(() => false)
+            if (!wt.detached) {
+              // Half a merge is not work: its markers must never be committed.
+              await git.dropUnfinishedMerge(wt.path)
+              await git.commitAll(wt.path, 'agentship: work in progress at end of run').catch(() => false)
+            }
           } finally {
             await git.removeWorktree(a.projectPath, wt)
           }

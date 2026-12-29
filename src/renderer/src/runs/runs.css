@@ -4,68 +4,52 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 10px 14px 16px;
+  padding: 10px 16px 20px;
 }
 
 .rd-status {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 8px 11px;
-  font-size: 12px;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  font-size: var(--t-body);
   color: var(--text-muted);
-  background: var(--surface-alt);
-  border-left: 4px solid var(--border-strong);
-  border-radius: 8px;
+  background: var(--hover);
+  border-radius: var(--r-lg);
 }
 
 .rd-status strong {
-  font-size: 13px;
+  font-size: var(--t-body);
   color: var(--text);
 }
 
-.rd-status-running {
-  border-left-color: var(--run);
-}
-
 .rd-status-awaiting {
-  border-left-color: var(--needs);
   background: var(--needs-soft);
-}
-
-.rd-status-passed {
-  border-left-color: var(--ok);
-}
-
-.rd-status-failed,
-.rd-status-budget {
-  border-left-color: var(--low);
 }
 
 .rd-reason {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   color: var(--bad-ink);
 }
 
 .rd-note {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--t-caption);
   line-height: 1.45;
   color: var(--text-muted);
 }
 
 .rd-h {
-  margin: 8px 0 0;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  margin: 10px 0 0;
+  font-size: var(--t-small);
   color: var(--text-muted);
 }
 
 .rd-branch {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--t-small);
 }
 
 .rd-approve {
@@ -74,24 +58,23 @@
   gap: 6px;
   padding: 10px 11px;
   background: var(--needs-soft);
-  border: 1px solid var(--needs-border);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
 }
 
 .rd-approve p {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--t-small);
   white-space: pre-wrap;
 }
 
 .rd-approve textarea {
   width: 100%;
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--t-small);
   padding: 6px 8px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   resize: vertical;
 }
 
@@ -108,16 +91,16 @@
 .rd-steps {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   margin: 0;
   padding: 0;
+  overflow: hidden;
+  background: var(--hover);
+  border-radius: var(--r-lg);
   list-style: none;
 }
 
-.rd-step {
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface);
+.rd-step + .rd-step {
+  border-top: 1px solid var(--border);
 }
 
 .rd-step-head {
@@ -125,20 +108,24 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 6px 9px;
+  padding: 11px 14px;
   text-align: left;
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--t-body);
   color: var(--text);
   background: none;
   border: 0;
   cursor: pointer;
 }
 
+.rd-step-head:hover {
+  background: var(--hover);
+}
+
 .rd-glyph {
   width: 16px;
   text-align: center;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .rd-step-passed .rd-glyph {
@@ -163,7 +150,7 @@
 }
 
 .rd-step-meta {
-  font-size: 11px;
+  font-size: var(--t-caption);
   color: var(--text-muted);
 }
 
@@ -173,19 +160,17 @@
   padding: 8px 10px;
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--t-caption);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
-  background: var(--surface-alt);
-  border-top: 1px solid var(--border);
-  border-radius: 0 0 9px 9px;
+  background: var(--track);
 }
 
 .rd-gate-failures {
   margin: 0;
   padding: 6px 10px 6px 24px;
-  font-size: 11px;
+  font-size: var(--t-caption);
   line-height: 1.5;
   color: var(--text);
   background: var(--surface-alt);
@@ -194,7 +179,7 @@
 
 .rd-gate-failures code {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--t-caption);
   color: var(--low);
 }
 
@@ -215,7 +200,7 @@
 .spend-fill {
   height: 100%;
   border-radius: 3px;
-  transition: width 0.4s ease;
+  transition: width 0.4s ease, scale var(--press);
 }
 
 .spend-ok {
@@ -231,8 +216,8 @@
 }
 
 .spend-text {
-  font-size: 11.5px;
-  font-weight: 700;
+  font-size: var(--t-small);
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -272,12 +257,12 @@
   gap: 5px;
   padding: 3px 9px 3px 4px;
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: var(--t-small);
   color: var(--text-muted);
   white-space: nowrap;
-  background: var(--surface);
-  border: 1.5px solid var(--border-strong);
-  border-radius: 999px;
+  background: var(--track);
+  border: 1.5px solid transparent;
+  border-radius: var(--r-full);
 }
 
 button.mf-pill {
@@ -299,7 +284,7 @@ button.mf-pill {
 }
 
 .mf-compact .mf-pill {
-  font-size: 10.5px;
+  font-size: var(--t-caption);
   padding: 2px 7px 2px 3px;
 }
 
@@ -309,8 +294,8 @@ button.mf-pill {
   justify-content: center;
   width: 16px;
   height: 16px;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--t-caption);
+  font-weight: 600;
   color: var(--on-fill);
   background: var(--border-strong);
   border-radius: 50%;
@@ -364,8 +349,8 @@ button.mf-pill {
 }
 
 .mf-retry {
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--t-caption);
+  font-weight: 600;
   color: var(--low);
 }
 
@@ -393,9 +378,8 @@ button.mf-pill {
   column-gap: 8px;
   align-items: center;
   padding: 8px 10px;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  background: var(--hover);
+  border-radius: var(--r-md);
   cursor: help;
 }
 
@@ -406,14 +390,14 @@ button.mf-pill {
 
 .rdlg-step b {
   overflow: hidden;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .rdlg-step span {
   overflow: hidden;
-  font-size: 11.5px;
+  font-size: var(--t-small);
   color: var(--text-muted);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -432,7 +416,7 @@ button.mf-pill {
   align-items: center;
   gap: 6px;
   margin: 0 0 12px;
-  font-size: 12px;
+  font-size: var(--t-small);
   color: var(--ok-ink);
 }
 
@@ -442,7 +426,7 @@ button.mf-pill {
 
 .rdlg-safe code {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--t-small);
 }
 
 /* The spending limit, in one line; what it means is on hover. */
@@ -451,7 +435,7 @@ button.mf-pill {
   align-items: center;
   gap: 6px;
   margin: 2px 0 4px;
-  font-size: 13px;
+  font-size: var(--t-body);
   color: var(--text-muted);
   cursor: help;
 }
@@ -471,14 +455,13 @@ button.mf-pill {
   font: inherit;
   color: var(--text);
   background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 7px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
 }
 
 .rdlg-limit input:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--run) 45%, transparent);
 }
 
 .rdlg .modal-field .cmp {
@@ -491,34 +474,34 @@ button.mf-pill {
   margin-bottom: 12px;
   padding: 10px 12px;
   background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
 }
 
 .rdlg-plan h4 {
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: var(--t-small);
 }
 
 .rdlg-plan code {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--t-small);
   background: var(--surface);
   padding: 0 4px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
 }
 
 .rdlg-plan ul,
 .rdlg-reasons {
   margin: 0;
   padding-left: 18px;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   line-height: 1.55;
 }
 
 .rd-error {
   flex-basis: 100%;
-  font-size: 12px;
+  font-size: var(--t-small);
   line-height: 1.4;
   color: var(--low);
 }

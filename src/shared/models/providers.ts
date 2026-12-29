@@ -16,6 +16,8 @@ export interface ProviderInfo {
   cli: string
   /** How to install it, shown when it is missing. */
   install: string
+  /** How to bring it up to date, run in a terminal for the person. */
+  update: string
   /** How to sign in, run in a terminal for the person (it opens the company's own sign-in page). */
   signIn: string
   /** False while Agent Ship cannot drive it yet: listed, so people see what is coming. */

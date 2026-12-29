@@ -61,6 +61,9 @@ export interface GoalRow {
   underFoundation?: boolean
 }
 
+/** Only the person can move it on: built taste to judge, or a check that failed with no fix on its way. */
+export const isYourCall = (r: GoalRow): boolean => r.proof === 'judge' || (r.proof === 'failed' && !r.chips.some((c) => !c.via && c.stage !== 'landed'))
+
 export interface GoalBoardModel {
   rows: GoalRow[]
   /** Goals still wanted (not dropped). */
@@ -105,7 +108,7 @@ function taskChip(t: PlanTask, tr: TaskRun | undefined, item: WorkItem | undefin
   else if (status === 'landing' || item?.lane === 'ready') stage = 'ready'
   else if (status === 'running' || item?.lane === 'running') stage = 'building'
   // Hands-on: built and reviewed, waiting for the person to land it.
-  const needsYou = stage !== 'landed' && (item?.lane === 'needs' || status === 'attention' || status === 'failed' || Boolean(tr?.waitsForYou))
+  const needsYou = stage !== 'landed' && (item?.lane === 'needs' || status === 'failed' || Boolean(tr?.waitsForYou))
   const reason = needsYou ? (item?.reasons[0] ?? tr?.reason) : status === 'blocked' ? tr?.reason : undefined
   return { key: `task:${t.key}`, taskId: t.id, title: t.title, stage, needsYou, ...(reason ? { reason } : {}), ...(item ? { item } : {}) }
 }

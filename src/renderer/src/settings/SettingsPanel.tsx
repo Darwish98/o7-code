@@ -41,9 +41,7 @@ export function SettingsPanel({ initial = 'models', onClose, onOpenPlaybooks }: 
     <div className="modal" role="dialog" aria-modal="true" aria-label="Settings" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal-box set">
         <nav className="set-nav" aria-label="Settings">
-          <h3>
-            <Icon name="gear" size={16} /> Settings
-          </h3>
+          <h3>Settings</h3>
           {TABS.map((t) => (
             <button key={t.id} type="button" className={`set-tab${tab === t.id ? ' set-tab-on' : ''}`} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
               <Icon name={t.icon} size={15} />

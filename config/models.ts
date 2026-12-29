@@ -2,7 +2,8 @@
 //
 // When a new model comes out:
 // - Claude: Agent Ship asks Claude Code for a tier by alias (`--model opus`), and Claude Code runs that tier's
-//   latest model, so a new Opus needs nothing here unless its context window differs (`contextWindow`).
+//   latest model it knows. Add the new model to `newest`, with the first Claude Code that runs it, so Settings,
+//   Models can say when an old Claude Code holds it back; and its context window if that differs.
 // - OpenAI: Codex lists the models an account may use; Agent Ship picks among them by family (`openai.rungs`).
 //   A new family needs a rung; a new model of a known family needs only its price (`openai.prices`).
 // Which model each step gets is in router.ts; what a plan is expected to cost, in estimate.ts.
@@ -15,6 +16,16 @@ export const CLAUDE = {
   tiers: ['haiku', 'sonnet', 'opus'] as const,
   /** As a person sees each tier: "Opus · high". */
   names: { haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' },
+  /**
+   * The newest model of each tier, and the first Claude Code whose alias runs it (code.claude.com/docs/en/model-config).
+   * An older Claude Code quietly runs an older model; Settings, Models says so and offers the update. `since: ''`: the
+   * docs do not say which, so it is never called held back.
+   */
+  newest: {
+    haiku: { name: 'Haiku 5.5', since: '' },
+    sonnet: { name: 'Sonnet 5.6', since: '2.1.354' },
+    opus: { name: 'Opus 5.6', since: '2.1.354' }
+  },
   /** Tried in order when a tier is overloaded or not on the person's plan. */
   fallback: { haiku: ['sonnet'], sonnet: [], opus: ['sonnet'] },
   /** Tiers Agent Ship no longer offers, and the one a saved flow or learned floor that named them gets instead. */
@@ -26,6 +37,8 @@ export const CLAUDE = {
   contextWindow: {
     'claude-opus-5': 1_000_000,
     'claude-sonnet-5': 1_000_000,
+    'claude-haiku-5': 1_000_000,
+    'claude-fable-5': 1_000_000,
     'claude-haiku-4-5': 200_000
   } as Record<string, number>,
   /** For a model not listed above. */
@@ -37,10 +50,15 @@ export const CLAUDE = {
  * overkill. Claude tiers; on Codex they become a rung of its ladder like any other.
  */
 export const FIXED_MODELS = {
-  /** The tournament judge and the conflict resolver: they read and judge. */
+  /** The tournament judge: it reads and judges. */
   judge: 'sonnet',
+  /** Settling merge conflicts, and the ones the first agent could not settle. */
+  resolver: 'sonnet',
+  resolverStuck: 'opus',
   /** Shipped playbooks' steps that only read and judge: their planner and reviewer, and agent gates. */
   reader: 'sonnet',
+  /** Deciding which of the agents at work must hear what, while they build. */
+  orchestrator: 'sonnet',
   /** Working out which plan tasks depend on which. */
   dependencies: 'haiku',
   /** The one-word call that checks Claude Code is signed in. */
@@ -82,9 +100,11 @@ export const OPENAI = {
    * so a specific model comes before its family.
    */
   prices: [
-    { match: /astra/i, name: 'Astra', price: { input: 8, cached: 0.4, output: 40 } }, // GPT-6.2 Astra
+    { match: /^gpt-6-astra\b/i, name: 'GPT-6 Astra', price: { input: 10, cached: 1, output: 50 } }, // 250 / 25 / 1,250 credits
+    { match: /astra/i, name: 'Astra', price: { input: 8, cached: 0.4, output: 40 } }, // GPT-6.3 and 6.2 Astra: 200 / 10 / 1,000 credits
     { match: /^gpt-6-sol\b/i, name: 'GPT-6 Sol', price: { input: 2, cached: 0.2, output: 10 } }, // 50 / 5 / 250 credits
     { match: /sol/i, name: 'Sol', price: { input: 2, cached: 0.1, output: 10 } }, // GPT-6.2 Sol
+    { match: /^gpt-6\.1-terra\b/i, name: 'GPT-6.1 Terra', price: { input: 1, cached: 0.05, output: 5 } }, // 25 / 1.25 / 125 credits
     { match: /terra/i, name: 'Terra', price: { input: 2, cached: 0.2, output: 12 } }, // GPT-5.6 Terra: 50 / 5 / 300 credits
     { match: /^gpt-5\.6-luna\b/i, name: 'GPT-5.6 Luna', price: { input: 0.2, cached: 0.02, output: 1.2 } }, // 5 / 0.5 / 30 credits
     { match: /luna/i, name: 'Luna', price: { input: 0.1, cached: 0.01, output: 0.5 } } // GPT-6 Luna: 2.5 / 0.25 / 12.5 credits

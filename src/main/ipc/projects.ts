@@ -37,12 +37,12 @@ export function registerProjects(ctx: AppContext): void {
       }
     }
     if (real(folder) !== real(picked0) && !picked) {
-      void dialog.showMessageBox(ctx.mainWindow, { type: 'info', message: `Added ${path.basename(folder)}`, detail: `${path.basename(picked0)} is a folder inside the ${path.basename(folder)} repository, so the whole repository was added: ${folder}` })
+      ctx.send('app-say', { title: `Added ${path.basename(folder)}`, body: `${path.basename(picked0)} is a folder inside the ${path.basename(folder)} repository, so the whole repository was added: ${folder}` })
     }
     // A folder with no git becomes a repository, so a new idea can start from an empty directory.
     const made = await initRepo(folder)
     if (!made.ok) {
-      void dialog.showMessageBox(ctx.mainWindow, { type: 'warning', message: 'Could not set this folder up', detail: made.error })
+      ctx.send('app-say', { title: 'Could not set this folder up', body: made.error })
       return shipyard.loadProjects(userDataDir())
     }
     return shipyard.addProject(userDataDir(), folder)

@@ -9,7 +9,7 @@ const TEXT = `- [ ] 1. **Notebook.** A ruled page.
   - Done when: a done task is struck through.
   - Needs: 1
 `
-const OPTS = { projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local' as const, parallel: 2, limitUsd: 10 }
+const OPTS = { projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 10 }
 const run = (): PlanRunState => initialRun(parsePlan(TEXT), OPTS, 1)
 const shipped = (r: PlanRunState): PlanRunState => ({ ...r, tasks: r.tasks.map((t) => ({ ...t, status: 'landed' as const })) })
 

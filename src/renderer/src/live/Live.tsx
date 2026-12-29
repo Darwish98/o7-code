@@ -21,7 +21,7 @@ interface Entry extends LiveSubject {
 }
 
 /**
- * The Live tab: every agent at work on this machine, and one of them up close.
+ * The Agents screen: every agent at work on this machine, and one of them up close.
  * Ad-hoc sessions and the engine's own steps (a playbook's builder, Autopilot)
  * are listed the same way, because both can be watched and steered the same way.
  */
@@ -101,7 +101,7 @@ export function Live({ active }: { active: boolean }): JSX.Element {
   return (
     <div className="lv">
       <header className="lv-top">
-        <h1>Watch</h1>
+        <h1>Agents</h1>
         <span className="lv-count">
           <span className="fl-lane-dot fl-lane-dot-running" /> {working} working
         </span>

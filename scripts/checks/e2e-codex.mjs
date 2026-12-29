@@ -94,7 +94,7 @@ try {
     })
   for (let i = 0; i < 40 && !(await evalJs('Boolean(window.agentShip)')); i++) await sleep(250)
 
-  const started = await evalJs(`window.agentShip.startPlanRun({ projectId: 'p1', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 5, quality: 'fast' })`)
+  const started = await evalJs(`window.agentShip.startPlanRun({ projectId: 'p1', base: 'main', test: 'npm test', parallel: 1, limitUsd: 5, quality: 'fast' })`)
   check(started?.ok === true, `the plan run started (${started?.ok ? 'ok' : started?.error})`)
   const t0 = Date.now()
   let last = ''

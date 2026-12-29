@@ -96,3 +96,21 @@ describe('merging notes every task adds to', () => {
     await git.abortMerge(repo)
   })
 })
+
+describe('many agents starting at the same moment', () => {
+  // Git reads every copy's records while it makes a new one, and fails on a record another git is still writing.
+  it('get their copies one after another', async () => {
+    const said = path.join(root, 'said.txt').replace(/\\/g, '/')
+    fs.writeFileSync(path.join(repo, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\necho in >> "${said}"\nsleep 0.3\necho out >> "${said}"\n`, { mode: 0o755 })
+    const at = path.join(root, 'wt')
+    const made = await Promise.all([0, 1, 2, 3].map((i) => (i % 2 ? git.createWorktree(repo, at, `c${i}`, 'main') : git.createDetachedWorktree(repo, at, `c${i}`, 'main'))))
+    expect(made.every((w) => fs.existsSync(path.join(w.path, 'a.txt')))).toBe(true)
+    expect(fs.readFileSync(said, 'utf8').trim().split(/\s+/).join(' ')).toBe('in out in out in out in out')
+  }, 30_000)
+
+  it('one that fails does not hold up the next', async () => {
+    const at = path.join(root, 'wt')
+    const [bad, good] = await Promise.allSettled([git.createWorktree(repo, at, 'bad', 'no-such-branch'), git.createWorktree(repo, at, 'good', 'main')])
+    expect([bad.status, good.status]).toEqual(['rejected', 'fulfilled'])
+  })
+})

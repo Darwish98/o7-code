@@ -38,7 +38,7 @@ export interface Seed {
   /** Working copies and branches that copies of an unfinished parallel section
    *  made. The section runs again from its start, so resuming clears these first. */
   abandoned: { path: string; branch: string }[]
-  /** The agent step that was cut off mid-way (a time limit, the app closing), and its session: continued, not begun again. */
+  /** The agent step that was cut off mid-way (a time or spending limit, the app closing), and its session: continued, not begun again. */
   cutOff?: { nodeId: string; id: string; cwd: string }
 }
 
@@ -147,7 +147,12 @@ export function planResume(events: readonly RunEvent[], bp: Blueprint, projectPa
       last = { kind: 'agent', node, passed: e.status === 'passed' }
     } else if (e.type === 'gate.result') {
       if (inCopy) continue
-      if (!e.pass) seed.fails.set(e.nodeId, (seed.fails.get(e.nodeId) ?? 0) + 1)
+      // The judge never said: it is asked again, and nothing went wrong.
+      if (e.uncounted === 'no-answer') {
+        last = { kind: 'started', node }
+        continue
+      }
+      if (!e.pass && !e.uncounted) seed.fails.set(e.nodeId, (seed.fails.get(e.nodeId) ?? 0) + 1)
       // Same derivation the engine used when it built the original repair
       // prompt (see runner.ts): a pure function of the stored detail, so a
       // resumed run repeats it exactly rather than needing its own copy.

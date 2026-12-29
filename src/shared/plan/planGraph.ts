@@ -7,7 +7,11 @@
 //         Done when: `npm test` passes with a test for a bad password.
 //         In the app: a wrong password shows a clear message under the field.
 //         Kind: ui · Size: S
+//         Area: sign-in
 //         Needs: 1, 2
+//
+// `Needs:` is what a task builds on. `Area:` is the part of the app it changes: two tasks in one area take turns,
+// so they never edit the same files at once, but neither holds the other up when it fails.
 
 export interface PlanTask {
   /** The item's number in the file, as text. Stable: edits never renumber. */
@@ -33,6 +37,8 @@ export interface PlanTask {
   covers?: string[]
   /** The assumptions (A1, A2 …) this item depends on, from its `Rests on:` line: flipping one of them changes it. */
   restsOn?: string[]
+  /** The parts of the app it changes, from its `Area:` line, lower-cased. `all` is every part. */
+  area?: string[]
   /** Lines of the file this item occupies: [start, end). */
   start: number
   end: number
@@ -45,6 +51,7 @@ const NEEDS_LINE = /^\s*Needs:\s*(.*)$/i
 const DONE_WHEN_LINE = /^\s*Done when:\s*(.*)$/i
 const IN_APP_LINE = /^\s*In the app:\s*(.*)$/i
 const COVERS_LINE = /^\s*Covers:\s*(.*)$/i
+const AREA_LINE = /^\s*Area:\s*(.*)$/i
 const RESTS_ON_LINE = /^\s*Rests on:\s*(.*)$/i
 /** `Kind:` and `Size:` may share a line ("Kind: ui · Size: M") or have one each. */
 const KIND = /\bKind:\s*([A-Za-z]+)/i
@@ -69,6 +76,15 @@ function parseNeeds(raw: string): string[] {
 export function parseRefs(raw: string, letters: string): string[] {
   if (/^(none|nothing|-|n\/a)?\.?$/i.test(raw.trim())) return []
   return [...new Set((raw.match(new RegExp(`\\b[${letters}]\\d+\\b`, 'gi')) ?? []).map((r) => r.toUpperCase()))]
+}
+
+/** "Map, station panel": the parts an `Area:` line names. */
+const parseAreas = (raw: string): string[] => (/^(none|nothing|-|n\/a)?\.?$/i.test(raw.trim()) ? [] : [...new Set(raw.split(/[,;·]|\band\b/i).map((a) => taskKey(a)).filter(Boolean))])
+
+/** Whether two tasks change the same part of the app. Ones that do not say are free of each other. */
+export const sharesArea = (a: Pick<PlanTask, 'area'>, b: Pick<PlanTask, 'area'>): boolean => {
+  const [x, y] = [a.area ?? [], b.area ?? []]
+  return x.length > 0 && y.length > 0 && (x.includes('all') || y.includes('all') || x.some((p) => y.includes(p)))
 }
 
 function splitTitle(rest: string): { title: string; detail: string } {
@@ -113,10 +129,12 @@ export function parsePlan(text: string): PlanTask[] {
     const inApp = IN_APP_LINE.exec(line)
     const covers = COVERS_LINE.exec(line)
     const restsOn = RESTS_ON_LINE.exec(line)
+    const area = AREA_LINE.exec(line)
     const t = current as PlanTask
     if (needs) t.needs = parseNeeds(needs[1])
     else if (covers) t.covers = parseRefs(covers[1], 'MD')
     else if (restsOn) t.restsOn = parseRefs(restsOn[1], 'A')
+    else if (area) t.area = parseAreas(area[1])
     else if (doneWhen) t.doneWhen = doneWhen[1].trim()
     else if (inApp) t.inApp = inApp[1].trim()
     else if (LABEL_LINE.test(line)) {
@@ -185,6 +203,50 @@ export function analyzeGraph(tasks: readonly PlanTask[]): PlanGraph {
   return { layer, unknown, cycle }
 }
 
+/**
+ * Whose turn comes before each task's: the tasks earlier in the plan that change the same part of the app, where its
+ * needs do not already put it after them. An order to build in, not a dependency. Only the nearest are named.
+ */
+export function turnsOf(tasks: readonly PlanTask[]): Record<string, string[]> {
+  const after = new Map(tasks.map((t) => [t.id, [...(t.needs ?? [])]]))
+  const reaches = (from: string, to: string, seen = new Set<string>()): boolean =>
+    from === to || (!seen.has(from) && (seen.add(from), (after.get(from) ?? []).some((n) => reaches(n, to, seen))))
+  const turns: Record<string, string[]> = {}
+  tasks.forEach((t, i) => {
+    turns[t.id] = []
+    for (let j = i - 1; j >= 0; j--) {
+      const before = tasks[j]
+      if (!sharesArea(before, t) || reaches(t.id, before.id) || reaches(before.id, t.id)) continue
+      turns[t.id].push(before.id)
+      after.get(t.id)!.push(before.id)
+    }
+    turns[t.id] = turns[t.id].filter((id) => !turns[t.id].some((o) => o !== id && reaches(o, id)))
+  })
+  return turns
+}
+
+/** How a fix names the task it changes: "Task 5 built ...". */
+const CHANGES = /\bTask (\d+) built\b/
+
+/**
+ * What a task added after planning grew out of, for the ones whose `Needs:` says none: a changed choice names the task
+ * that made it, a fix follows the last task of its goal, and anything else the plan's first task. Only for drawing: a
+ * planner's own first tasks (they say which `Area:` they change) really do start side by side, and are left alone.
+ */
+export function followsOf(tasks: readonly PlanTask[]): Record<string, string> {
+  const planned = tasks.some((t) => t.area?.length)
+  const out: Record<string, string> = {}
+  tasks.forEach((t, i) => {
+    if (!i || t.needs === null || t.needs.length) return
+    const before = tasks.slice(0, i)
+    const named = CHANGES.exec(t.detail)?.[1]
+    if (!named && !t.polishRound && !(planned && !t.area?.length)) return
+    const from = before.find((b) => b.id === named) ?? before.filter((b) => b.covers?.some((c) => t.covers?.includes(c))).at(-1) ?? before[0]
+    out[t.id] = from.id
+  })
+  return out
+}
+
 /** A plan nobody has given dependencies: run in file order, the safe reading of a list. */
 export function sequentialNeeds(tasks: readonly PlanTask[]): Record<string, string[]> {
   const out: Record<string, string[]> = {}
@@ -230,6 +292,7 @@ export interface TaskEdit {
   title?: string
   doneWhen?: string
   needs?: string[]
+  area?: string[]
 }
 
 function setDetailLine(block: string[], pattern: RegExp, line: string | null): string[] {
@@ -278,18 +341,35 @@ export function editTask(text: string, id: string, edit: TaskEdit): string {
     if (m) block[0] = `${m[1]}- [${m[2]}] ${t.id}. **${edit.title.trim()}.**${t.detail ? ` ${t.detail}` : ''}`
   }
   if (edit.doneWhen !== undefined) block = setDetailLine(block, DONE_WHEN_LINE, edit.doneWhen.trim() ? `${DETAIL_INDENT}Done when: ${edit.doneWhen.trim()}` : null)
+  if (edit.area?.length) block = setDetailLine(block, AREA_LINE, `${DETAIL_INDENT}Area: ${edit.area.join(', ')}`)
   if (edit.needs !== undefined) block = setDetailLine(block, NEEDS_LINE, `${DETAIL_INDENT}Needs: ${edit.needs.length ? edit.needs.join(', ') : 'none'}`)
   lines.splice(t.start, t.end - t.start, ...block)
   return lines.join(eol)
 }
 
-/** Writes dependencies for the items that do not have them yet. What a person wrote stays. */
-export function applyNeeds(text: string, needs: Readonly<Record<string, readonly string[]>>): string {
+/** Writes dependencies for the items that do not have them yet. What a person wrote stays, unless the whole order was
+ *  asked for `again`: then every task still to build gets its new one. */
+export function applyNeeds(text: string, needs: Readonly<Record<string, readonly string[]>>, areas: Readonly<Record<string, readonly string[]>> = {}, again = false): string {
   let out = text
   for (const t of parsePlan(text)) {
-    if (t.needs === null && needs[t.id]) out = editTask(out, t.id, { needs: [...needs[t.id]] })
+    if ((again ? !t.done : t.needs === null) && needs[t.id]) out = editTask(out, t.id, { needs: [...needs[t.id]], ...(areas[t.id] ? { area: [...areas[t.id]] } : {}) })
   }
   return out
+}
+
+/** How many steps the plan takes when everything that can be built side by side is. */
+export function stepsOf(tasks: readonly PlanTask[]): number {
+  const turns = turnsOf(tasks)
+  return Math.max(0, ...Object.values(analyzeGraph(tasks.map((t) => ({ ...t, needs: [...(t.needs ?? []), ...turns[t.id]] }))).layer)) + (tasks.length ? 1 : 0)
+}
+
+/**
+ * Whether the plan is one long queue nobody meant: four tasks or more, each waiting for the one before, and none saying
+ * which part of the app it changes. Plans from before areas look like this, since sharing a file was written as a need.
+ */
+export function isQueue(tasks: readonly PlanTask[]): boolean {
+  const open = tasks.filter((t) => !t.done)
+  return open.length >= 4 && open.every((t) => !t.area) && tasks.every((t) => t.needs !== null) && !analyzeGraph(tasks).cycle && stepsOf(open.map((t) => ({ ...t, needs: (t.needs ?? []).filter((n) => open.some((o) => o.id === n)) }))) === open.length
 }
 
 /** What else a new item may carry, beyond its title, "Done when" and needs. */

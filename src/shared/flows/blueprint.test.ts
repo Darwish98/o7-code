@@ -197,11 +197,13 @@ describe('shipped prompts', () => {
     const text = renderTemplate(node.config.resolverPrompt, {
       branch: 'feat/a',
       baseBranch: 'main',
-      conflicts: '  - src/a.ts\n  - src/b.ts'
+      conflicts: '  - src/a.ts\n  - src/b.ts',
+      theirs: 'Adds search',
+      ours: 'Renamed the store'
     })
-    expect(text).toContain('merge of "feat/a" into "main"')
+    expect(text).toMatch(/merge of\s+"feat\/a" into "main"/)
     expect(text).toContain('  - src/a.ts\n  - src/b.ts')
-    expect(text).toMatch(/Do NOT commit/)
+    expect(text).toMatch(/Do NOT run the whole test suite, commit, push/)
     expect(text).not.toMatch(/\{\{/)
   })
 

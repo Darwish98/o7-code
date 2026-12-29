@@ -7,6 +7,8 @@ import { registerPlan } from './plan'
 import { registerPlanRun } from './planRun'
 import { registerInterview } from './interview'
 import { registerPreview } from './preview'
+import { registerLaunch } from './launch'
+import { registerFilm } from './film'
 import { registerLive } from './live'
 import { registerAccounts } from './accounts'
 import { registerVoice } from './voice'
@@ -22,6 +24,8 @@ export function registerIpc(ctx: AppContext): void {
   registerPlanRun(ctx)
   registerInterview(ctx)
   registerPreview(ctx)
+  registerLaunch(ctx)
+  registerFilm(ctx)
   registerLive(ctx)
   registerAccounts(ctx)
   registerVoice(ctx)

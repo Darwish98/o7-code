@@ -1,6 +1,6 @@
 import { useState, type JSX } from 'react'
 import { Icon } from '../components/Icon'
-import { assumptionKnob, guessesOf, settleKey, type AssumptionChange } from '../../../shared/plan/interview'
+import { assumptionKnob, guessesOf, type AssumptionChange } from '../../../shared/plan/interview'
 
 /** A change the person has lined up, not sent yet: another option, or their own words. */
 type Staged = { option: string } | { text: string }
@@ -23,7 +23,6 @@ export function AssumptionList({
 }): JSX.Element {
   const [staged, setStaged] = useState<Record<string, Staged>>({})
   const [writing, setWriting] = useState<{ assumption: string; text: string } | null>(null)
-  const mine = new Set(settled)
   const guesses = guessesOf(assumptions, settled)
   const lined = Object.entries(staged).filter(([a]) => assumptions.includes(a))
   const unstaged = guesses.filter((a) => !(a in staged))
@@ -59,7 +58,7 @@ export function AssumptionList({
       <ul className="iv-as-list">
         {assumptions.map((a) => {
           const knob = assumptionKnob(a)
-          const isMine = mine.has(settleKey(a))
+          const isMine = !guesses.includes(a)
           const s = staged[a]
           return (
             <li key={a} className={`iv-as-row${isMine ? ' iv-as-mine' : ''}${s ? ' iv-as-staged' : ''}`}>

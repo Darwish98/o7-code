@@ -64,7 +64,14 @@ export type RunEvent =
       /** What an agent gate's judge cost. Older logs do not have it. */
       costUsd?: number
       tokens?: number
+      /**
+       * Not a verdict on the work, so it is not counted as a failed try. `catch-up`: the base branch had moved on, and
+       * the builder settles what conflicts. `no-answer`: the judge ran out of money before it said.
+       */
+      uncounted?: 'catch-up' | 'no-answer'
     })
+  /** The most the run may spend changed: the person moved it, or the plan gave it more. */
+  | (Base & { type: 'run.limit'; ceilingUsd: number })
   | (Base & { type: 'run.finished'; status: Exclude<RunStatus, 'running' | 'awaiting'>; reason: string; branch?: string })
   /** An interrupted run picked up again. Reopens the run; spend carries over. */
   | (Base & { type: 'run.resumed' })
@@ -208,7 +215,8 @@ export function foldRun(events: readonly RunEvent[]): RunView | null {
       case 'gate.result': {
         const n = view.nodes[e.nodeId]
         if (!n) break
-        n.state = bump(e.nodeId, -1) > 0 ? 'running' : e.pass ? 'passed' : 'failed'
+        const state: NodeState = e.pass ? 'passed' : e.uncounted ? 'idle' : 'failed'
+        n.state = bump(e.nodeId, -1) > 0 ? 'running' : state
         n.attempts = Math.max(n.attempts, e.attempt)
         n.detail = e.detail
         view.currentNodeId = e.nodeId
@@ -220,8 +228,8 @@ export function foldRun(events: readonly RunEvent[]): RunView | null {
         view.spentUsd += cost
         view.tokens += tokens
         const step = stepFor(e.nodeId, e.attempt)
-        if (step) Object.assign(step, { state: e.pass ? 'passed' : 'failed', endedAt: e.at, detail: e.detail, costUsd: cost, tokens })
-        else view.steps.push({ nodeId: e.nodeId, attempt: e.attempt, state: e.pass ? 'passed' : 'failed', startedAt: e.at, endedAt: e.at, costUsd: cost, tokens, detail: e.detail })
+        if (step) Object.assign(step, { state, endedAt: e.at, detail: e.detail, costUsd: cost, tokens })
+        else view.steps.push({ nodeId: e.nodeId, attempt: e.attempt, state, startedAt: e.at, endedAt: e.at, costUsd: cost, tokens, detail: e.detail })
         break
       }
       case 'run.finished':
@@ -235,6 +243,9 @@ export function foldRun(events: readonly RunEvent[]): RunView | null {
         for (const n of Object.values(view.nodes)) if (n.state === 'running' || n.state === 'awaiting') n.state = 'failed'
         for (const s of view.steps) if (s.state === 'running' || s.state === 'awaiting') { s.state = 'failed'; s.endedAt = e.at }
         break
+      case 'run.limit':
+        view.ceilingUsd = e.ceilingUsd
+        break
       case 'run.resumed':
         view.status = 'running'
         view.reason = ''
@@ -247,8 +258,9 @@ export function foldRun(events: readonly RunEvent[]): RunView | null {
   return view
 }
 
-/** Only an interrupted run can be resumed: a failed or budget-stopped one
- *  would fail again the same way, and a cancelled one was the user's choice. */
+/** An interrupted run picks up by itself. One that ran out of money picks up too, once it is given more
+ *  (`RunEngine.resume` with a higher limit). A failed one would fail again the same way, and a cancelled
+ *  one was the user's choice. */
 export const isResumable = (s: RunStatus): boolean => s === 'interrupted'
 
 /** Values later prompts can reference, built from what has run so far. */

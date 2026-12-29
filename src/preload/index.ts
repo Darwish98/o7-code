@@ -1,14 +1,17 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { RunEvent } from '../shared/flows/runs'
 import type { AssumptionChange, InterviewState, PackageFile } from '../shared/plan/interview'
-import type { PlanRunState } from '../shared/plan/planRun'
+import type { PlanRunState, StartPlanRun } from '../shared/plan/planRun'
 import type { CodexUsage, PlanUsage, UsageWait } from '../shared/models/usageLimit'
 import type { ControlAction, MindView, SessionControlState } from '../shared/live/mind'
 import type { Blueprint } from '../shared/flows/schema'
+import type { CliNews } from '../shared/models/cliNews'
 import type { ModelSettings, ProviderId } from '../shared/models/providers'
 import type { UpdateState } from '../shared/release'
 import type { Overrides } from '../shared/configEdit'
 import type { PrivacySettings } from '../shared/privacy'
+import type { Kind, StudioAsk, StudioState } from '../shared/film/film'
+import type { LaunchFacts } from '../shared/launch'
 
 /** Signing in to Claude: whether the app needs it, and a sign-in under way (main/accounts/signin.ts). */
 export interface SignInState {
@@ -235,7 +238,6 @@ const api = {
     ipcRenderer.invoke('land:openPr', { projectId, branch, base, title, body }),
   /** Branches that have a pull request opened from Agent Ship. */
   listPrs: (): Promise<{ projectId: string; branch: string; url: string; number: number | null; at: number }[]> => ipcRenderer.invoke('prs:list'),
-  runDefaults: (projectId: string): Promise<{ base: string; test: string; testSource: string } | null> => ipcRenderer.invoke('runs:defaults', projectId),
   /** Whether the project already has a plan file for Autopilot to read. */
   checkPlan: (projectId: string): Promise<{ exists: boolean; file: string | null }> => ipcRenderer.invoke('plan:check', projectId),
   /** Saves plan text a person pasted themselves. */
@@ -245,12 +247,28 @@ const api = {
   generatePlan: (projectId: string, idea: string): Promise<StartRunResult> => ipcRenderer.invoke('runs:plan', { projectId, idea }),
   /** Whether a folder is a repository yet, whether it has anything in it, and its plan file. */
   projectState: (projectId: string): Promise<{ inRepo: boolean; hasCommit: boolean; empty: boolean; plan: string | null } | null> => ipcRenderer.invoke('project:state', projectId),
+  /** The Launch screen: how the project looks to a stranger, read from its files. Runs nothing. */
+  launchLook: (projectId: string): Promise<LaunchFacts | null> => ipcRenderer.invoke('launch:look', projectId),
+  /** The demo video and the picture to share: an agent designs each, Agent Ship films or photographs it. `studioMake` uses some of the person's usage. */
+  studioState: (kind: Kind, projectId: string): Promise<StudioState | null> => ipcRenderer.invoke('studio:state', kind, projectId),
+  studioMake: (ask: StudioAsk): Promise<boolean> => ipcRenderer.invoke('studio:make', ask),
+  studioStop: (kind: Kind, projectId: string): Promise<void> => ipcRenderer.invoke('studio:stop', kind, projectId),
+  studioUndo: (kind: Kind, projectId: string): Promise<boolean> => ipcRenderer.invoke('studio:undo', kind, projectId),
+  studioBytes: (kind: Kind, projectId: string): Promise<Uint8Array<ArrayBuffer> | null> => ipcRenderer.invoke('studio:bytes', kind, projectId),
+  /** Asks where to save it. '' when the person changed their mind, else the file. */
+  studioSave: (kind: Kind, projectId: string, name: string): Promise<string> => ipcRenderer.invoke('studio:save', kind, { projectId, name }),
+  onStudioState: (cb: (s: StudioState) => void): (() => void) => {
+    const listener = (_e: unknown, s: StudioState): void => cb(s)
+    ipcRenderer.on('studio-state', listener)
+    return () => ipcRenderer.removeListener('studio-state', listener)
+  },
   readPlan: (projectId: string): Promise<{ file: string; text: string } | null> => ipcRenderer.invoke('plan:read', projectId),
   writePlan: (projectId: string, text: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('plan:write', { projectId, text }),
-  /** One small, cheap call: which tasks depend on which. Falls back to file order. */
-  inferPlanNeeds: (projectId: string, text: string): Promise<{ needs: Record<string, string[]>; inferred: boolean; costUsd: number } | null> => ipcRenderer.invoke('plan:infer', { projectId, text }),
+  /** One small, cheap call: which tasks depend on which, and the part of the app each changes. Falls back to file
+   *  order. `again` asks about every task still to build, not only those that do not say. */
+  inferPlanNeeds: (projectId: string, text: string, again = false): Promise<{ needs: Record<string, string[]>; areas: Record<string, string[]>; inferred: boolean; costUsd: number } | null> => ipcRenderer.invoke('plan:infer', { projectId, text, again }),
   listPlanRuns: (): Promise<PlanRunState[]> => ipcRenderer.invoke('planRun:list'),
-  startPlanRun: (a: { projectId: string; base: string; test: string; landVia: 'local' | 'pr'; parallel: number; limitUsd: number; quality?: 'fast' | 'balanced' | 'best'; afterBuild?: 'off' | 'suggest' | 'auto'; checkGoals?: boolean; mode?: 'hands-off' | 'guided' | 'hands-on' }): Promise<{ ok: true; state: PlanRunState } | { ok: false; error: string }> => ipcRenderer.invoke('planRun:start', a),
+  startPlanRun: (a: StartPlanRun): Promise<{ ok: true; state: PlanRunState } | { ok: false; error: string }> => ipcRenderer.invoke('planRun:start', a),
   /** Every goal checked now, in the running app: one look, for a run that is not building. */
   checkGoalsNow: (projectId: string): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke('plan:checkGoalsNow', projectId),
   /** Hands-on: land a task that was built and reviewed. */
@@ -258,6 +276,8 @@ const api = {
   reviewFixes: (projectId: string, picks: number[]): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('planRun:reviewFixes', { projectId, picks }),
   stopPlanRun: (projectId: string): Promise<void> => ipcRenderer.invoke('planRun:stop', projectId),
   resumePlanRun: (projectId: string, limitUsd?: number): Promise<void> => ipcRenderer.invoke('planRun:resume', projectId, limitUsd),
+  /** What the whole plan may spend, changed at any time: building, stopped or out of money. */
+  setPlanLimit: (projectId: string, limitUsd: number): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke('planRun:setLimit', { projectId, limitUsd }),
   retryPlanTask: (projectId: string, key: string): Promise<void> => ipcRenderer.invoke('planRun:retry', { projectId, key }),
   /** Stops any run, drops its progress and unticks every task, so the plan builds again from task 1. */
   startOverPlan: (projectId: string): Promise<boolean> => ipcRenderer.invoke('planRun:startOver', projectId),
@@ -284,7 +304,7 @@ const api = {
     ipcRenderer.invoke('plan:flipKnob', { projectId, knob, value }),
   /** Runs the project's own app here, with X-ray, and says where it is served. */
   /** `via`: what the app is made with. `fix: 'recipe'`: how it is started is what needs changing. */
-  startPreview: (projectId: string): Promise<{ ok: true; url: string; via: string } | { ok: false; error: string; fix?: 'recipe' }> => ipcRenderer.invoke('preview:start', projectId),
+  startPreview: (projectId: string): Promise<{ ok: true; url: string; via: string; desktop?: boolean } | { ok: false; error: string; fix?: 'recipe' }> => ipcRenderer.invoke('preview:start', projectId),
   stopPreview: (projectId: string): Promise<void> => ipcRenderer.invoke('preview:stop', projectId),
   /** An agent reads the project and writes how to start its app. Uses some Claude usage: ask first. */
   workOutRecipe: (projectId: string, failure?: string): Promise<{ ok: true; recipe: { name: string; command: string }; costUsd: number } | { ok: false; error: string }> =>
@@ -337,8 +357,10 @@ const api = {
   listModels: (id: ProviderId): Promise<{ id: string; name: string; description: string; efforts: string[] }[]> => ipcRenderer.invoke('models:list', id),
   /** Whether each company's agent is installed and signed in. */
   modelStatus: (): Promise<{ id: ProviderId; state: 'ready' | 'signed-out' | 'missing' | 'unknown' | 'coming' }[]> => ipcRenderer.invoke('models:status'),
-  /** Opens a terminal on that company's own sign-in (or its install), for the person to finish. */
-  openModelTerminal: (id: ProviderId, what: 'signIn' | 'install'): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke('models:open', { id, what }),
+  /** Whether each company's agent is behind its newest version, and which models that keeps back. */
+  modelNews: (): Promise<CliNews[]> => ipcRenderer.invoke('models:news'),
+  /** Opens a terminal on that company's own sign-in, install or update, for the person to finish. */
+  openModelTerminal: (id: ProviderId, what: 'signIn' | 'install' | 'update'): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke('models:open', { id, what }),
   /** Signing in to Claude from the app: whether it is needed, and how a sign-in under way is going. */
   signInState: (): Promise<SignInState> => ipcRenderer.invoke('signin:state'),
   checkSignIn: (): Promise<'in' | 'out' | 'unknown'> => ipcRenderer.invoke('signin:check'),
@@ -369,7 +391,16 @@ const api = {
     ipcRenderer.on('codex-usage', h)
     return () => ipcRenderer.removeListener('codex-usage', h)
   },
-  /** Mutes or unmutes the window: the only sound in it is the app in Preview. */
+  /** Mutes or unmutes the window: the only sound in it is your app, open in App. */
+  /** The colours of the window's own buttons, over the title bar Agent Ship draws. */
+  setWindowTheme: (theme: 'light' | 'dark'): Promise<void> => ipcRenderer.invoke('window:theme', theme),
+  windowAct: (what: string): Promise<void> => ipcRenderer.invoke('window:act', what),
+  /** Something the main process has to tell the person, shown in the app's own window. */
+  onSay: (cb: (a: { title: string; body: string }) => void): (() => void) => {
+    const h = (_e: unknown, a: { title: string; body: string }): void => cb(a)
+    ipcRenderer.on('app-say', h)
+    return () => ipcRenderer.removeListener('app-say', h)
+  },
   setAppMuted: (muted: boolean): Promise<void> => ipcRenderer.invoke('app:mute', muted),
   onAppAudible: (cb: (audible: boolean) => void): (() => void) => {
     const h = (_e: unknown, audible: boolean): void => cb(audible)
@@ -401,7 +432,6 @@ const api = {
     ipcRenderer.on('plan-state', listener)
     return () => ipcRenderer.removeListener('plan-state', listener)
   },
-  githubAccess: (projectId: string): Promise<{ ok: true; defaultBranch: string; methods: string[] } | { ok: false; code: string; reason: string }> => ipcRenderer.invoke('github:access', projectId),
   createGithubRepo: (projectId: string, name: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> => ipcRenderer.invoke('github:createRepo', { projectId, name }),
   /** The planning interview. Each call resolves with the new state once the interviewer's turn is done. */
   interviewStart: (projectId: string, idea: string): Promise<InterviewState | null> => ipcRenderer.invoke('interview:start', { projectId, idea }),
@@ -423,6 +453,8 @@ const api = {
     ipcRenderer.invoke('interview:write', { id, overwrite }),
   cancelRun: (runId: string): Promise<boolean> => ipcRenderer.invoke('runs:cancel', runId),
   /** Continue an interrupted run from where it stopped. */
+  /** What one run may spend, while it works or to carry on one that stopped at its limit. */
+  setRunLimit: (runId: string, limitUsd: number): Promise<StartRunResult> => ipcRenderer.invoke('runs:setLimit', { runId, limitUsd }),
   resumeRun: (runId: string): Promise<StartRunResult> => ipcRenderer.invoke('runs:resume', runId),
   decideGate: (runId: string, approve: boolean, note: string): Promise<boolean> =>
     ipcRenderer.invoke('runs:decide', { runId, approve, note }),

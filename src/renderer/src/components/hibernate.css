@@ -72,11 +72,11 @@
   position: relative;
   margin: 0 0 22px;
   padding: 12px 18px;
-  font-size: 15px;
+  font-size: var(--t-headline);
   line-height: 1.45;
   color: #2b2622;
   background: var(--hib-cream);
-  border-radius: 16px;
+  border-radius: var(--r-xl);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
 }
 
@@ -136,7 +136,7 @@
 .hib-ring-fill {
   stroke: var(--hib-amber);
   stroke-linecap: round;
-  transition: stroke-dashoffset 1s linear;
+  transition: stroke-dashoffset 1s linear, scale var(--press);
   filter: drop-shadow(0 0 6px rgba(242, 185, 59, 0.5));
 }
 
@@ -167,23 +167,23 @@
   bottom: 0;
   left: 0;
   font-style: normal;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--hib-cream);
   opacity: 0;
   animation: hib-float 3.6s ease-out infinite;
 }
 
 .hib-z i:nth-child(1) {
-  font-size: 13px;
+  font-size: var(--t-body);
 }
 
 .hib-z i:nth-child(2) {
-  font-size: 17px;
+  font-size: var(--t-title3);
   animation-delay: 1.2s;
 }
 
 .hib-z i:nth-child(3) {
-  font-size: 22px;
+  font-size: var(--t-title2);
   animation-delay: 2.4s;
 }
 
@@ -204,7 +204,7 @@
 .hib-count {
   margin-top: 14px;
   font-family: var(--font-mono);
-  font-size: 44px;
+  font-size: var(--t-hero);
   font-weight: 600;
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
@@ -212,7 +212,7 @@
 
 .hib-desc {
   margin: 6px 0 0;
-  font-size: 14px;
+  font-size: var(--t-callout);
   line-height: 1.5;
   color: var(--hib-dim);
 }
@@ -220,10 +220,10 @@
 .hib-note {
   margin: 14px 0 0;
   padding: 8px 14px;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   color: var(--hib-dim);
   border: 1px solid rgba(242, 230, 214, 0.14);
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 .hib-peek {
@@ -254,7 +254,7 @@
 
 .hib-wake-line {
   margin: 12px 0 0;
-  font-size: 20px;
+  font-size: var(--t-title2);
   font-weight: 600;
 }
 
@@ -268,11 +268,11 @@
   align-items: center;
   gap: 10px;
   padding: 6px 8px 6px 12px;
-  font-size: 13px;
+  font-size: var(--t-body);
   color: #f2e6d6;
   background: #161729;
   border: 1px solid rgba(242, 230, 214, 0.18);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
   transform: translateX(-50%);
 }

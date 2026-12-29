@@ -13,7 +13,41 @@ export const MONEY = {
   /** The whole interview, the planner's pass included. A plan is the cheapest place to buy quality. */
   interviewCapUsd: 8,
   /** Less than this left, and a look at the finished product is not worth starting. */
-  minLookUsd: 1
+  minLookUsd: 1,
+  /** One decision of the orchestrator about who hears what. Usually a cent or two. */
+  orchestratorUsd: 0.15,
+  /** An agent settling merge conflicts: a base, so much for each file, and the most one pass may spend. Less than `resolveLeastUsd` left, and it is not started. */
+  resolveBaseUsd: 1,
+  resolvePerFileUsd: 0.5,
+  resolveMaxUsd: 8,
+  resolveLeastUsd: 0.5,
+  /** All the passes of one landing's merge together. */
+  mergeUsd: 10,
+  /** One repair of a merged result whose tests fail. */
+  repairUsd: 2.5,
+  /** The least a step that reached its own limit is given to carry on with. */
+  minTopUpUsd: 0.5
+}
+
+/** The demo video in Launch. */
+export const FILM = {
+  /** Making one, looking at it included. */
+  maxUsd: 6,
+  /** One change to it. */
+  changeUsd: 2,
+  /** Times the agent looks at its own frames: once always, and again only while something is broken. */
+  looks: 3,
+  /** Pictures of itself it gets each time. */
+  stills: 10,
+  stepMinutes: 25
+}
+
+/** The picture to share in Launch. The same limits, for a much smaller job. */
+export const PICTURE = {
+  maxUsd: 2.5,
+  changeUsd: 1,
+  looks: 2,
+  stepMinutes: 12
 }
 
 /** Minutes and milliseconds. */
@@ -39,8 +73,12 @@ export const PARALLEL = {
   liveRuns: 4,
   /** Copies of one step running at once (more may be declared; they queue). */
   copies: 4,
+  /** Plan tasks built at once, where the plan lets them be. More is quicker, not cheaper, and harder on the computer. */
+  planTasks: 3,
   /** The most plan tasks built in one session. One experiment found resetting every three tasks cheapest. */
-  tasksPerSession: 3
+  tasksPerSession: 3,
+  /** Test commands at once on this computer. One project never runs two: they fight over ports, files and time limits. */
+  testRuns: 2
 }
 
 /** Tries, rounds and when to stop. */
@@ -62,8 +100,17 @@ export const ROUNDS = {
   /** Tries to land a plan task before it waits for a person. */
   landAttempts: 3,
   /** Repairs of a failing merged result before landing gives up. */
-  landRepairs: 2
+  landRepairs: 2,
+  /** Agents tried in a row on the same conflicts, each on what the last one left. */
+  resolvePasses: 3,
+  /** Times a landing catches up with a base branch that keeps moving under it. */
+  landCatchUps: 6,
+  /** Times a builder's branch is brought up to date with its base before its tests. */
+  buildCatchUps: 3,
+  /** Times a step that reached its own dollar limit is given more, while the run has it. */
+  stepTopUps: 2
 }
+
 
 /** Trying the finished product out (QA), once every task has landed. */
 export const QA = {

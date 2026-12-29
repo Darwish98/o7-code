@@ -6,6 +6,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PROVIDERS, providerInfo, parseModelSettings, type ModelSettings, type ProviderId } from '../../shared/models/providers'
+import { cliNews, versionIn, type CliNews, type SeenModels } from '../../shared/models/cliNews'
+import { commandPrefix } from '../engine/adapter'
 import { codexCommand } from '../engine/codex'
 
 export type ProviderState = 'ready' | 'signed-out' | 'missing' | 'unknown' | 'coming'
@@ -67,15 +69,35 @@ export async function providerStatuses(o: { freshPath?: FreshPath; claudeAnswere
 }
 
 /**
- * Opens a terminal running one of the catalog's commands (a sign-in or an install), for the person to finish.
+ * How each installed agent stands against the newest published one, and which models that keeps back. `latest`
+ * asks for the newest version; left out while version checks are off, when only what is already known is said.
+ */
+export async function providerNews(o: { freshPath?: FreshPath; seen: SeenModels; latest?: (id: ProviderId) => Promise<string | undefined> }): Promise<CliNews[]> {
+  const env = envWith(await o.freshPath?.())
+  const all = await Promise.all(
+    PROVIDERS.filter((p) => p.ready).map(async (p): Promise<CliNews | null> => {
+      // A test's stand-in for the CLI has no version to compare.
+      if (process.env[p.id === 'openai' ? 'AGENT_SHIP_CODEX_CMD' : 'AGENT_SHIP_CLAUDE_CMD']) return null
+      const [bin, ...prefix] = p.id === 'openai' ? codexCommand(env.PATH) : commandPrefix()
+      if (!bin) return null
+      const r = await runs(bin, [...prefix, '--version'], env)
+      const version = r.code === 0 ? versionIn(r.out) : ''
+      return version ? cliNews(p.id, version, await o.latest?.(p.id), o.seen) : null
+    })
+  )
+  return all.filter((n): n is CliNews => n !== null)
+}
+
+/**
+ * Opens a terminal running one of the catalog's commands (a sign-in, an install or an update), for the person to finish.
  * Only commands from the catalog: nothing typed by anyone reaches the shell.
  */
-export async function openInTerminal(id: ProviderId, what: 'signIn' | 'install', freshPath?: FreshPath): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function openInTerminal(id: ProviderId, what: 'signIn' | 'install' | 'update', freshPath?: FreshPath): Promise<{ ok: true } | { ok: false; error: string }> {
   const info = providerInfo(id)
   if (!info.ready) return { ok: false, error: `${info.product} is not supported yet.` }
-  const command = what === 'signIn' ? info.signIn : info.install
+  const command = info[what]
   const env = envWith(await freshPath?.())
-  const title = `${what === 'signIn' ? 'Sign in to' : 'Install'} ${info.name}`
+  const title = `${{ signIn: 'Sign in to', install: 'Install', update: 'Update' }[what]} ${info.name}`
   try {
     if (process.platform === 'win32') {
       spawn('cmd.exe', ['/d', '/s', '/c', `start "${title}" cmd /k ${command}`], { env, detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref()

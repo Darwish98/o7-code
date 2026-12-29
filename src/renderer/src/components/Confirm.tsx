@@ -7,6 +7,8 @@ export interface Ask {
   ok: string
   /** It removes or undoes something: the button says so in red. */
   danger?: boolean
+  /** Nothing to choose: it only tells, and has one button. */
+  tells?: boolean
 }
 
 let show: ((a: Ask, done: (yes: boolean) => void) => void) | null = null
@@ -25,8 +27,10 @@ export function ConfirmHost(): JSX.Element | null {
   const okRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     show = (a, done) => setOpen({ a, done })
+    const quiet = window.agentShip.onSay((s) => void ask({ ...s, ok: 'OK', tells: true }))
     return () => {
       show = null
+      quiet()
     }
   }, [])
   useEffect(() => {
@@ -52,9 +56,11 @@ export function ConfirmHost(): JSX.Element | null {
         <h3>{open.a.title}</h3>
         {open.a.body && <p className="ask-body">{open.a.body}</p>}
         <div className="modal-actions">
-          <button type="button" className="btn" onClick={() => close(false)}>
-            Cancel
-          </button>
+          {!open.a.tells && (
+            <button type="button" className="btn" onClick={() => close(false)}>
+              Cancel
+            </button>
+          )}
           <button ref={okRef} type="button" className={`btn ${open.a.danger ? 'btn-danger' : 'btn-primary'}`} onClick={() => close(true)}>
             {open.a.ok}
           </button>

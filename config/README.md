@@ -26,7 +26,8 @@ there (OpenAI's ladder patterns, the companies, the MCP pins) changes only here.
 ## When a new model comes out
 
 - **Claude:** usually nothing. Agent Ship asks Claude Code for a tier by alias (`--model opus`) and Claude Code runs
-  that tier's latest model. Add its context window to `models.ts` if it differs.
+  that tier's latest model it knows. Put the model and the first Claude Code that runs it in `CLAUDE.newest`
+  (Settings, Models then offers the update to people whose Claude Code is older), and its context window if it differs.
 - **OpenAI:** a new model of a known family (Luna, Terra, Sol, Astra) needs only its price in `models.ts`
   (`OPENAI.prices`, most specific first). A new family needs a rung (`OPENAI.rungs`) and a price. Codex's own list
   decides which models an account may use, and Agent Ship never picks one Codex marks legacy while a current one is

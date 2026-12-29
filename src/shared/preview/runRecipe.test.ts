@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addressIn, detectRecipe, pageServer, parseRecipe, picksPort, withPort, type ProjectFiles } from './runRecipe'
+import { addressIn, detectRecipe, electronRecipe, pageServer, parseRecipe, picksPort, withPort, type ProjectFiles } from './runRecipe'
 
 /** A project made of these files. */
 const project = (files: Record<string, string>): ProjectFiles => ({
@@ -99,5 +99,27 @@ describe('where a server says it is', () => {
     expect(addressIn('Starting development server at http://127.0.0.1:8000/')).toEqual({ port: 8000, url: 'http://127.0.0.1:8000' })
     expect(addressIn('\x1b[32mUvicorn running on http://0.0.0.0:5001\x1b[0m')!.port).toBe(5001)
     expect(addressIn('Docs at https://nextjs.org/docs')).toBeNull()
+  })
+})
+
+describe('a desktop app', () => {
+  const cmd = (deps: string[], scripts: Record<string, string> = {}, more: Record<string, string> = {}): string | undefined =>
+    electronRecipe(project({ 'package.json': pkg(Object.fromEntries(['electron', ...deps].map((d) => [d, '1'])), scripts), ...more }))?.command
+
+  it('starts the way its own scripts start it, and never by building or packing it', () => {
+    expect(cmd(['electron-vite'], { dev: 'electron-vite dev', build: 'electron-vite build' })).toBe('npm run dev')
+    expect(cmd([], { start: 'electron .' })).toBe('npm run start')
+    expect(cmd([], { dev: 'vite', 'electron:dev': 'concurrently "vite" "electron ."' })).toBe('npm run electron:dev')
+    expect(cmd([], { start: 'electron-forge start' }, { 'pnpm-lock.yaml': '' })).toBe('pnpm run start')
+    expect(cmd(['vite-plugin-electron'], { dev: 'vite' })).toBe('npm run dev')
+    expect(cmd([], { dev: 'electron-builder --dir' })).toBe('npx electron .')
+    expect(cmd(['electron-vite'], { build: 'electron-vite build' })).toBe('npx electron-vite dev')
+  })
+
+  it('is only one that has Electron, and a recipe with a port is its web version', () => {
+    const f = project({ 'package.json': pkg({ electron: '1' }) })
+    expect(electronRecipe(project({ 'package.json': pkg({ vite: '1' }) }))).toBeNull()
+    expect(electronRecipe(f, { name: 'Web', command: 'npm run web', port: 5173 })).toBeNull()
+    expect(electronRecipe(f, { name: 'Mine', command: 'npm run app' })?.command).toBe('npm run app')
   })
 })

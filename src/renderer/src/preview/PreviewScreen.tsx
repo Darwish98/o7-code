@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type JSX } from 'react'
 import { AppPane } from './AppPane'
 import { Journey } from '../plan/Journey'
 import { Icon } from '../components/Icon'
+import { keep, shrink } from '../launch/keep'
 import { askedFor, parseKnobs } from '../../../shared/plan/knobs'
 import { journeyOf } from '../../../shared/plan/journey'
 import { normalizePlan, parsePlan } from '../../../shared/plan/planGraph'
@@ -16,12 +17,15 @@ export function PreviewScreen({
   projectName,
   run,
   onPlan,
+  onSnapped,
   onClose
 }: {
   projectId: string
   projectName: string
   run: PlanRunState | null
   onPlan: () => void
+  /** A picture of the app was taken for its Launch card. */
+  onSnapped: () => void
   onClose: () => void
 }): JSX.Element {
   const [text, setText] = useState<string | null>(null)
@@ -53,8 +57,23 @@ export function PreviewScreen({
   }, [muted])
   useEffect(() => () => void window.agentShip.setAppMuted(false), [])
 
+  /** Takes a picture of the app as it looks now, without Agent Ship's own card over it, for Launch. */
+  const [snapping, setSnapping] = useState(false)
+  async function snap(): Promise<void> {
+    const box = document.querySelector('.pv .ap-frame')?.getBoundingClientRect()
+    if (!box) return
+    setSnapping(true)
+    // Long enough for the app, a process of its own, to draw itself without the outlines.
+    await new Promise((r) => setTimeout(r, 250))
+    const png = await window.agentShip.previewShot({ x: box.left, y: box.top, width: box.width, height: box.height }).catch(() => null)
+    setSnapping(false)
+    if (!png) return
+    keep(projectId, 'shot', await shrink(png))
+    onSnapped()
+  }
+
   return (
-    <div className="pv" role="dialog" aria-modal="true" aria-label={`Preview ${projectName}`}>
+    <div className={`pv${snapping ? ' pv-snapping' : ''}`} role="dialog" aria-modal="true" aria-label={`Preview ${projectName}`}>
       <header className="ps-head">
         <h2>{projectName}</h2>
         <Journey journey={journeyOf({ hasPlan: tasks.length > 0 || text === null, run })} onStep={(st) => (st === 'preview' ? undefined : st === 'build' || st === 'check' ? onClose() : onPlan())} />
@@ -75,15 +94,15 @@ export function PreviewScreen({
             </span>
           )}
         </button>
-        <button type="button" className="btn btn-ghost" onClick={onPlan} title="The plan: every task, and what each was built for">
-          <Icon name="list" size={14} /> Plan
+        <button type="button" className="btn btn-ghost" disabled={snapping} onClick={() => void snap()} title="Take a picture of your app as it looks now, for its Launch card">
+          <Icon name="camera" size={14} /> Snap
         </button>
         <button type="button" className="btn btn-ghost pm-close" aria-label="Close" title="Back to the board (Esc)" onClick={onClose}>
           <Icon name="x" size={16} />
         </button>
       </header>
       <div className="pv-body">
-        <AppPane projectId={projectId} tasks={tasks} why={why} knobs={knobs} radius={null} onHoverTasks={noop} onPlanChanged={reload} onClose={onClose} closable={false} />
+        <AppPane projectId={projectId} tasks={tasks} why={why} knobs={knobs} radius={null} onHoverTasks={noop} onPlanChanged={reload} onClose={onClose} closable={false} bare={snapping} />
       </div>
     </div>
   )

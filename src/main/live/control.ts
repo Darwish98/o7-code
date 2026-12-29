@@ -7,6 +7,7 @@
 // A pause is a PreToolUse hook that is simply not answered yet. Claude Code
 // kills a command hook after 600s, so a pause holds for PAUSE_HOLD_MS and then
 // STOPS the agent: someone asked it to wait, so it must not carry on alone.
+import { crewText } from '../plan/crewRadio'
 import { noteText, PAUSE_HOLD_MS, type ControlAction, type PendingCall, type SessionControlState } from '../../shared/live/mind'
 
 export type HookOutput = Record<string, unknown>
@@ -17,6 +18,8 @@ export interface HookEvent {
   hookEvent: string
   toolName: string
   toolTarget?: string
+  /** Set when a helper the session started is speaking, not the session itself. */
+  agentId?: string
 }
 
 interface Hold extends PendingCall {
@@ -64,6 +67,8 @@ export function denyOutput(reason: string): HookOutput {
 
 export class SessionControl {
   private readonly states = new Map<string, State>()
+  /** What other agents' work means for a session, by session: not a person's words, and never a reason to keep it working. */
+  private readonly news = new Map<string, string[]>()
   private readonly listeners = new Set<() => void>()
   private nextHold = 1
 
@@ -130,12 +135,28 @@ export class SessionControl {
     return true
   }
 
+  /** Something about the other agents at work, for the session's next tool call. */
+  tell(sessionId: string, text: string): void {
+    this.news.set(sessionId, [...(this.news.get(sessionId) ?? []), text].slice(-8))
+  }
+
+  /** What a session has not heard yet, taken back. */
+  untell(sessionId: string): string[] {
+    const left = this.news.get(sessionId) ?? []
+    this.news.delete(sessionId)
+    return left
+  }
+
   /**
    * What the hook for this event should print: a value now, a promise when the
    * session is paused (the hook waits for it), or null for "nothing to say".
    */
   respond(e: HookEvent): HookOutput | null | Promise<HookOutput | null> {
     const s = this.states.get(e.sessionId)
+    if (!s && e.hookEvent === 'PostToolUse' && !e.agentId) {
+      const news = this.untell(e.sessionId)
+      return news.length ? noteOutput(e.hookEvent, crewText(news)) : null
+    }
     if (e.hookEvent === 'SessionEnd') {
       if (s) {
         this.releaseAll(s, () => null)

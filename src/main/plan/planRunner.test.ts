@@ -4,8 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { checkInferred, inferNeeds } from './planDeps'
-import { checksState, createPrivateRepo, githubAccess, mergeBlockedReason, syncBase, type Exec } from './pr'
-import { PlanRunner, type RunStarter } from './planRunner'
+import { createPrivateRepo, type Exec } from './pr'
+import { PlanRunner, type PlanRunnerDeps, type RunStarter } from './planRunner'
 import { parsePlan } from '../../shared/plan/planGraph'
 import type { PlanRunState } from '../../shared/plan/planRun'
 import { buildTaskBlueprint, LAND_FLOW, PLAN_QA_FLOW, PLAN_TASK_FLOW } from '../../shared/flows/patterns'
@@ -73,10 +73,10 @@ describe('PlanRunner', () => {
   const project = (): { id: string; name: string; path: string } => ({ id: 'p', name: 'demo', path: dir })
   /** What each run's events were, for the runs a test reads back. */
   let events: Record<string, RunEvent[]> = {}
-  const make = (exec?: Exec): PlanRunner => new PlanRunner({ dir: store, engine, project: (id) => (id === 'p' ? project() : undefined), readEvents: (id) => events[id] ?? [], emit: () => undefined, timers: false, exec })
+  const make = (over: Partial<PlanRunnerDeps> = {}): PlanRunner => new PlanRunner({ dir: store, engine, project: (id) => (id === 'p' ? project() : undefined), readEvents: (id) => events[id] ?? [], emit: () => undefined, timers: false, ...over })
   // Fast unless a test is about trying the result out, so the rest finish where the plan does.
-  const startPlan = (landVia: 'local' | 'pr' = 'local', quality: 'fast' | 'balanced' | 'best' = 'fast') =>
-    runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia, parallel: 2, limitUsd: 10, quality })
+  const startPlan = (quality: 'fast' | 'balanced' | 'best' = 'fast') =>
+    runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 10, quality })
   const statusOf = (id: string) => runner.get('p')!.tasks.find((t) => t.id === id)!.status
   const settled = async (): Promise<void> => {
     await new Promise((r) => setTimeout(r, 60))
@@ -121,7 +121,8 @@ describe('PlanRunner', () => {
     runner.onEvent(finish(engine.started.at(-1)!.runId, 'passed'))
     await settled()
     const api = engine.started.find((s) => s.inputs.task?.startsWith('API'))!
-    expect(api.inputs.handoff).toBe('- 1. Scaffold: Built the scaffold.')
+    // And one line per task others are building meanwhile, so none is built twice.
+    expect(api.inputs.handoff).toBe('- 1. Scaffold: Built the scaffold.\n\nBeing built or landing right now by others (leave these to them):\n- 5. Docs')
   })
 
   it('keeps the builder’s guesses apart from its handoff, and records how the person settled them', async () => {
@@ -144,7 +145,7 @@ describe('PlanRunner', () => {
     runner.onEvent(finish(engine.started.at(-1)!.runId, 'passed'))
     await settled()
     const api = engine.started.find((s) => s.inputs.task?.startsWith('API'))!
-    expect(api.inputs.handoff).toBe('- 1. Scaffold: Fixed the review notes.')
+    expect(api.inputs.handoff).toMatch(/^- 1\. Scaffold: Fixed the review notes\.\n/)
   })
 
   it('starts nothing while out of Claude, and Continue tries again what only hit the usage limit', async () => {
@@ -165,7 +166,7 @@ describe('PlanRunner', () => {
   })
 
   it('never starts a task with too little of the limit to build anything', async () => {
-    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 0.4, quality: 'fast' })
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 0.4, quality: 'fast' })
     await settled()
     expect(engine.started).toHaveLength(0)
     expect(runner.get('p')!.status).toBe('budget')
@@ -183,7 +184,7 @@ describe('PlanRunner', () => {
         })
         .join('\n')
     )
-    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 6, quality: 'balanced' })
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 6, quality: 'balanced' })
     const land = async (costUsd: number, branch: string): Promise<void> => {
       const build = engine.started.filter((s) => s.flowSlug === PLAN_TASK_FLOW).at(-1)!
       runner.onEvent({ type: 'node.finished', at: 1, runId: build.runId, nodeId: 'build', attempt: 1, status: 'passed', costUsd, tokens: 10, summary: 'Built.' } as RunEvent)
@@ -223,6 +224,94 @@ describe('PlanRunner', () => {
     expect(runner.get('p')!.limitUsd).toBe(20)
     expect(engine.started.at(-1)!.inputs.task).toMatch(/^Scaffold/)
     expect(runner.get('p')!.status).toBe('running')
+  })
+
+  const began = (runId: string, ceilingUsd: number, spent = 0): RunEvent[] => [
+    { type: 'run.started', at: 1, runId, projectId: 'p', projectName: 'P', projectPath: dir, flowSlug: PLAN_TASK_FLOW, blueprint: buildTaskBlueprint({}), inputs: {}, ceilingUsd },
+    ...(spent ? [{ type: 'node.finished' as const, at: 2, runId, nodeId: 'build', attempt: 1, status: 'failed' as const, costUsd: spent, tokens: 1, summary: '' }] : [])
+  ]
+
+  it('the limit can change while it builds, and never goes under what is spent', async () => {
+    await startPlan()
+    runner.onEvent({ type: 'node.finished', at: 1, runId: 'run-1', nodeId: 'build', attempt: 1, status: 'passed', costUsd: 3, tokens: 1, summary: 'x' } as RunEvent)
+    expect(await runner.setLimit('p', 2)).toMatchObject({ ok: false, error: expect.stringMatching(/\$3\.00 is already spent/) })
+    expect(await runner.setLimit('p', 40)).toEqual({ ok: true })
+    expect(runner.get('p')).toMatchObject({ limitUsd: 40, status: 'running' })
+    // A builder that needs more gets it from the new limit at once.
+    events['run-1'] = began('run-1', 5, 3)
+    events['run-2'] = began('run-2', 5)
+    expect(runner.moreMoney('run-1', 4)).toBe(4)
+    expect(runner.moreMoney('someone-else', 4)).toBe(0)
+  })
+
+  it('money promised to another running task is not given away', async () => {
+    await startPlan()
+    await runner.setLimit('p', 10)
+    events['run-1'] = began('run-1', 5)
+    events['run-2'] = began('run-2', 4)
+    expect(runner.moreMoney('run-1', 3)).toBeCloseTo(1)
+  })
+
+  it('a limit changed while stopped waits for Continue', async () => {
+    await startPlan()
+    runner.stop('p')
+    expect(await runner.setLimit('p', 33)).toEqual({ ok: true })
+    expect(runner.get('p')).toMatchObject({ limitUsd: 33, status: 'stopped' })
+    expect(engine.resumed).toEqual([])
+  })
+
+  it('raising the limit carries a task on where the money ran out, instead of building it again', async () => {
+    await startPlan()
+    runner.onEvent({ type: 'node.finished', at: 1, runId: 'run-1', nodeId: 'build', attempt: 1, status: 'failed', costUsd: 9.8, tokens: 1 } as RunEvent)
+    events['run-1'] = [...began('run-1', 9.9, 9.8), finish('run-1', 'budget', { reason: 'used up' })]
+    runner.onEvent(finish('run-1', 'budget', { reason: 'used up' }))
+    await settled()
+    expect(statusOf('1')).toBe('failed')
+    const before = engine.started.length
+    expect(await runner.setLimit('p', 30)).toEqual({ ok: true })
+    expect(engine.resumed).toEqual(['run-1'])
+    expect(engine.started).toHaveLength(before)
+    expect(statusOf('1')).toBe('running')
+  })
+
+  it('a task landed by hand counts, and what waited for it goes on', async () => {
+    let inBase = false
+    runner = make({ isIn: async (_p: string, _b: string, branch: string) => inBase && branch === 'b1' })
+    await startPlan()
+    runner.onEvent(finish('run-1', 'passed', { branch: 'b1' }))
+    await settled()
+    runner.onEvent(finish(engine.started.at(-1)!.runId, 'failed', { reason: 'Still conflicts with main in a.ts.' }))
+    await settled()
+    expect(statusOf('1')).toBe('failed')
+    expect(statusOf('2')).toBe('blocked')
+    inBase = true
+    // A landing the plan did not start.
+    runner.onEvent(finish('by-hand', 'passed'))
+    await settled()
+    expect(statusOf('1')).toBe('landed')
+    expect(statusOf('2')).toBe('running')
+  })
+
+  it('work landed while the app was closed is noted, and building on waits for the person', async () => {
+    let inBase = false
+    runner = make({ isIn: async () => inBase })
+    await startPlan()
+    runner.onEvent(finish('run-1', 'passed', { branch: 'b1' }))
+    runner.onEvent(finish('run-2', 'passed', { branch: 'b5' }))
+    await settled()
+    for (const l of [1, 2]) {
+      const open = engine.started.filter((s) => s.flowSlug === LAND_FLOW).at(-1)!
+      expect(l).toBeGreaterThan(0)
+      runner.onEvent(finish(open.runId, 'failed', { reason: 'conflicts' }))
+      await settled()
+    }
+    expect(runner.get('p')!.status).toBe('blocked')
+    inBase = true
+    const before = engine.started.length
+    await runner.noticeLanded('p', false)
+    expect(statusOf('1')).toBe('landed')
+    expect(runner.get('p')!.status).toBe('interrupted')
+    expect(engine.started).toHaveLength(before)
   })
 
   it('lands one at a time, and only then starts what depended on it', async () => {
@@ -374,6 +463,24 @@ describe('PlanRunner', () => {
     expect(runner.get('p')!.status).toBe('finished')
   })
 
+  it('gives each part of the app to one session, side by side, and a failure in one part leaves the others alone', async () => {
+    const task = (n: number, area: string): string => `- [ ] ${n}. **T${n}.**\n      Area: ${area}\n      Needs: none\n`
+    fs.writeFileSync(path.join(dir, 'planning', 'PLAN.md'), [task(1, 'map'), task(2, 'export'), task(3, 'map'), task(4, 'export'), task(5, 'map, export')].join('\n'))
+    await startPlan()
+    const built = (): string[] => engine.started.filter((x) => x.flowSlug !== LAND_FLOW).map((x) => x.inputs.task.split('\n')[0])
+    // 5 changes both parts, so it waits until both are free.
+    expect(built()).toEqual(['T1, then T3', 'T2, then T4'])
+    runner.onEvent(finish('run-1', 'failed', {}))
+    await settled()
+    expect(statusOf('3')).toBe('failed')
+    expect(statusOf('5')).toBe('waiting')
+    runner.onEvent(finish('run-2', 'passed', { branch: 'b2' }))
+    await settled()
+    runner.onEvent(finish(engine.started.find((x) => x.flowSlug === LAND_FLOW)!.runId, 'passed'))
+    await settled()
+    expect(built().at(-1)).toBe('T5')
+  })
+
   it('builds large tasks apart, even in a chain', async () => {
     const long = 'x'.repeat(1600)
     fs.writeFileSync(path.join(dir, 'planning', 'PLAN.md'), `- [ ] 1. **One.** ${long}\n      Needs: none\n\n- [ ] 2. **Two.** ${long}\n      Needs: 1\n`)
@@ -412,235 +519,21 @@ describe('PlanRunner', () => {
     expect(engine.started.some((x) => x.flowSlug === LAND_FLOW && !engine.cancelled.includes(x.runId))).toBe(false)
   })
 
+  it('pauses a plan saved while plans still went through pull requests, and says what Continue does', async () => {
+    await startPlan()
+    const file = path.join(store, fs.readdirSync(store)[0])
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+    fs.writeFileSync(file, JSON.stringify({ ...saved, landVia: 'pr', status: 'blocked', tasks: saved.tasks.map((x: object, i: number) => (i ? x : { ...x, status: 'attention', branch: 'b1', prUrl: 'u', prNumber: 7 })) }))
+    const run = make().get('p')!
+    expect(run).toMatchObject({ status: 'stopped', note: expect.stringContaining('lands the rest on main') })
+    expect(run.tasks[0].status).toBe('failed')
+    expect(run).not.toHaveProperty('landVia')
+  })
+
   it('counts cost from run events', async () => {
     await startPlan()
     runner.onEvent({ type: 'gate.result', at: 1, runId: 'run-1', nodeId: 'review', attempt: 1, pass: true, by: 'agent', detail: 'ok', costUsd: 0.25, tokens: 100 } as RunEvent)
     expect(runner.get('p')!.tasks[0]).toMatchObject({ costUsd: 0.25, tokens: 100 })
-  })
-
-  describe('through a pull request', () => {
-    /** A scripted gh and git: records every command, so what it never runs can be asserted too. */
-    const github = (state: { pr: Record<string, unknown>; merge?: { code: number; stderr: string }; tested?: string; tip?: string; tipAfterMerge?: string }): Exec & { calls: string[] } => {
-      const calls: string[] = []
-      const exec = (async (cmd: string, args: string[]) => {
-        const line = `${cmd} ${args.join(' ')}`
-        calls.push(line)
-        const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' })
-        if (line.startsWith('git rev-parse --abbrev-ref')) return ok('main\n')
-        if (line.startsWith('git rev-parse refs/heads/b1')) return ok(`${state.tested ?? 'abc'}\n`)
-        if (line.startsWith('git remote get-url')) return ok('https://github.com/o/r.git\n')
-        if (line.startsWith('git ls-remote')) return state.tip === '' ? { code: 2, stdout: '', stderr: 'unreachable' } : ok(`${state.tip ?? 'tip-1'}	refs/heads/main
-`)
-        if (line.startsWith('git rev-parse refs/remotes/origin/')) return ok(`${state.tip || 'tip-1'}
-`)
-        if (line.startsWith('git add') || line.startsWith('git commit') || line.startsWith('git config')) return ok('x')
-        if (line.startsWith('git diff --cached')) return { code: 0, stdout: '', stderr: '' }
-        if (line.startsWith('gh repo view')) return ok(JSON.stringify({ viewerPermission: 'WRITE', defaultBranchRef: { name: 'main' }, mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false }))
-        if (line.startsWith('gh pr view b1 ')) return { code: 1, stdout: '', stderr: 'none' }
-        if (line.startsWith('gh pr create')) return ok('https://github.com/o/r/pull/7\n')
-        if (line.startsWith('gh pr view 7')) return ok(JSON.stringify(state.pr))
-        if (line.startsWith('gh pr merge')) {
-          if (state.tipAfterMerge) state.tip = state.tipAfterMerge
-          return state.merge ?? ok('')
-        }
-        return ok('')
-      }) as unknown as Exec & { calls: string[] }
-      exec.calls = calls
-      return exec
-    }
-
-    const reachPr = async (exec: Exec): Promise<string> => {
-      runner = make(exec)
-      await startPlan('pr')
-      runner.onEvent(finish('run-1', 'passed', { branch: 'b1' }))
-      for (let i = 0; i < 100 && !runner.get('p')!.tasks[0].landRunId; i++) await settled()
-      return runner.get('p')!.tasks[0].landRunId!
-    }
-
-    it('opens the PR, proves the merged result, then merges only the tested commit', async () => {
-      const exec = github({ pr: { state: 'OPEN', headRefOid: 'abc', reviewDecision: '', mergeable: 'MERGEABLE', statusCheckRollup: [] } })
-      const prove = await reachPr(exec)
-      expect(exec.calls.some((c) => c.startsWith('gh pr create --base main --head b1'))).toBe(true)
-      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
-      runner.onEvent(finish(prove, 'passed'))
-      await settled()
-      expect(exec.calls).toContain('gh pr merge 7 --merge --match-head-commit abc')
-      expect(statusOf('1')).toBe('landed')
-    })
-
-    it('refuses to merge a commit that was not the one tested', async () => {
-      const exec = github({ pr: { state: 'OPEN', headRefOid: 'pushed-later', statusCheckRollup: [] } })
-      const proved = await reachPr(exec)
-      runner.onEvent(finish(proved, 'passed'))
-      await settled()
-      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
-      expect(statusOf('1')).toBe('attention')
-      expect(runner.get('p')!.tasks[0].reason).toContain('changed after it was tested')
-    })
-
-    it('never merges without its proof, even when the engine was too full to start it', async () => {
-      const exec = github({ pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } })
-      runner = make(exec)
-      await startPlan('pr')
-      engine.busy = true
-      runner.onEvent(finish('run-1', 'passed', { branch: 'b1' }))
-      for (let i = 0; i < 100 && !exec.calls.some((c) => c.startsWith('gh pr create')); i++) await settled()
-      await settled()
-      await runner.prCheck('p', 'scaffold')
-      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
-      // Once there is room, the proof runs, and only then the merge.
-      engine.busy = false
-      await runner.retry('p', 'none')
-      for (let i = 0; i < 100 && !runner.get('p')!.tasks[0].landRunId; i++) await settled()
-      expect(engine.started.find((x) => x.runId === runner.get('p')!.tasks[0].landRunId)?.flowSlug).toBe(LAND_FLOW)
-      runner.onEvent(finish(runner.get('p')!.tasks[0].landRunId!, 'passed'))
-      for (let i = 0; i < 100 && statusOf('1') !== 'landed'; i++) await settled()
-      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(true)
-    })
-
-    it('stopping during the proof means proving again, not merging', async () => {
-      const exec = github({ pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } })
-      const first = await reachPr(exec)
-      runner.stop('p')
-      await runner.resume('p')
-      for (let i = 0; i < 100 && (!runner.get('p')!.tasks[0].landRunId || runner.get('p')!.tasks[0].landRunId === first); i++) await settled()
-      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
-      expect(runner.get('p')!.tasks[0].landRunId).not.toBe(first)
-    })
-
-    it('notices a pull request a person merged while its proof was waiting', async () => {
-      const state = { pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } as Record<string, unknown> }
-      const exec = github(state)
-      await reachPr(exec)
-      runner.stop('p')
-      state.pr = { state: 'MERGED', headRefOid: 'abc', statusCheckRollup: [] }
-      await runner.resume('p')
-      for (let i = 0; i < 100 && statusOf('1') !== 'landed'; i++) await settled()
-      expect(statusOf('1')).toBe('landed')
-      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
-    })
-
-    it('tests again when the base moved after the proof, and only then merges', async () => {
-      const state = { pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } as Record<string, unknown>, tip: 'tip-1' }
-      const exec = github(state)
-      const first = await reachPr(exec)
-      state.tip = 'tip-2'
-      runner.onEvent(finish(first, 'passed'))
-      for (let i = 0; i < 100 && (!runner.get('p')!.tasks[0].landRunId || runner.get('p')!.tasks[0].landRunId === first); i++) await settled()
-      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
-      runner.onEvent(finish(runner.get('p')!.tasks[0].landRunId!, 'passed'))
-      for (let i = 0; i < 100 && statusOf('1') !== 'landed'; i++) await settled()
-      expect(exec.calls.filter((c) => c.startsWith('gh pr merge'))).toHaveLength(1)
-    })
-
-    it('tests again when a refused merge turns out to be because the base moved', async () => {
-      const state = { pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } as Record<string, unknown>, tipAfterMerge: 'tip-2', merge: { code: 1, stderr: 'any wording at all' } as { code: number; stderr: string } | undefined }
-      const exec = github(state)
-      const first = await reachPr(exec)
-      runner.onEvent(finish(first, 'passed'))
-      for (let i = 0; i < 100 && (!runner.get('p')!.tasks[0].landRunId || runner.get('p')!.tasks[0].landRunId === first); i++) await settled()
-      expect(statusOf('1')).toBe('landing')
-    })
-
-    it('does not merge when it cannot tell where the base is', async () => {
-      const state = { pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } as Record<string, unknown>, tip: '' }
-      const exec = github(state)
-      const first = await reachPr(exec)
-      runner.onEvent(finish(first, 'passed'))
-      await settled()
-      await settled()
-      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
-      expect(runner.get('p')!.tasks[0].reason).toContain('Could not reach GitHub')
-    })
-
-    it('never forces a merge or a push', async () => {
-      const exec = github({ pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } })
-      const proved = await reachPr(exec)
-      runner.onEvent(finish(proved, 'passed'))
-      await settled()
-      expect(exec.calls.join('\n')).not.toMatch(/--admin|--force|-f\b/)
-    })
-
-    it('waits while GitHub checks run, and stops when they fail', async () => {
-      const state = { pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [{ status: 'IN_PROGRESS' }] } as Record<string, unknown> }
-      const exec = github(state)
-      const proved = await reachPr(exec)
-      runner.onEvent(finish(proved, 'passed'))
-      await settled()
-      expect(statusOf('1')).toBe('landing')
-      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
-      state.pr = { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [{ conclusion: 'FAILURE' }] }
-      await runner.prCheck('p', 'scaffold')
-      expect(statusOf('1')).toBe('attention')
-    })
-
-    it('keeps looking while checks run, and merges by itself once they pass', async () => {
-      const state = { pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [{ status: 'IN_PROGRESS' }] } as Record<string, unknown> }
-      const exec = github(state)
-      runner = new PlanRunner({ dir: store, engine, project: (id) => (id === 'p' ? project() : undefined), readEvents: () => [], emit: () => undefined, exec, pollMs: 20 })
-      await startPlan('pr')
-      runner.onEvent(finish('run-1', 'passed', { branch: 'b1' }))
-      for (let i = 0; i < 100 && !runner.get('p')!.tasks[0].landRunId; i++) await settled()
-      const proved = runner.get('p')!.tasks[0].landRunId!
-      runner.onEvent(finish(proved, 'passed'))
-      await settled()
-      expect(statusOf('1')).toBe('landing')
-      state.pr = { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [{ conclusion: 'SUCCESS' }] }
-      for (let i = 0; i < 50 && statusOf('1') !== 'landed'; i++) await settled()
-      expect(statusOf('1')).toBe('landed')
-      runner.stop('p')
-    })
-
-    it('posts the review once, and it survives a restart', async () => {
-      const state = { pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } as Record<string, unknown>, merge: { code: 1, stderr: 'no' } }
-      const exec = github(state)
-      const proved = await reachPr(exec)
-      runner.onEvent({ type: 'gate.result', at: 1, runId: 'run-1', nodeId: 'review', attempt: 1, pass: true, by: 'agent', detail: 'Looks right.' } as RunEvent)
-      runner = make(exec)
-      await runner.resume('p').catch(() => undefined)
-      runner.onEvent(finish(proved, 'passed'))
-      await settled()
-      await runner.prCheck('p', 'scaffold')
-      expect(exec.calls.filter((c) => c.startsWith('gh pr comment')).length).toBe(1)
-    })
-
-    it('reports branch protection to the person, and picks up once approved', async () => {
-      const state = {
-        pr: { state: 'OPEN', headRefOid: 'abc', reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: [] } as Record<string, unknown>,
-        merge: { code: 1, stderr: 'the base branch policy prohibits the merge' } as { code: number; stderr: string } | undefined
-      }
-      const exec = github(state)
-      const proved = await reachPr(exec)
-      runner.onEvent(finish(proved, 'passed'))
-      await settled()
-      expect(statusOf('1')).toBe('attention')
-      expect(runner.get('p')!.tasks[0].reason).toContain('approving review')
-      state.pr = { state: 'MERGED', headRefOid: 'abc', statusCheckRollup: [] }
-      await runner.prCheck('p', 'scaffold')
-      await settled()
-      expect(statusOf('1')).toBe('landed')
-    })
-
-    it('does not open a PR when the merged result fails', async () => {
-      const exec = github({ pr: { state: 'OPEN', headRefOid: 'abc', statusCheckRollup: [] } })
-      const proved = await reachPr(exec)
-      runner.onEvent(finish(proved, 'failed', { reason: 'tests failed' }))
-      await settled()
-      expect(statusOf('1')).toBe('failed')
-      expect(exec.calls.some((c) => c.startsWith('gh pr merge'))).toBe(false)
-    })
-
-    it('explains missing access before starting anything', async () => {
-      const exec = (async (cmd: string, args: string[]) => {
-        if (cmd === 'git' && args[0] === 'rev-parse') return { code: 0, stdout: 'main\n', stderr: '' }
-        if (cmd === 'git' && args[0] === 'remote') return { code: 1, stdout: '', stderr: '' }
-        return { code: 0, stdout: '', stderr: '' }
-      }) as Exec
-      runner = make(exec)
-      const r = await startPlan('pr')
-      expect(!r.ok && r.error).toContain('no GitHub repository')
-      expect(engine.started).toEqual([])
-    })
   })
 })
 
@@ -671,6 +564,16 @@ describe('inferring dependencies', () => {
     expect(r).toMatchObject({ inferred: false, needs: { 1: [], 2: ['1'], 3: ['2'] } })
   })
 
+  it('asks anew about a whole plan: parts of the app instead of needs, and everything still waits for the first version', async () => {
+    const queue = parsePlan('- [x] 1. **Zero.**\n      Needs: none\n\n- [ ] 2. **B.**\n      Needs: 1\n\n- [ ] 3. **C.**\n      Needs: 2\n')
+    const said = await inferNeeds(adapter({ tasks: [{ id: '1', needs: ['3'], area: ['x'] }, { id: '2', needs: [], area: ['Map lines', 'rm -rf /'] }, { id: '3', needs: ['2'] }] }), '.', queue, true)
+    // What is built keeps its place, whatever the answer says of it.
+    expect(said).toMatchObject({ inferred: true, areas: { 2: ['Map lines', 'rm -rf'] } })
+    const slice = parsePlan('- [ ] 1. **A.**\n      Kind: slice\n      Needs: none\n\n- [ ] 2. **B.**\n      Needs: 1\n\n- [ ] 3. **C.**\n      Needs: 2\n')
+    const r = await inferNeeds(adapter({ tasks: [{ id: '1', needs: [] }, { id: '2', needs: [] }, { id: '3', needs: [] }] }), '.', slice, true)
+    expect(r.needs).toEqual({ 1: [], 2: ['1'], 3: ['1'] })
+  })
+
   it('spends nothing when every task already says', async () => {
     const said = parsePlan('- [ ] 1. **A.**\n      Needs: none\n')
     const r = await inferNeeds({ run: async () => { throw new Error('should not be called') } }, '.', said)
@@ -678,116 +581,12 @@ describe('inferring dependencies', () => {
   })
 })
 
-describe('reading GitHub', () => {
-  const scripted = (answers: Record<string, { code: number; stdout?: string; stderr?: string }>): Exec =>
-    (async (cmd: string, args: string[]) => {
-      const line = `${cmd} ${args.join(' ')}`
-      const hit = Object.keys(answers).find((k) => line.startsWith(k))
-      return { code: 0, stdout: '', stderr: '', ...(hit ? answers[hit] : {}) }
-    }) as Exec
-
-  it('explains each kind of missing access, and how to fix it', async () => {
-    const remote = { 'git remote get-url': { code: 0, stdout: 'https://github.com/o/r.git' } }
-    expect(await githubAccess('.', scripted({ 'gh --version': { code: 1 } }))).toMatchObject({ ok: false, code: 'no-gh', reason: expect.stringContaining('cli.github.com') })
-    expect(await githubAccess('.', scripted({ 'gh auth status': { code: 1 } }))).toMatchObject({ ok: false, code: 'signed-out', reason: expect.stringContaining('gh auth login') })
-    expect(await githubAccess('.', scripted({ 'git remote get-url': { code: 1 } }))).toMatchObject({ ok: false, code: 'no-remote' })
-    expect(await githubAccess('.', scripted({ ...remote, 'gh repo view': { code: 1 } }))).toMatchObject({ ok: false, code: 'not-github', reason: expect.stringContaining('github.com/o/r') })
-    expect(await githubAccess('.', scripted({ ...remote, 'gh repo view': { code: 0, stdout: '{"viewerPermission":"READ"}' } }))).toMatchObject({ ok: false, code: 'read-only', reason: expect.stringContaining('write access') })
-  })
-
-  it('reads the default branch and the merge methods the repository allows', async () => {
-    const view = { 'git remote get-url': { code: 0, stdout: 'x' }, 'gh repo view': { code: 0, stdout: '{"viewerPermission":"WRITE","defaultBranchRef":{"name":"trunk"},"mergeCommitAllowed":false,"squashMergeAllowed":true}' } }
-    expect(await githubAccess('.', scripted(view))).toEqual({ ok: true, defaultBranch: 'trunk', methods: ['squash'] })
-  })
-
-  it('a base with local commits catches up without losing them, and a conflict is undone', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-sync-'))
-    const work = path.join(dir, 'work')
-    const bare = path.join(dir, 'remote.git')
-    const g = (cwd: string, ...a: string[]): string => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-    fs.mkdirSync(work)
-    g(dir, 'init', '-q', '--bare', '-b', 'main', bare)
-    g(work, 'init', '-q', '-b', 'main')
-    g(work, 'config', 'user.name', 'T')
-    g(work, 'config', 'user.email', 't@t')
-    g(work, 'config', 'core.autocrlf', 'false')
-    fs.writeFileSync(path.join(work, 'plan.md'), 'one\n\n\n\ntwo\n')
-    g(work, 'add', '-A')
-    g(work, 'commit', '-qm', 'first')
-    g(work, 'remote', 'add', 'origin', bare)
-    g(work, 'push', '-q', 'origin', 'main')
-    // Squashed on the remote: the same content, under a different commit, plus more.
-    const other = path.join(dir, 'other')
-    g(dir, 'clone', '-q', bare, other)
-    g(other, 'config', 'user.name', 'T')
-    g(other, 'config', 'user.email', 't@t')
-    g(other, 'config', 'core.autocrlf', 'false')
-    fs.writeFileSync(path.join(work, 'plan.md'), 'ONE\n\n\n\ntwo\n')
-    g(work, 'commit', '-qam', 'Plan approved')
-    fs.writeFileSync(path.join(other, 'plan.md'), 'ONE\n\n\n\ntwo\n')
-    fs.writeFileSync(path.join(other, 'code.js'), 'x')
-    g(other, 'add', '-A')
-    g(other, 'commit', '-qm', 'Task (squashed)')
-    g(other, 'push', '-q', 'origin', 'main')
-    expect(await syncBase(work, 'main')).toEqual({ ok: true })
-    expect(fs.existsSync(path.join(work, 'code.js'))).toBe(true)
-    expect(g(work, 'log', '--format=%s', '-1')).toBe('Task (squashed)')
-    // An edit made during the run survives.
-    fs.writeFileSync(path.join(work, 'plan.md'), 'ONE\n\n\n\nTWO\n')
-    g(work, 'commit', '-qam', 'Plan edited')
-    fs.writeFileSync(path.join(other, 'more.js'), 'y')
-    g(other, 'add', '-A')
-    g(other, 'commit', '-qm', 'Another task')
-    g(other, 'push', '-q', 'origin', 'main')
-    expect(await syncBase(work, 'main')).toEqual({ ok: true })
-    expect(fs.readFileSync(path.join(work, 'plan.md'), 'utf8')).toContain('TWO')
-    expect(fs.existsSync(path.join(work, 'more.js'))).toBe(true)
-    // Both sides changed the same line: nothing is guessed, and the local commit is intact.
-    const before = g(work, 'rev-parse', 'HEAD')
-    g(other, 'pull', '-q', '--rebase', 'origin', 'main')
-    fs.writeFileSync(path.join(other, 'plan.md'), 'ONE\n\n\n\nOTHER\n')
-    g(other, 'commit', '-qam', 'Conflict')
-    g(other, 'push', '-q', 'origin', 'main')
-    fs.writeFileSync(path.join(work, 'plan.md'), 'ONE\n\n\n\nMINE\n')
-    g(work, 'commit', '-qam', 'Mine')
-    const r = await syncBase(work, 'main')
-    expect(r.ok).toBe(false)
-    expect(g(work, 'log', '--format=%s', '-1')).toBe('Mine')
-    // A rebase of the person's own is never touched.
-    fs.mkdirSync(path.join(work, '.git', 'rebase-merge'))
-    const theirs = await syncBase(work, 'main')
-    expect(!theirs.ok && theirs.error).toContain('already in progress')
-    expect(fs.existsSync(path.join(work, '.git', 'rebase-merge'))).toBe(true)
-    fs.rmSync(path.join(work, '.git', 'rebase-merge'), { recursive: true })
-    // Uncommitted edits stop it, rather than ending up hidden in a stash.
-    fs.writeFileSync(path.join(work, 'plan.md'), 'uncommitted')
-    expect((await syncBase(work, 'main')).ok).toBe(false)
-    expect(fs.readFileSync(path.join(work, 'plan.md'), 'utf8')).toBe('uncommitted')
-    g(work, 'checkout', '--', 'plan.md')
-    expect(g(work, 'rev-parse', 'HEAD~1')).toBe(before)
-    expect(g(work, 'status', '--porcelain')).toBe('')
-    fs.rmSync(dir, { recursive: true, force: true })
-  }, 60_000)
-
+describe('creating a repository', () => {
   it('never lets a repository name be read as a flag', async () => {
     const exec = (async () => ({ code: 0, stdout: 'https://github.com/a/b', stderr: '' })) as Exec
     expect((await createPrivateRepo('.', '--public', exec)).ok).toBe(false)
     expect((await createPrivateRepo('.', '../evil', exec)).ok).toBe(false)
     expect((await createPrivateRepo('.', 'my-app.v2', exec)).ok).toBe(true)
-  })
-
-  it('reduces check rows to one verdict', () => {
-    expect(checksState([])).toBe('none')
-    expect(checksState([{ conclusion: 'SUCCESS' }, { state: 'SUCCESS' }])).toBe('passed')
-    expect(checksState([{ conclusion: 'SUCCESS' }, { status: 'IN_PROGRESS' }])).toBe('pending')
-    expect(checksState([{ conclusion: 'FAILURE' }, { status: 'IN_PROGRESS' }])).toBe('failed')
-  })
-
-  it('explains a refused merge in a person\'s terms', () => {
-    const base = { state: 'OPEN' as const, checks: 'none' as const, headSha: 'a', reviewDecision: '', mergeable: '' }
-    expect(mergeBlockedReason({ ...base, reviewDecision: 'REVIEW_REQUIRED' }, 'x')).toContain('approving review')
-    expect(mergeBlockedReason({ ...base, mergeable: 'CONFLICTING' }, 'x')).toContain('Conflicts')
-    expect(mergeBlockedReason(base, 'boom')).toContain('boom')
   })
 })
 
@@ -841,7 +640,7 @@ describe('PlanRunner, trying the result out', () => {
   })
 
   it('tries the result out once everything landed, then builds the polish it asks for', async () => {
-    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'balanced' })
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 20, quality: 'balanced' })
     await landAll()
     const look = engine.started.find((s) => s.flowSlug === PLAN_QA_FLOW)!
     expect(look).toBeTruthy()
@@ -878,7 +677,7 @@ describe('PlanRunner, trying the result out', () => {
   })
 
   it('records each goal the look checked, and gives each fix its goal', async () => {
-    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'balanced' })
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 20, quality: 'balanced' })
     await landAll()
     const look = engine.started.find((s) => s.flowSlug === PLAN_QA_FLOW)!
     expect(look.inputs.focus).toBe('')
@@ -912,7 +711,7 @@ describe('PlanRunner, trying the result out', () => {
         '- [ ] 3. **Score.** Count.\n      Covers: M2\n      Needs: 1'
       ].join('\n\n') + '\n'
     )
-    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 20, quality: 'balanced', checkGoals: true })
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 1, limitUsd: 20, quality: 'balanced', checkGoals: true })
     // Two tasks wait on the first, so none is built in one session with another. Land one at a time, until a look starts.
     for (let i = 0; i < 10 && !engine.started.some((s) => s.flowSlug === PLAN_QA_FLOW); i++) {
       const s = engine.started.find((x) => !x.done && x.flowSlug !== PLAN_QA_FLOW)
@@ -944,7 +743,7 @@ describe('PlanRunner, trying the result out', () => {
         '- [ ] 3. **Swish sound.** The sound.\n      Covers: D1\n      Needs: 1'
       ].join('\n\n') + '\n'
     )
-    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 20, quality: 'balanced', checkGoals: true })
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 1, limitUsd: 20, quality: 'balanced', checkGoals: true })
     // Two tasks wait on the first, so it is built on its own. Land one at a time, until a look starts.
     for (let i = 0; i < 10 && !engine.started.some((s) => s.flowSlug === PLAN_QA_FLOW); i++) {
       const s = engine.started.find((x) => !x.done && x.flowSlug !== PLAN_QA_FLOW)
@@ -996,7 +795,7 @@ describe('PlanRunner, trying the result out', () => {
 
     it('fixes a goal whose check failed, and checks it again once the fix lands', async () => {
       game()
-      await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 30, quality: 'balanced', afterBuild: 'auto', checkGoals: true, mode: 'hands-off' })
+      await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 1, limitUsd: 30, quality: 'balanced', afterBuild: 'auto', checkGoals: true, mode: 'hands-off' })
       await landOneByOne(() => engine.started.some((s) => s.flowSlug === PLAN_QA_FLOW))
       const look = engine.started.find((s) => s.flowSlug === PLAN_QA_FLOW)!
       // The foundation landed first: its goals are looked at together, and a failing one may get a fix.
@@ -1031,7 +830,7 @@ describe('PlanRunner, trying the result out', () => {
 
     it('stops fixing a goal after a few tries, and leaves it for the person', async () => {
       game()
-      await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 30, quality: 'balanced', afterBuild: 'auto', checkGoals: true, mode: 'hands-off' })
+      await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 1, limitUsd: 30, quality: 'balanced', afterBuild: 'auto', checkGoals: true, mode: 'hands-off' })
       // As if every fix it may have were already spent on both goals.
       const r = runner.get('p')!
       ;(runner as unknown as { runs: Map<string, PlanRunState> }).runs.set('p', { ...r, fixTries: { M1: 3, M2: 3 } })
@@ -1044,7 +843,7 @@ describe('PlanRunner, trying the result out', () => {
     it('sends a finished task’s open guesses to the proxy, and only in Hands-off', async () => {
       const asked: string[] = []
       const withProxy = new PlanRunner({ dir: store, engine, project: (id) => (id === 'p' ? { id: 'p', name: 'demo', path: dir } : undefined), readEvents: (id) => events[id] ?? [], emit: () => undefined, timers: false, onGuesses: (_p, key) => asked.push(key) })
-      await withProxy.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 20, quality: 'balanced', mode: 'hands-off' })
+      await withProxy.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 1, limitUsd: 20, quality: 'balanced', mode: 'hands-off' })
       const build = engine.started[0]
       const said = { type: 'node.finished', at: 1, runId: build.runId, nodeId: 'build', attempt: 1, status: 'passed', costUsd: 0.1, tokens: 10, summary: 'Done.\nGUESS: Shots are: aimed with the mouse | aimed with the keys' } as RunEvent
       events[build.runId] = [said]
@@ -1060,7 +859,7 @@ describe('PlanRunner, trying the result out', () => {
   it('checks every goal when the person asks, once the run is not building, and builds nothing', async () => {
     fs.writeFileSync(path.join(dir, 'planning', 'OVERVIEW.md'), '# Game\n\n## Must-haves\n\n1. Shoot hoops\n2. Keep score\n')
     fs.writeFileSync(path.join(dir, 'planning', 'DIRECTION.md'), '# Game\n\n## Signature moments\n\n1. The net swishes\n')
-    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 20, quality: 'fast', afterBuild: 'off' })
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 1, limitUsd: 20, quality: 'fast', afterBuild: 'off' })
     expect(await runner.checkGoalsNow('p')).toEqual({ ok: false, error: expect.stringContaining('still building') })
     await landAll()
     expect(runner.get('p')!.status).toBe('finished')
@@ -1089,7 +888,7 @@ describe('PlanRunner, trying the result out', () => {
   })
 
   it('Hands-on: a finished task waits for the person to land it', async () => {
-    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 1, limitUsd: 20, quality: 'fast', afterBuild: 'off', mode: 'hands-on' })
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 1, limitUsd: 20, quality: 'fast', afterBuild: 'off', mode: 'hands-on' })
     const build = engine.started[0]
     build.done = true
     runner.onEvent(finish(build.runId, 'passed', { branch: 'b-1' }))
@@ -1104,7 +903,7 @@ describe('PlanRunner, trying the result out', () => {
   })
 
   it('never takes a look at Fast', async () => {
-    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'fast' })
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 20, quality: 'fast' })
     await landAll()
     expect(engine.started.some((s) => s.flowSlug === PLAN_QA_FLOW)).toBe(false)
     expect(runner.get('p')!.status).toBe('finished')
@@ -1122,7 +921,7 @@ describe('PlanRunner, trying the result out', () => {
   }
 
   it('Suggest: the fixes wait for the person, and nothing joins the plan or is built until they pick', async () => {
-    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'balanced', afterBuild: 'suggest' })
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 20, quality: 'balanced', afterBuild: 'suggest' })
     await landAll()
     const look = engine.started.find((s) => s.flowSlug === PLAN_QA_FLOW)!
     const before = fs.readFileSync(path.join(dir, 'planning', 'PLAN.md'), 'utf8')
@@ -1158,7 +957,7 @@ describe('PlanRunner, trying the result out', () => {
     await until(() => runner.get('p')!.qa!.status === 'review')
     // None picked: the plan is done as it stands, and nothing more is looked at.
     expect(await runner.reviewFixes('p', [])).toEqual({ ok: true })
-    await landAll()
+    await until(() => runner.get('p')!.status === 'finished')
     expect(runner.get('p')!.status).toBe('finished')
     expect(runner.get('p')!.qa).toMatchObject({ status: 'done', verdict: 'ship' })
     expect(engine.started.filter((s) => s.flowSlug === PLAN_QA_FLOW)).toHaveLength(2)
@@ -1166,14 +965,14 @@ describe('PlanRunner, trying the result out', () => {
   })
 
   it('Off: never takes a look, at any quality', async () => {
-    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'best', afterBuild: 'off' })
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 20, quality: 'best', afterBuild: 'off' })
     await landAll()
     expect(engine.started.some((s) => s.flowSlug === PLAN_QA_FLOW)).toBe(false)
     expect(runner.get('p')!.status).toBe('finished')
   })
 
   it('treats an answer it cannot read as no answer: the product stands as built', async () => {
-    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'balanced' })
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 20, quality: 'balanced' })
     await landAll()
     const look = engine.started.find((s) => s.flowSlug === PLAN_QA_FLOW)!
     answer(look.runId, { verdict: 'polish', scores: { works: 'great' }, tasks: [] })
@@ -1186,7 +985,7 @@ describe('PlanRunner, trying the result out', () => {
 
   it('starts a builder on the router\'s choice, and records it for the person', async () => {
     fs.writeFileSync(path.join(dir, 'planning', 'PLAN.md'), '- [ ] 1. **Playable core.** One hoop, one ball.\n      Kind: slice · Size: M\n      Needs: none\n')
-    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', landVia: 'local', parallel: 2, limitUsd: 20, quality: 'balanced' })
+    await runner.start({ projectId: 'p', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 2, limitUsd: 20, quality: 'balanced' })
     const t = runner.get('p')!.tasks[0]
     expect(t).toMatchObject({ kind: 'slice', model: 'Opus · xhigh', tries: 1 })
   })
