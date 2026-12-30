@@ -595,6 +595,25 @@ describe('a step that uses the app', () => {
     expect(fs.existsSync(served[0])).toBe(false)
   })
 
+  it('is connected to a desktop app itself, not to a browser of its own', async () => {
+    const fake = new Fake(() => ok({ result: qaAnswer, structured: JSON.parse(qaAnswer) }))
+    const engine = new RunEngine({
+      adapter: fake,
+      worktreeRoot: path.join(root, 'wt'),
+      emit: () => undefined,
+      install: async () => ({ ok: true }),
+      serveApp: async () => ({ url: 'http://127.0.0.1:5999', drive: 'http://127.0.0.1:9500', stop: () => undefined })
+    })
+    const r = await engine.start(args(buildQaBlueprint({ quality: 'balanced', maxTasks: 3 }), { plan: 'planning/PLAN.md', previous: '', maxTasks: '3' }))
+    if (!r.ok) throw new Error(r.error)
+    await engine.whenDone(r.runId)
+    const tools = JSON.parse(fake.reqs[0].mcpConfig!).mcpServers.playwright.args as string[]
+    expect(tools.slice(-2)).toEqual(['--cdp-endpoint', 'http://127.0.0.1:9500'])
+    expect(tools).not.toContain('--isolated')
+    expect(fake.reqs[0].prompt).toContain('this is the real one')
+    expect(fake.reqs[0].prompt).not.toContain('5999')
+  })
+
   it('is told to start the app itself where Agent Ship cannot serve it, and plainly when the app would not start', async () => {
     const plain = new Fake(() => ok({ result: qaAnswer, structured: JSON.parse(qaAnswer) }))
     const { engine } = harness(plain)

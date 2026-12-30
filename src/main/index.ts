@@ -503,7 +503,7 @@ app.whenReady().then(() => {
     // an agent that may not install or run anything (Codex's sandbox) can still use the real thing.
     serveApp: async (cwd, signal) => {
       const id = `serve-${crypto.randomUUID().slice(0, 8)}`
-      const r = await startPreview(id, cwd)
+      const r = await startPreview(id, cwd, { alone: true })
       if (!r.ok) {
         stopPreview(id, 0)
         return { error: r.error }
@@ -512,6 +512,7 @@ app.whenReady().then(() => {
       signal.addEventListener('abort', onAbort, { once: true })
       return {
         url: r.url,
+        drive: r.drive,
         stop: () => {
           signal.removeEventListener('abort', onAbort)
           stopPreview(id, 0)

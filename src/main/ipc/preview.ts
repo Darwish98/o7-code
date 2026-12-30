@@ -15,7 +15,7 @@ export function registerPreview(ctx: AppContext): void {
   ipcMain.handle('preview:start', async (_evt, projectId: string) => {
     const project = projectById(String(projectId))
     if (!project) return { ok: false, error: 'Unknown project.' }
-    return startPreview(project.id, project.path, true)
+    return startPreview(project.id, project.path, { loud: true })
   })
   ipcMain.handle('preview:stop', (_evt, projectId: string) => stopPreview(String(projectId)))
   // An app Agent Ship cannot start by itself: an agent reads the project and writes .agentship/run.json. The

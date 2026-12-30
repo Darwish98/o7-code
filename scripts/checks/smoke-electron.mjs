@@ -79,7 +79,7 @@ try {
     const d = JSON.parse(m.data)
     waiting.get(d.id)?.(d.result)
   }
-  const cmd = (method, params = {}) => new Promise((r) => (waiting.set(++seq, r), ws.send(JSON.stringify({ id: seq, method, params }))))
+  const cmd = (method, params = {}, sessionId) => new Promise((r) => (waiting.set(++seq, r), ws.send(JSON.stringify({ id: seq, method, params, sessionId }))))
   const js = async (expression) => (await cmd('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))?.result?.value
   const shot = async (name) => {
     if (!process.env.SHOTS) return
@@ -105,7 +105,14 @@ try {
   await reader.cancel()
   check(win.framed && win.title === 'Notes' && win.width > 580, 'its window has a bar with its name')
   check((await fetch(live.replace(/\/\w{48}\//, '/wrong/'))).status === 404, 'its address cannot be guessed')
-  await sleep(500)
+  // Clicked once a person could see it: a busy computer draws it later.
+  const drawn = async () => {
+    const frame = (await cmd('Target.getTargets')).targetInfos.find((t) => t.type === 'iframe')
+    const { sessionId } = frame ? await cmd('Target.attachToTarget', { targetId: frame.targetId, flatten: true }) : {}
+    return sessionId && (await cmd('Runtime.evaluate', { expression: `document.body.dataset.ready === '1'` }, sessionId))?.result?.value
+  }
+  check(await until(drawn, 20_000), 'its window is drawn')
+  await sleep(300)
   const at = { x: box.x + (box.width - win.width) / 2, y: box.y + (box.height - win.height - 32) / 2 }
   const click = async (x, y) => {
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await cmd('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 })

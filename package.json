@@ -22,6 +22,7 @@
     "e2e:plan": "node scripts/checks/e2e-plan.mjs",
     "smoke:tryit": "node scripts/checks/smoke-tryit.mjs",
     "smoke:electron": "node scripts/checks/smoke-electron.mjs",
+    "smoke:tester": "node scripts/checks/smoke-tester.mjs",
     "smoke:film": "node scripts/checks/smoke-film.mjs",
     "smoke:models": "node scripts/checks/smoke-models.mjs",
     "e2e:codex": "node scripts/checks/e2e-codex.mjs"

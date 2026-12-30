@@ -51,7 +51,7 @@ export interface EngineDeps {
   /** Agent Ship's brain, a Claude Code plugin directory loaded into steps that ask for it (`brain: true`). */
   brainDir?: string
   /** Starts the app in `cwd` for a step that asks (`serve: true`), and how to stop it; or why it could not. */
-  serveApp?: (cwd: string, signal: AbortSignal) => Promise<{ url: string; stop: () => void } | { error: string }>
+  serveApp?: (cwd: string, signal: AbortSignal) => Promise<{ url: string; /** A desktop app: where the browser tools reach the app itself. */ drive?: string; stop: () => void } | { error: string }>
   /** A run has used its limit and has work left: how many dollars more it may have, from whoever set the limit (a plan with money left). */
   moreMoney?: (runId: string, needUsd: number) => number
   /** What a builder should know about the others at work, for the start of its next prompt. Empty when there is nothing. */
@@ -63,6 +63,12 @@ const START_IT_YOURSELF = "Start the app with its dev command using the Bash too
 
 /** A desktop app has only its page at a web address: what its desktop side does is missing there, and is not a fault. */
 const DESKTOP_APP = " This is a desktop (Electron) app: that address shows its page alone, so anything its desktop side provides (files, windows, its preload API) is missing there and is not a fault. To judge those, build it and drive the real app with a short script using Playwright's `_electron`, written outside the project's own files."
+
+/** A desktop app the browser tools are connected to (electronHook.ts, `alone`). */
+const DESKTOP_DRIVEN = `Agent Ship has already started the app for you. It is a desktop (Electron) app, and this is the real one: its files, windows and preload API work. The browser tools are connected to it, so start with a snapshot; do not open an address and do not start the app yourself.
+- Each of its windows is a tab. So is its menu bar ("Menu"), a right-click menu, and every message or file question it asks: when a click seems to do nothing, list the tabs. When it asks for a file, type a full path; save only into a temporary folder.
+- A link it opens outside itself, a file it shows, or a notification does not happen on the screen: the console says what it would have done.
+- It starts with no saved data, as for a new user. To see what survives closing it, close its last window (close that tab) or quit it from its menu: Agent Ship opens it again by itself, with the same data. Wait some seconds and list the tabs; if the tools cannot reach it yet, wait and try again. Reloading a window does not show that. If it opens again when you did not close it, it crashed: the console says why. Phone sizes do not apply to it.`
 
 /** Whether the project in `dir` is an Electron app, from its package.json. */
 function isDesktopApp(dir: string): boolean {
@@ -546,7 +552,7 @@ export class RunEngine {
       syncDependencies({ cwd, project: a.projectPath, cacheRoot: depsRoot, signal, install: this.deps.install, againMs: this.deps.againMs }).catch((err: Error) => ({ ok: false as const, reason: err.message }))
 
     // --- one agent step -----------------------------------------------------------
-    const agentStepInner = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'agent' }>, attempt: number, running = '', copyDir?: string): Promise<Step> => {
+    const agentStepInner = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'agent' }>, attempt: number, running = '', copyDir?: string, drive?: string): Promise<Step> => {
       const remaining = roomFor(MIN_STEP_USD)
       if (remaining < MIN_STEP_USD) return { stop: usedUp() }
 
@@ -629,7 +635,7 @@ export class RunEngine {
             maxUsd: cap,
             jsonSchema: node.config.outputSchema,
             pluginDirs: brainOn ? [this.deps.brainDir!] : undefined,
-            mcpConfig: mcp.length ? mcpConfigJson(mcp, process.platform, browserChannel(), mcpLaunch()) : undefined,
+            mcpConfig: mcp.length ? mcpConfigJson(mcp, process.platform, browserChannel(), mcpLaunch(), drive) : undefined,
             stableInstructions: node.config.system ? renderTemplate(node.config.system, vars) : undefined,
             effort: stepEffort,
             leanTools: node.config.leanTools,
@@ -860,24 +866,26 @@ export class RunEngine {
      * The app running for a step that looks at it: in a scratch copy of what it is looking at, with its dependencies
      * installed. `use` is told where (or why not); the app and the copy go when it ends.
      */
-    const withApp = async <T>(c: Ctx, nodeId: string, use: (running: string, dir?: string) => Promise<T>): Promise<T> => {
+    const withApp = async <T>(c: Ctx, nodeId: string, use: (running: string, dir?: string, drive?: string) => Promise<T>): Promise<T> => {
       if (!this.deps.serveApp) return use('')
       let copy: Awaited<ReturnType<typeof git.createDetachedWorktree>> | null = null
       let stop = (): void => undefined
       let running = ''
+      let drive: string | undefined
       try {
         copy = await git.createDetachedWorktree(a.projectPath, this.deps.worktreeRoot, `${short}-${git.safeName(nodeId)}-app`, c.branch ?? 'HEAD')
         await syncDeps(copy.path, c.signal)
         const r = await this.deps.serveApp(copy.path, c.signal)
         if ('url' in r) {
           stop = r.stop
-          running = `Agent Ship has already started the app for you at ${r.url}. Open that address with the browser tools; do not start the app yourself. If it does not load, that is the first thing to fix.${isDesktopApp(copy.path) ? DESKTOP_APP : ''}`
+          drive = r.drive
+          running = drive ? DESKTOP_DRIVEN : `Agent Ship has already started the app for you at ${r.url}. Open that address with the browser tools; do not start the app yourself. If it does not load, that is the first thing to fix.${isDesktopApp(copy.path) ? DESKTOP_APP : ''}`
         } else running = `Agent Ship tried to start the app and could not: ${clip(r.error, 400)}. An app that does not start is the first thing to fix: say so, then look at what you can.`
       } catch (err) {
         running = `Agent Ship could not prepare the app (${clip((err as Error).message, 300)}). ${START_IT_YOURSELF}`
       }
       try {
-        return await use(running, copy?.path)
+        return await use(running, copy?.path, drive)
       } finally {
         stop()
         if (copy) await git.removeWorktree(a.projectPath, copy).catch(() => undefined)
@@ -886,7 +894,7 @@ export class RunEngine {
 
     /** One agent step. One that asks for the app (`serve`) gets it running first and is told where. */
     const agentStep = async (c: Ctx, node: Extract<BlueprintNode, { kind: 'agent' }>, attempt: number): Promise<Step> =>
-      node.config.serve ? withApp(c, node.id, (running, dir) => agentStepInner(c, node, attempt, running, dir)) : agentStepInner(c, node, attempt)
+      node.config.serve ? withApp(c, node.id, (running, dir, drive) => agentStepInner(c, node, attempt, running, dir, drive)) : agentStepInner(c, node, attempt)
 
     // --- running the tests --------------------------------------------------------
 
@@ -1077,7 +1085,7 @@ export class RunEngine {
           let res: StepResult
           try {
             const session = crypto.randomUUID()
-            const ask = (prompt: string, resume: boolean, maxUsd: number): Promise<StepResult> => this.deps.adapter.run({
+            const ask = (prompt: string, resume: boolean, maxUsd: number, drive?: string): Promise<StepResult> => this.deps.adapter.run({
               role: node.config.agentRoute?.role ?? 'review',
               prompt,
               cwd: c.cwd,
@@ -1086,7 +1094,7 @@ export class RunEngine {
               model: pick?.model ?? node.config.agentModel,
               effort: pick?.effort,
               fallbackModels: pick?.fallback,
-              mcpConfig: judgeMcp.length ? mcpConfigJson(judgeMcp, process.platform, browserChannel(), mcpLaunch()) : undefined,
+              mcpConfig: judgeMcp.length ? mcpConfigJson(judgeMcp, process.platform, browserChannel(), mcpLaunch(), drive) : undefined,
               access: 'read',
               tools: [...node.config.agentTools.map((t) => renderTemplate(t, promptVars(view(), c.upstream, { branch: c.branch ?? '' }))), ...brainTools(false, judgeMcp)],
               maxUsd,
@@ -1095,13 +1103,13 @@ export class RunEngine {
               timeoutMs: (node.budget?.maxMinutes ?? DEFAULT_AGENT_MINUTES) * 60_000,
               signal: c.signal
             })
-            const judge = async (running: string): Promise<StepResult> => {
-              const first = await ask(judgeWith(running), false, capUsd)
+            const judge = async (running: string, _dir?: string, drive?: string): Promise<StepResult> => {
+              const first = await ask(judgeWith(running), false, capUsd, drive)
               if (!first.budgetExhausted || c.signal.aborted) return first
               // It looked for longer than its share: what it has seen is paid for, so it is asked for its answer.
               const room = Math.min(Math.max(MONEY.minTopUpUsd, capUsd / 2), roomFor(Math.max(0, MONEY.minTopUpUsd + first.costUsd - capUsd)) + capUsd - first.costUsd)
               if (room < MONEY.minTopUpUsd) return first
-              const last = await ask('You reached your spending limit for looking. Do not look at anything else: answer now, from what you have already seen.', true, room)
+              const last = await ask('You reached your spending limit for looking. Do not look at anything else: answer now, from what you have already seen.', true, room, drive)
               return { ...last, costUsd: first.costUsd + last.costUsd, tokens: first.tokens + last.tokens }
             }
             res = node.config.agentServe ? await withApp(c, node.id, judge) : await judge('')

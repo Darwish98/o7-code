@@ -38,12 +38,14 @@ export interface McpLaunch {
  * The `--mcp-config` JSON for these servers. They run through npx (downloaded on first use): started as `launch`
  * says when Agent Ship found it (src/main/engine/which.ts), else by name (native Windows needs `cmd /c` for that).
  */
-export function mcpConfigJson(ids: readonly McpId[], platform: NodeJS.Platform, browser?: string | null, launch?: McpLaunch): string {
+export function mcpConfigJson(ids: readonly McpId[], platform: NodeJS.Platform, browser?: string | null, launch?: McpLaunch, drive?: string): string {
   const servers: Record<string, { command: string; args: string[]; env?: Record<string, string> }> = {}
   for (const id of new Set(ids)) {
     const s = MCP_CATALOG[id]
-    // The installed browser to drive, when Playwright's default (Chrome) may not be there.
-    const npx = ['-y', s.pkg, ...s.args, ...(id === 'browser' && browser ? ['--browser', browser] : [])]
+    // A desktop app that is running is driven itself (`drive`), with no browser of its own. Else the installed
+    // browser, when Playwright's default (Chrome) may not be there.
+    const args = id !== 'browser' ? s.args : drive ? ['--cdp-endpoint', drive] : [...s.args, ...(browser ? ['--browser', browser] : [])]
+    const npx = ['-y', s.pkg, ...args]
     servers[s.name] = launch
       ? { command: launch.command, args: [...launch.prefix, ...npx], env: { PATH: launch.path } }
       : platform === 'win32'

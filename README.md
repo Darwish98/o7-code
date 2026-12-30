@@ -337,6 +337,11 @@ Or push a `v*` tag to trigger `.github/workflows/build.yml`.
 - **Desktop apps in App.** An Electron project runs for real and its window is shown inside App. Tried on Windows only.
   Its own message boxes and right-click menus open as normal windows over Agent Ship, and a date or colour picker
   that opens outside the page is not shown.
+- **Desktop apps in "Try it out".** The tester's browser tools are connected to the real app, started with an empty
+  data folder and off the screen. Its menus, messages and file questions are tabs the tester can answer; links and
+  notifications are written to the console instead of opening. When the tester closes the app it opens again with the
+  same data (ten times at most), so it can check what is saved. A question the app stands still for (Electron's
+  `...Sync` dialogs) is answered "Cancel". While it runs, other programs on this computer could reach the app too.
 - Claude Code and Codex. Every agent step goes through one interface (`src/main/engine/adapter.ts`), and
   `src/main/engine/dispatch.ts` picks the company. Codex 0.172 has run for real (edits, carrying a session on, structured answers, a plan change
   through the app); OpenAI accepts only strict JSON schemas, so the adapter makes each step's schema strict and the

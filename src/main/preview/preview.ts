@@ -161,7 +161,7 @@ export function previewBlocker(projectPath: string): string | null {
 export const overlayScript = (): string => `(${xrayOverlay.toString()})();\n(${xraySystems.toString()})()`
 
 /** `via`: what the app is made with, as a person says it. `fix`: the start-up recipe is what needs fixing. */
-export type Started = { ok: true; url: string; via: string; /** A desktop app: what is shown is its window. */ desktop?: boolean } | { ok: false; error: string; fix?: 'recipe' }
+export type Started = { ok: true; url: string; via: string; /** A desktop app: what is shown is its window. */ desktop?: boolean; /** Where an agent's browser tools reach the desktop app itself. */ drive?: string } | { ok: false; error: string; fix?: 'recipe' }
 
 /**
  * One entry per project from the moment its server is asked for, so a second ask while it starts gets the
@@ -177,6 +177,8 @@ interface Preview {
   stage?: Stage
   /** A person is there to hear it. */
   loud?: boolean
+  /** An agent uses it and nobody is at the screen: a desktop app is given to its tools, and asks nothing there. */
+  alone?: boolean
   url: string
   ready: Promise<Started>
   stopTimer?: NodeJS.Timeout
@@ -416,6 +418,26 @@ export function mutePreviews(on: boolean): void {
 /** What the person closed themselves: nothing went wrong. */
 export const CLOSED = 'You closed the app.'
 
+/**
+ * Where tools reach the app: it takes a free port itself and writes it down with its data. (A port chosen for it
+ * could be taken by another app in between, and the agent would then use that one.)
+ */
+async function driveOf(data: string): Promise<string | undefined> {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const port = Number(fs.readFileSync(path.join(data, 'DevToolsActivePort'), 'utf8').split('\n')[0])
+      if (port) return `http://127.0.0.1:${port}`
+    } catch {
+      // Not written yet.
+    }
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  return undefined
+}
+
+/** How many times an agent's desktop app is opened in one look. */
+const MOST_OPENS = 10
+
 /** Runs an Electron app for real, its windows kept off the screen and shown on a page of Agent Ship's. */
 async function runElectron(projectPath: string, recipe: RunRecipe, entry: Preview): Promise<Started> {
   const stage = await openStage((on) => sounded?.(on))
@@ -430,20 +452,17 @@ async function runElectron(projectPath: string, recipe: RunRecipe, entry: Previe
   for (const k of Object.keys(env)) if (/^(ELECTRON_|NODE_ENV)/i.test(k)) delete env[k]
   env.AGENT_SHIP_STAGE = stage.key
   env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --require "${hook.replace(/\\/g, '/')}"`.trim()
-  const since = Date.now()
-  const child = spawn(recipe.command, {
-    cwd: recipe.cwd ? path.join(projectPath, recipe.cwd) : projectPath,
-    shell: true,
-    env: { ...env, ...treeEnv(since) },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-    detached: process.platform !== 'win32'
-  })
-  entry.child = child
-  note(child.pid, since)
+  const data = entry.alone ? path.join(dir, 'data') : ''
+  if (data) {
+    fs.rmSync(data, { recursive: true, force: true })
+    fs.mkdirSync(data, { recursive: true })
+  }
   return new Promise((resolve) => {
     let said = ''
     let settled = false
+    /** Where the agent's tools hold on to the app: the same after it is opened again. */
+    let drive: string | undefined
+    let opened = 0
     const done = (r: Started): void => {
       if (settled) return
       settled = true
@@ -457,21 +476,40 @@ async function runElectron(projectPath: string, recipe: RunRecipe, entry: Previe
       const line = settled ? '' : progressLine(said)
       if (line) for (const [id, e] of previews) if (e === entry) progressed?.(id, line)
     }
-    child.stdout?.on('data', read)
-    child.stderr?.on('data', read)
-    child.on('error', (err) => done({ ok: false, error: `Could not run "${recipe.command}": ${err.message}`, fix: 'recipe' }))
-    child.on('exit', (code) => {
-      unnote(child.pid)
-      if (!settled) return done({ ok: false, error: code ? `${startHint(recipe.command, said) ?? `The app stopped (exit ${code}).`} ${failureOf(said)}`.trim() : 'It closed at once, without a window. If it is already open on this computer, close it there first.', fix: 'recipe' })
-      if (entry.stopped) return
-      entry.stopped = true
-      stage.close()
-      for (const [id, e] of previews) if (e === entry) previews.delete(id), exited?.(id, code ? `The app stopped (exit ${code}). ${failureOf(said)}`.trim() : CLOSED)
-    })
-    void stage.shown.then(() => {
+    const open = (why = ''): void => {
+      opened++
+      const since = Date.now()
+      const child = spawn(recipe.command, {
+        cwd: recipe.cwd ? path.join(projectPath, recipe.cwd) : projectPath,
+        shell: true,
+        env: { ...env, ...(data ? { AGENT_SHIP_ALONE: JSON.stringify({ data, port: drive ? Number(new URL(drive).port) : 0, why }) } : {}), ...treeEnv(since) },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        detached: process.platform !== 'win32'
+      })
+      entry.child = child
+      note(child.pid, since)
+      child.stdout?.on('data', read)
+      child.stderr?.on('data', read)
+      child.on('error', (err) => done({ ok: false, error: `Could not run "${recipe.command}": ${err.message}`, fix: 'recipe' }))
+      child.on('exit', (code) => {
+        unnote(child.pid)
+        if (!settled) return done({ ok: false, error: code ? `${startHint(recipe.command, said) ?? `The app stopped (exit ${code}).`} ${failureOf(said)}`.trim() : 'It closed at once, without a window. If it is already open on this computer, close it there first.', fix: 'recipe' })
+        if (entry.stopped) return
+        // An agent closes it to see what is still there the next time: it opens again, on the same data. One that
+        // stops as soon as it opens, or again and again, is left closed.
+        if (drive && opened < MOST_OPENS && Date.now() - since > 2000) return open(code ? `The app stopped by itself (exit ${code}). ${failureOf(said)}`.trim() : 'The app was closed.')
+        entry.stopped = true
+        stage.close()
+        for (const [id, e] of previews) if (e === entry) previews.delete(id), exited?.(id, code ? `The app stopped (exit ${code}). ${failureOf(said)}`.trim() : CLOSED)
+      })
+    }
+    open()
+    void stage.shown.then(async () => {
       if (settled) return
       entry.url = stage.url
-      done({ ok: true, url: stage.url, via: 'Electron', desktop: true })
+      drive = data ? await driveOf(data) : undefined
+      done({ ok: true, url: stage.url, via: 'Electron', desktop: true, ...(drive ? { drive } : {}) })
     })
   })
 }
@@ -570,7 +608,7 @@ const longPath = (p: string): string => {
 }
 
 /** `loud`: a person is there to hear it. A desktop app plays its sound itself, so one opened for a picture is muted. */
-export function startPreview(projectId: string, given: string, loud = false): Promise<Started> {
+export function startPreview(projectId: string, given: string, { loud = false, alone = false } = {}): Promise<Started> {
   const projectPath = longPath(given)
   const known = previews.get(projectId)
   if (known && !known.stopped) {
@@ -579,7 +617,7 @@ export function startPreview(projectId: string, given: string, loud = false): Pr
     known.stopTimer = undefined
     return known.ready
   }
-  const entry: Preview = { loud, child: null, url: '', stopped: false, ready: Promise.resolve({ ok: false, error: '' }) }
+  const entry: Preview = { loud, alone, child: null, url: '', stopped: false, ready: Promise.resolve({ ok: false, error: '' }) }
   previews.set(projectId, entry)
   entry.ready = (async (): Promise<Started> => {
     const plan = howToRun(projectPath)

@@ -52,11 +52,48 @@ export function pageBridge(): void {
   room()
 }
 
-export function electronHook(req: (id: string) => any, script: string): void {
+/** What the app would ask outside its pages (a message, a file, a menu), as a page: answers with the button pressed. */
+export function cardPage(spec: { title: string; lines: string[]; buttons: string[]; field?: string; check?: string }): Promise<{ at: number; text: string; checked: boolean }> {
+  document.title = spec.title
+  document.body.replaceChildren()
+  const add = (tag: string, text: string): any => {
+    const el = document.createElement(tag)
+    el.textContent = text
+    document.body.append(el)
+    return el
+  }
+  add('h1', spec.title)
+  for (const l of spec.lines) add('p', l)
+  let field: HTMLTextAreaElement | null = null
+  let box: HTMLInputElement | null = null
+  if (spec.field !== undefined) {
+    field = document.createElement('textarea')
+    field.value = spec.field
+    field.cols = 70
+    add('label', 'Full path, one on each line ').append(field)
+  }
+  if (spec.check) {
+    box = document.createElement('input')
+    box.type = 'checkbox'
+    add('label', spec.check).prepend(box)
+  }
+  return new Promise((resolve) => {
+    const answer = (at: number): void => {
+      resolve({ at, text: field?.value ?? '', checked: box?.checked === true })
+      document.body.textContent = 'Answered.'
+    }
+    spec.buttons.forEach((b, at) => (add('button', b).onclick = () => answer(at)))
+  })
+}
+
+export function electronHook(req: (id: string) => any, script: string, card = ''): void {
   if ((process as any).type !== 'browser' || !process.env.AGENT_SHIP_STAGE) return
   const [port, token] = process.env.AGENT_SHIP_STAGE.split(' ')
   // What the app starts itself (a server, an agent) is not to be held.
   delete process.env.AGENT_SHIP_STAGE
+  // An agent uses the app and nobody is at the screen: { folder for its data, port to reach it by (0: any), why it was opened again }.
+  const alone = process.env.AGENT_SHIP_ALONE ? JSON.parse(process.env.AGENT_SHIP_ALONE) : null
+  delete process.env.AGENT_SHIP_ALONE
   const left = (process.env.NODE_OPTIONS ?? '').replace(/--require "[^"]*agentship-electron\.cjs"/, '').trim()
   if (left) process.env.NODE_OPTIONS = left
   else delete process.env.NODE_OPTIONS
@@ -68,9 +105,15 @@ export function electronHook(req: (id: string) => any, script: string): void {
   say({ token })
 
   process.nextTick(() => {
-    const { app, dialog, Menu, screen, BrowserWindow } = req('electron')
+    const { app, dialog, Menu, Notification, screen, shell, BrowserWindow } = req('electron')
     // Windows stops drawing a window nobody can see.
     app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+    if (alone) {
+      app.commandLine.appendSwitch('remote-debugging-port', String(alone.port))
+      app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1')
+      // Never the person's own data, and never in the way of the app they may have open.
+      app.setPath('userData', alone.data)
+    }
     // Agent Ship is gone: so is its copy of the app.
     socket.on('close', () => app.exit(0))
 
@@ -80,13 +123,17 @@ export function electronHook(req: (id: string) => any, script: string): void {
     let own = false
     let muted = false
     const front = (): any => shown[shown.length - 1]
+    const menuOf = (w: any): any => {
+      const framed = held.get(w).bounds().height - w.getContentSize()[1] > 20
+      return framed && process.platform !== 'darwin' && w.isMenuBarVisible() ? Menu.getApplicationMenu() : null
+    }
     const state = (): void => {
       const w = front()
       if (!w || w.isDestroyed()) return
       const h = held.get(w)
       const [width, height] = w.getContentSize()
       const framed = h.bounds().height - height > 20
-      const menu = framed && process.platform !== 'darwin' && w.isMenuBarVisible() ? Menu.getApplicationMenu() : null
+      const menu = menuOf(w)
       say({
         t: 'win',
         id: w.id,
@@ -115,7 +162,10 @@ export function electronHook(req: (id: string) => any, script: string): void {
       if (!shown.includes(w)) return
       const top = front() === w
       shown = shown.filter((x) => x !== w)
-      if (!shown.length) return say({ t: 'none' })
+      if (!shown.length) {
+        menu?.destroy?.()
+        return say({ t: 'none' })
+      }
       if (top) held.get(front()).start()
       state()
     }
@@ -132,6 +182,12 @@ export function electronHook(req: (id: string) => any, script: string): void {
       w.setSkipTaskbar(true)
       wc.setBackgroundThrottling(false)
       if (muted) wc.setAudioMuted(true)
+      if (alone && wc.listenerCount('-run-dialog')) {
+        // A page's own alert or confirm: the agent's tools answer it, so Electron does not ask it too. One nobody
+        // could answer (asked before the tools were there) does not hold the app for good.
+        wc.removeAllListeners('-run-dialog')
+        wc.on('-run-dialog', (_i: unknown, answer: any) => void setTimeout(() => answer?.(true, ''), 60_000))
+      }
 
       const send = (method: string, params?: unknown): Promise<any> => wc.debugger.sendCommand(method, params).catch(() => undefined)
       h.send = send
@@ -152,7 +208,8 @@ export function electronHook(req: (id: string) => any, script: string): void {
       }
       h.start = (): void => {
         h.on = true
-        void send('Page.startScreencast', { format: 'jpeg', quality: 92 })
+        // Nobody watches: the agent takes its own pictures.
+        if (!alone) void send('Page.startScreencast', { format: 'jpeg', quality: 92 })
       }
       h.stop = (): void => {
         h.on = false
@@ -183,6 +240,13 @@ export function electronHook(req: (id: string) => any, script: string): void {
         real.show()
         away()
         bring(w)
+        if (!alone) return
+        void menuTab()
+        if (!alone.why) return
+        const why = `${alone.why} Agent Ship opened it again, with the same data.`
+        alone.why = ''
+        if (wc.isLoading()) wc.once('dom-ready', () => instead(why))
+        else instead(why)
       }
       const big = (on: boolean): void => {
         if (h.big === on) return
@@ -246,6 +310,134 @@ export function electronHook(req: (id: string) => any, script: string): void {
     // Developer tools would open as a window of their own.
     app.on('web-contents-created', (_e: unknown, wc: any) => Object.assign(wc, { openDevTools: () => undefined, toggleDevTools: () => undefined }))
 
+    // --- nobody at the screen: what would open there is a window of the app's own, which the agent finds as a tab ---
+    const cards = new Set<any>()
+    const allWindows = BrowserWindow.getAllWindows.bind(BrowserWindow)
+    const appWindows = (): any[] => allWindows().filter((w: any) => !cards.has(w))
+    let menu: any = null
+    let quiet = false
+    const newCard = async (title: string): Promise<any> => {
+      own = true
+      // A session of its own: what the app does to its pages' requests does not reach it.
+      const w = new BrowserWindow({ x: FAR, y: 0, width: 640, height: 480, show: false, frame: false, skipTaskbar: true, webPreferences: { partition: 'agentship', backgroundThrottling: false } })
+      own = false
+      cards.add(w)
+      w.on('closed', () => cards.delete(w))
+      w.showInactive()
+      await w.loadURL(`data:text/html;charset=utf-8,<title>${encodeURIComponent(title)}</title>`)
+      return w
+    }
+    const fill = (w: any, spec: unknown): Promise<any> =>
+      Promise.race([w.webContents.executeJavaScript(`(${card})(${JSON.stringify(spec)})`), new Promise((r) => w.once('closed', () => r(null)))]).catch(() => null)
+    /** Asks, and gives the answer: null when the agent closed the question. */
+    const question = async (spec: any): Promise<any> => {
+      const early = !appWindows().length
+      const w = await newCard(spec.title)
+      // An app may ask before it has a window: it is up all the same.
+      say({ t: 'win', title: spec.title })
+      const answer = await fill(w, spec)
+      // A moment later: the press that answered it is still being finished on this page.
+      setTimeout(() => {
+        if (w.isDestroyed()) return
+        // One asked before the app had a window is not its last window closing.
+        quiet = early && !appWindows().length
+        w.destroy()
+        setImmediate(() => (quiet = false))
+      }, 1200)
+      return answer
+    }
+    /** What happens outside the app is not done, and said in its console. */
+    const instead = (what: string): void => {
+      const w = front()
+      if (w && !w.isDestroyed()) void held.get(w).run(`console.info(${JSON.stringify(`[Agent Ship] ${what}`)})`)
+    }
+    const choices = (m: any, before = ''): { name: string; item: any }[] =>
+      m.items.flatMap((item: any) => {
+        if (!item.visible || item.type === 'separator') return []
+        const name = before + (item.label || item.role || '').replace(/&(?=\w)/g, '')
+        if (item.submenu) return choices(item.submenu, `${name} > `)
+        return item.enabled ? [{ name: item.checked ? `${name} (on)` : name, item }] : []
+      })
+    const press = (item: any): void => {
+      const w = front()
+      item.click({}, w, w?.webContents)
+    }
+    /** The menu bar, for as long as the app has a window. */
+    const menuTab = async (): Promise<void> => {
+      if (menu || !front() || !menuOf(front())) return
+      menu = {}
+      const w = (menu = await newCard('Menu'))
+      while (!w.isDestroyed()) {
+        const m = Menu.getApplicationMenu()
+        const all = m ? choices(m) : []
+        const changed = new Promise((r) => (w.again = r))
+        const a = await Promise.race([fill(w, { title: 'Menu', lines: ["The menu bar of the app's window."], buttons: all.map((c) => c.name) }), changed])
+        if (a?.at >= 0) press(all[a.at].item)
+      }
+      menu = null
+    }
+    if (alone) {
+      BrowserWindow.getAllWindows = appWindows
+      const emit = app.emit
+      app.emit = function (name: string, ...a: any[]) {
+        if (name === 'window-all-closed' && quiet) return true
+        return emit.call(this, name, ...a)
+      }
+      const setMenu = Menu.setApplicationMenu
+      Menu.setApplicationMenu = (m: any) => {
+        setMenu.call(Menu, m)
+        menu?.again?.()
+      }
+      Menu.prototype.popup = function (o: any) {
+        const all = choices(this)
+        void question({ title: 'Right-click menu', lines: [], buttons: [...all.map((c) => c.name), 'Close this menu'] }).then((a) => {
+          if (all[a?.at]) press(all[a.at].item)
+          this.emit('menu-will-close')
+          o?.callback?.()
+        })
+      }
+      const opts = (a: any[]): any => a[a.length - 1] ?? {}
+      const file = async (title: string, o: any, ok: string): Promise<string[]> => {
+        const a = await question({ title: o.title || title, lines: [o.message, ...(o.filters ?? []).map((f: any) => `${f.name}: ${f.extensions.join(', ')}`)].filter(Boolean), field: o.defaultPath ?? '', buttons: [o.buttonLabel || ok, 'Cancel'] })
+        return a?.at === 0 ? a.text.split('\n').map((l: string) => l.trim()).filter(Boolean) : []
+      }
+      const no = (o: any): number => o.cancelId ?? Math.max(0, (o.buttons ?? []).findIndex((b: string) => /^(&?cancel|&?no)$/i.test(b)))
+      Object.assign(dialog, {
+        showMessageBox: async (...a: any[]) => {
+          const o = opts(a)
+          const r = await question({ title: o.title || 'Message', lines: [o.message, o.detail].filter(Boolean), check: o.checkboxLabel, buttons: o.buttons?.length ? o.buttons.map((b: string) => b.replace(/&(?=\w)/g, '')) : ['OK'] })
+          return { response: r?.at ?? no(o), checkboxChecked: r?.checked ?? false }
+        },
+        showErrorBox: (title: string, text: string) => void question({ title: title || 'Error', lines: [text], buttons: ['OK'] }),
+        showOpenDialog: async (...a: any[]) => {
+          const filePaths = await file('Open a file', opts(a), 'Open')
+          return { canceled: !filePaths.length, filePaths }
+        },
+        showSaveDialog: async (...a: any[]) => {
+          const [filePath] = await file('Save a file', opts(a), 'Save')
+          return { canceled: !filePath, filePath: filePath ?? '' }
+        },
+        // The app stands still until these are answered, so nobody could.
+        showMessageBoxSync: (...a: any[]) => {
+          const o = opts(a)
+          instead(`The app asked "${o.message}" (${(o.buttons ?? ['OK']).join(' / ')}). Answered for you: ${o.buttons?.[no(o)] ?? 'OK'}`)
+          return no(o)
+        },
+        showOpenDialogSync: () => void instead('The app asked for a file to open. Answered for you: Cancel'),
+        showSaveDialogSync: () => void instead('The app asked where to save a file. Answered for you: Cancel')
+      })
+      Object.assign(shell, {
+        openExternal: async (url: string) => instead(`The app would open this in the browser: ${url}`),
+        openPath: async (p: string) => (instead(`The app would open this file: ${p}`), ''),
+        showItemInFolder: (p: string) => instead(`The app would show this file in its folder: ${p}`),
+        beep: () => undefined
+      })
+      Notification.prototype.show = function () {
+        instead(`The app would show a notification: ${this.title}. ${this.body}`)
+        this.emit('show', {})
+      }
+    }
+
     // A question opens over the window it belongs to, which is far away: it gets one in the middle of the screen.
     const host = (): any => {
       own = true
@@ -254,7 +446,7 @@ export function electronHook(req: (id: string) => any, script: string): void {
       own = false
       return w
     }
-    for (const name of ['showMessageBox', 'showMessageBoxSync', 'showOpenDialog', 'showOpenDialogSync', 'showSaveDialog', 'showSaveDialogSync']) {
+    for (const name of alone ? [] : ['showMessageBox', 'showMessageBoxSync', 'showOpenDialog', 'showOpenDialogSync', 'showSaveDialog', 'showSaveDialogSync']) {
       const ask = dialog[name].bind(dialog)
       dialog[name] = (...a: any[]) => {
         const over = host()
@@ -271,9 +463,10 @@ export function electronHook(req: (id: string) => any, script: string): void {
     }
     const popup = Menu.prototype.popup
     // At the pointer, wherever in Agent Ship that is.
-    Menu.prototype.popup = function (o: any) {
-      return popup.call(this, { ...o, x: undefined, y: undefined })
-    }
+    if (!alone)
+      Menu.prototype.popup = function (o: any) {
+        return popup.call(this, { ...o, x: undefined, y: undefined })
+      }
 
     let rest = ''
     socket.setEncoding('utf8')
@@ -310,5 +503,5 @@ export function electronHook(req: (id: string) => any, script: string): void {
 /** The hook as a file: X-ray's own script goes in with it, speaking to the bridge in place of a parent window. */
 export const hookFile = (xray: string): string => {
   const page = `(${pageBridge.toString()})();\n${xray.replace(/\bwindow\.parent\b/g, 'window.__agentshipParent')}`
-  return `;(${electronHook.toString()})(require, ${JSON.stringify(page)})\n`
+  return `;(${electronHook.toString()})(require, ${JSON.stringify(page)}, ${JSON.stringify(cardPage.toString())})\n`
 }
