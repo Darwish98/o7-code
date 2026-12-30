@@ -15,41 +15,60 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/plan-light.webp" />
-    <img src="docs/images/plan-dark.webp" width="100%" alt="A plan in o7 Code: one first task, then four tasks that agents build side by side, with the likely cost and an Approve and build button" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/preview-light.webp" />
+    <img src="docs/images/preview-dark.webp" width="100%" alt="A finished app running inside o7 Code. One button is picked: the goals it serves, the task that built it, and a box to ask for a change" />
   </picture>
 </p>
 
 With a coding agent, you write a prompt and hope it guesses the rest right. With o7 Code you describe the idea once, then
 pick what you like. Your picks become a plan you can read and change, and nothing is built until you approve it.
 
-It runs on top of [Claude Code](https://claude.com/claude-code) and [Codex](https://developers.openai.com/codex/cli),
-signed in with your own account.
+It runs on the agents you already have, [Claude Code](https://claude.com/claude-code) and
+[Codex](https://developers.openai.com/codex/cli), signed in with your own accounts.
 
 ## Don't prompt. Pick.
+
+Here is one idea, from the first sentence to the launch: *"Tell me what to cook tonight from what is already in the fridge."*
+
+### 1. Pick what feels like yours
+
+You get three takes on your idea, each with its own look. Pick one, mix them, or say what you want instead, typed or spoken.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/images/pick-light.webp" />
-    <img src="docs/images/pick-dark.webp" width="100%" alt="The interview: the question Which one feels like yours, with three concepts to pick from, each with a small picture" />
+    <img src="docs/images/pick-dark.webp" width="100%" alt="The interview asks Which one feels like yours, with three concepts: Fridge Door, Recipe Box and Slot Machine" />
   </picture>
 </p>
 
-1. **Describe** the idea in a few sentences, typed or spoken.
-2. **Pick** a concept, then the look, the layout and what to leave out, one question at a time.
-3. **Approve** the plan: every task, what it waits for, and what it will likely cost.
-4. **Watch** agents build it, each task in its own branch, tested and reviewed before it ships.
-5. **Check** it: an agent opens the running app and tries each goal in your own words.
-6. **Launch** it with a demo video and a picture to share, made from your real app.
+### 2. Watch your answers become the brief
 
-## What you get
+One question at a time. The goal, who it is for, what it must do and what to leave out are written down beside you as you
+answer, and you can edit any line. When an agent has to guess, it says so, and you settle it.
 
-- **No silent guesses.** When an agent has to assume something, it tells you, and you can change it.
-- **Your subscriptions.** It drives the agents you are already signed in to, and never sees your password or token.
-- **A limit on every run.** You see the likely cost first, and set the most it may spend.
-- **Nothing ships untested.** Work reaches your main branch only after the merged result passes your project's tests.
-- **Point at your app.** Click any part of it to see which task built it, and why. Then ask for a change right there.
-- **Every agent in view.** See what each one reads, runs and edits. Pause it, stop it, or send it a note.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/choices-light.webp" />
+    <img src="docs/images/choices-dark.webp" width="100%" alt="A question about the layout with three drawn options. On the left, what you decided so far. On the right, the plan so far: goal, users, must-haves, and what it is not doing" />
+  </picture>
+</p>
+
+### 3. See the whole plan before it runs
+
+Your choices on top, every task below, what each one waits for, and the likely cost. Change a choice and the tasks that rest
+on it change too. You set the most it may spend, then approve.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/plan-light.webp" />
+    <img src="docs/images/plan-dark.webp" width="100%" alt="The plan: four choices, then one first task and three tasks that agents build side by side, with the likely cost and an Approve and build button" />
+  </picture>
+</p>
+
+### 4. Watch every agent work
+
+Each task is built in its own branch, tested and reviewed. See what an agent reads, runs and edits. Pause it, stop it, or
+send it a note.
 
 <p align="center">
   <picture>
@@ -58,6 +77,31 @@ signed in with your own account.
   </picture>
 </p>
 
+### 5. Point at your app
+
+Your app runs inside o7 Code (that is the picture at the top). Click any part of it to see which goal it is there for and
+which task built it, then say what to change. An agent also opens the app and tries each goal in your own words, so you see
+what works and what is left for you to judge.
+
+### 6. Launch it
+
+See what a stranger would trip over, such as a missing link, a starter title or a key left in the code, and have agents fix
+it. Then get a demo video, a picture and a post to share, made from your real app.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/launch-light.webp" />
+    <img src="docs/images/launch-dark.webp" width="100%" alt="The Launch screen: a checklist of what is ready and what is left, and a demo video of the app" />
+  </picture>
+</p>
+
+## What you can count on
+
+- **No silent guesses.** Every assumption is listed, and yours to change.
+- **Your subscriptions.** It drives the agents you are already signed in to, and never sees your password or token.
+- **A limit on every run.** You see the likely cost first, and set the most it may spend.
+- **Nothing ships untested.** Work reaches your main branch only after the merged result passes your project's tests.
+
 ## Install
 
 > [!NOTE]
@@ -65,8 +109,9 @@ signed in with your own account.
 > tried there.
 
 **[Download o7 Code](https://o7code.com/download)**, or pick a version from [Releases](https://github.com/Darwish98/o7-code/releases).
-You also need [Git](https://git-scm.com/downloads) and [Claude Code](https://claude.com/claude-code), signed in. Codex is
-optional. The installer is not signed yet, so Windows may ask you to confirm that you want to run it.
+You also need [Git](https://git-scm.com/downloads) and [Claude Code](https://claude.com/claude-code), signed in. Add
+[Codex](https://developers.openai.com/codex/cli) and you choose which of the two does each kind of work.
+The installer is not signed yet, so Windows may ask you to confirm that you want to run it.
 
 ### From source
 

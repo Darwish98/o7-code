@@ -268,9 +268,25 @@ export function failureOf(output: string): string {
   return (reason ?? lines.slice(-2).join(' ')).slice(0, 300)
 }
 
+/** Whether a program answers on this port. Windows lets a second one listen where the first holds every address. */
+const taken = async (port: number): Promise<boolean> => {
+  const at = (host: string): Promise<boolean> =>
+    new Promise((resolve) => {
+      const s = net.connect({ port, host })
+      const done = (yes: boolean): void => {
+        s.destroy()
+        resolve(yes)
+      }
+      s.once('connect', () => done(true))
+      s.once('error', () => done(false))
+      s.setTimeout(500, () => done(false))
+    })
+  return (await Promise.all(['127.0.0.1', '::1'].map(at))).includes(true)
+}
+
 const freePort = async (first: number): Promise<number> => {
   for (let p = first; p < first + 200; p++) {
-    if (reserved.has(p)) continue
+    if (reserved.has(p) || (await taken(p))) continue
     const free = await new Promise<boolean>((resolve) => {
       const s = net.createServer()
       s.once('error', () => resolve(false))

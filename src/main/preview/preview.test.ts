@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -70,6 +71,9 @@ describe('the live preview', () => {
 
   it('runs any other app by its recipe, behind a proxy that adds X-ray to its pages', async () => {
     const other = fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-anyapp-'))
+    // Someone else's page on the first port it would pick, on every address: Windows would let the app listen there too.
+    const stranger = http.createServer((_q, s) => s.end('not yours'))
+    await new Promise<void>((r) => stranger.once('error', () => r()).listen(5300, () => r()))
     try {
       // A hand-written server that reads PORT, the way most do.
       fs.writeFileSync(path.join(other, 'server.js'), "require('http').createServer((q, s) => { s.writeHead(200, { 'content-type': 'text/html', 'x-frame-options': 'DENY' }); s.end('<html><head></head><body><h1>Orders</h1></body></html>') }).listen(Number(process.env.PORT), '127.0.0.1')\n")
@@ -84,6 +88,7 @@ describe('the live preview', () => {
       expect(html).toContain('/__agentship/xray.js')
       expect(await (await fetch(new URL('/__agentship/xray.js', r.url))).text()).toContain('agentship-xray')
     } finally {
+      stranger.close()
       stopPreview('any', 0)
       await new Promise((r) => setTimeout(r, 500))
       fs.rmSync(other, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
