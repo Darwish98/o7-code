@@ -6,15 +6,16 @@ import type { AppContext } from '../appContext'
 export function registerVoice(ctx: AppContext): void {
   const { userDataDir, send } = ctx
   let voiceDownload: AbortController | null = null
-  // live: the person talks English, so the live-caption model is wanted too.
-  ipcMain.handle('voice:status', (_evt, live: unknown): VoiceState => {
+  // locale: the language this computer is set to, which picks the model.
+  const language = (v: unknown): string => (typeof v === 'string' ? v : 'en')
+  ipcMain.handle('voice:status', (_evt, locale: unknown): VoiceState => {
     if (voiceDownload) return { state: 'downloading', done: 0 }
-    return voiceState(voiceDir(userDataDir()), live === true)
+    return voiceState(voiceDir(userDataDir()), language(locale))
   })
-  ipcMain.handle('voice:download', async (_evt, live: unknown) => {
+  ipcMain.handle('voice:download', async (_evt, locale: unknown) => {
     if (voiceDownload) return { ok: false, error: 'Already downloading.' }
     voiceDownload = new AbortController()
-    const r = await downloadVoice(voiceDir(userDataDir()), live === true, (done) => send('voice-progress', done), voiceDownload.signal)
+    const r = await downloadVoice(voiceDir(userDataDir()), language(locale), (done) => send('voice-progress', done), voiceDownload.signal)
     voiceDownload = null
     return r
   })

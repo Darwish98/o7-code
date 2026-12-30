@@ -25,6 +25,7 @@
     "smoke:tester": "node scripts/checks/smoke-tester.mjs",
     "smoke:film": "node scripts/checks/smoke-film.mjs",
     "smoke:models": "node scripts/checks/smoke-models.mjs",
+    "smoke:voice": "node scripts/checks/smoke-voice.mjs",
     "e2e:codex": "node scripts/checks/e2e-codex.mjs"
   },
   "author": "",
@@ -36,7 +37,10 @@
       "out/**/*",
       "build/icon.png",
       "build/icon.ico",
-      "package.json"
+      "package.json",
+      "LICENSE",
+      "src/renderer/src/voice/tinyasr/LICENSE",
+      "src/renderer/src/voice/tinyasr/README.md"
     ],
     "extraResources": [
       {
@@ -91,15 +95,19 @@
     "electron-updater": "^6.8.11",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
-    "zod": "^4.6.5"
+    "zod": "^4.6.6"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   },
   "devDependencies": {
-    "@huggingface/transformers": "^4.3.2",
     "@types/node": "^22.20.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",
-    "electron": "^44.3.0",
+    "electron": "^44.13.3",
     "electron-builder": "^26.15.3",
     "electron-vite": "^5.0.0",
     "typescript": "^7.0.2",

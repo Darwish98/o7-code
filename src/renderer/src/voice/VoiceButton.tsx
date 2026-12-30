@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties, type JSX } from 'react'
+import { gap } from '../../../shared/speech'
 import { Icon } from '../components/Icon'
 import { useVoice, voice } from './voice'
 
@@ -129,5 +130,5 @@ export function VoiceButton({ id, onText, disabled, size = 'sm', labelled }: { i
   )
 }
 
-/** Adds spoken words to what is already typed, with a space between. */
-export const withSpoken = (typed: string, spoken: string): string => (typed.trim() ? `${typed.replace(/\s+$/, '')} ${spoken}` : spoken)
+/** Adds spoken words to what is already typed, with a space between where the language has them. */
+export const withSpoken = (typed: string, spoken: string): string => (typed.trim() ? `${typed.trimEnd()}${gap(typed.trimEnd(), spoken)}${spoken}` : spoken)

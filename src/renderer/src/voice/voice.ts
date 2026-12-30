@@ -1,13 +1,14 @@
 import { useSyncExternalStore } from 'react'
-import { steady, STEADY_START, type Steady } from '../../../shared/speech'
+import { heard, type HeardEvent } from '../../../shared/speech'
+import { speechFor } from '../../../shared/speechModels'
 
 /**
  * Talking instead of typing, for any text box: one microphone for the whole app, so Pip and every mic button see
  * the same state. Everything runs on this computer.
  *
- * Words show while the person talks: a small, quick model (Moonshine) writes a draft of what is being said a few
- * times a second. Each time they pause, Whisper writes that stretch properly, with punctuation, and the draft words
- * settle into the box. People who talk another language than English get Whisper alone, phrase by phrase.
+ * Words show while the person talks: the speech model writes a draft of the sentence being said, hears it again in
+ * full, and the words it is sure of settle into the box, with punctuation. One small model does both, in the
+ * language this computer is set to.
  */
 export type VoicePhase =
   /** Not listening. */
@@ -42,292 +43,151 @@ export interface VoiceSnapshot {
 
 const RATE = 16_000
 const FRAME = 1024
-/** A pause this long ends a piece of speech, which is then written out properly. */
+/** Quiet this long, the person is waiting, not talking. */
 const PAUSE_MS = 700
-/** A piece this long is written out even mid-sentence, so the text keeps up. */
-const MAX_PIECE_S = 15
-/** Audio kept from just before the voice started, so the first sound is not clipped. */
-const PREROLL = 8
-/** The draft is redone when this much more has been said. */
-const PEEK_STEP = RATE * 0.25
-/** Whisper takes about the same time for 2 s as for 25 s, so pieces waiting for it go in together, up to this. */
-const BATCH_S = 26
 
-/** The live draft model knows English only. */
-const LIVE_LANG = (navigator.language || 'en').toLowerCase().startsWith('en')
+/** The model and language for this computer's language. */
+const SPEECH = speechFor(navigator.language || 'en')
 
-let snap: VoiceSnapshot = { phase: 'off', owner: null, progress: 0, level: 0, error: '', mb: 80, draft: '' }
+let snap: VoiceSnapshot = { phase: 'off', owner: null, progress: 0, level: 0, error: '', mb: 35, draft: '' }
 const subs = new Set<() => void>()
 const set = (p: Partial<VoiceSnapshot>): void => {
   snap = { ...snap, ...p }
   subs.forEach((f) => f())
 }
 
-/* ---------- the two models, each in its own worker ---------- */
+/* ---------- the model, in its worker ---------- */
 
-interface Engine {
-  load(): Promise<void>
-  run(audio: Float32Array): Promise<string>
-  busy: boolean
-  broken: boolean
-}
-
-function engine(model: 'whisper-base' | 'moonshine-tiny'): Engine {
-  let worker: Worker | null = null
-  let ready: Promise<void> | null = null
-  const heard = new Map<number, { ok: (t: string) => void; fail: (e: Error) => void }>()
-  let nextId = 1
-  const getWorker = (): Worker => {
-    if (worker) return worker
-    const w = new Worker(new URL('./speech.worker.ts', import.meta.url), { type: 'module', name: model })
-    w.onmessage = async (e: MessageEvent): Promise<void> => {
-      const m = e.data as { type: string; id?: number; name?: string; text?: string; error?: string }
-      if (m.type === 'file' && m.id !== undefined && m.name) {
-        const bytes = await window.agentShip.voiceFile(m.name)
-        const data = bytes ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) : null
-        w.postMessage({ type: 'file', id: m.id, data }, data ? [data as ArrayBuffer] : [])
-      } else if ((m.type === 'heard' || m.type === 'error') && m.id !== undefined) {
-        const h = heard.get(m.id)
-        heard.delete(m.id)
-        if (m.type === 'heard') h?.ok(m.text ?? '')
-        else h?.fail(new Error(m.error ?? 'Speech could not be written out.'))
-      }
-    }
-    worker = w
-    return w
-  }
-  const e: Engine = {
-    busy: false,
-    broken: false,
-    load() {
-      ready ??= new Promise<void>((resolve, reject) => {
-        const w = getWorker()
-        const on = (ev: MessageEvent): void => {
-          const m = ev.data as { type: string; id?: number; error?: string }
-          if (m.type === 'ready' || (m.type === 'error' && m.id === undefined)) {
-            w.removeEventListener('message', on)
-            if (m.type === 'ready') resolve()
-            else {
-              ready = null
-              reject(new Error(m.error))
-            }
-          }
-        }
-        w.addEventListener('message', on)
-        w.postMessage({ type: 'load' })
-      })
-      return ready
-    },
-    async run(audio) {
-      const id = nextId++
-      e.busy = true
-      try {
-        return await new Promise<string>((ok, fail) => {
-          heard.set(id, { ok, fail })
-          getWorker().postMessage({ type: 'hear', id, audio }, [audio.buffer])
-        })
-      } finally {
-        e.busy = false
-      }
-    }
-  }
-  return e
-}
-
-const whisper = engine('whisper-base')
-const live = engine('moonshine-tiny')
-live.broken = !LIVE_LANG
-
-/* ---------- what was said, piece by piece ---------- */
-
-interface Piece {
+/** One stretch of listening, for one text box: from opening the mic to its last words. */
+interface Talk {
+  id: number
   owner: string
   /** Where the words go once settled. */
   say: (t: string) => void
-  chunks: Float32Array[]
-  samples: number
-  /** Still being spoken. */
-  open: boolean
-  /** The draft, or Whisper's words once final. */
-  text: string
-  /** How much audio the draft covers. */
-  peeked: number
-  /** Draft words two guesses agreed on, so they stop changing. */
-  steady: Steady
-  /** Sent to Whisper. */
-  sent: boolean
-  final: boolean
+  /** Words that may still change. */
+  draft: string
 }
 
-let pieces: Piece[] = []
+/** Oldest first: a talk stays here after its mic closed, until its last words are written. */
+let talks: Talk[] = []
+let nextId = 1
+let worker: Worker | null = null
+let ready: Promise<void> | null = null
 
-const join = (chunks: Float32Array[], gap = 0): Float32Array => {
-  const len = chunks.reduce((n, a) => n + a.length, 0) + gap * Math.max(0, chunks.length - 1)
-  const out = new Float32Array(len)
-  let at = 0
-  for (const a of chunks) {
-    out.set(a, at)
-    at += a.length + gap
-  }
-  return out
+type FromWorker = { type: 'ready' } | { type: 'heard'; id: number; events: HeardEvent[] } | { type: 'done'; id: number } | { type: 'error'; id?: number; error: string }
+
+/** The model stopped working: it starts afresh next time. */
+function fail(error: string): void {
+  worker?.terminate()
+  worker = null
+  ready = null
+  talks = []
+  closeMic()
+  set({ phase: 'error', error, draft: '', level: 0 })
+}
+
+function onHeard(m: FromWorker): void {
+  if (m.type === 'heard') {
+    const t = talks.find((x) => x.id === m.id)
+    if (!t) return
+    const h = heard(m.events)
+    if (h.draft !== null) t.draft = h.draft
+    if (h.settled) t.say(h.settled)
+    refresh()
+  } else if (m.type === 'done') {
+    talks = talks.filter((t) => t.id !== m.id)
+    refresh()
+  } else if (m.type === 'error' && m.id !== undefined) fail(m.error)
+}
+
+const file = async (name: string): Promise<ArrayBuffer> => {
+  const b = await window.agentShip.voiceFile(name)
+  if (!b) throw new Error('The speech model is missing.')
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer
+}
+
+function loadModel(): Promise<void> {
+  ready ??= (async () => {
+    const [model, vad] = await Promise.all([file(SPEECH.model), file(SPEECH.vad)])
+    const w = new Worker(new URL('./speech.worker.ts', import.meta.url), { type: 'module' })
+    await new Promise<void>((ok, no) => {
+      w.onerror = (e) => no(new Error(e.message || 'The speech model could not start.'))
+      w.onmessage = (e: MessageEvent<FromWorker>) => {
+        if (e.data.type === 'ready') ok()
+        else if (e.data.type === 'error') no(new Error(e.data.error))
+      }
+      w.postMessage({ type: 'load', model, vad }, [model, vad])
+    }).catch((e: unknown) => {
+      w.terminate()
+      throw e
+    })
+    w.onerror = () => fail('Speech could not be written out.')
+    w.onmessage = (e: MessageEvent<FromWorker>) => onHeard(e.data)
+    worker = w
+  })().catch((e: unknown) => {
+    ready = null
+    throw e
+  })
+  return ready
 }
 
 /** Shows the owner's unsettled words, and whether anything is still being written. */
 function refresh(): void {
-  const draft = pieces
-    .filter((p) => p.owner === snap.owner && p.text)
-    .map((p) => p.text)
+  const draft = talks
+    .filter((t) => t.owner === snap.owner && t.draft)
+    .map((t) => t.draft)
     .join(' ')
-  const talking = pieces.some((p) => p.open)
-  const phase: VoicePhase = !mic ? (pieces.length ? 'writing' : 'off') : talking ? 'hearing' : pieces.length ? 'writing' : 'listening'
+  const phase: VoicePhase = !mic ? (talks.length ? 'writing' : 'off') : mic.talking() ? 'hearing' : draft ? 'writing' : 'listening'
   const owner = phase === 'off' && snap.phase !== 'error' ? null : snap.owner
   if (['error', 'loading', 'need-model', 'downloading'].includes(snap.phase)) return draft !== snap.draft ? set({ draft }) : undefined
   if (draft !== snap.draft || phase !== snap.phase || owner !== snap.owner) set({ draft, phase, owner })
 }
 
-/** Final pieces at the front go into their boxes, in the order they were said. */
-function settle(): void {
-  while (pieces[0]?.final) {
-    const p = pieces.shift()!
-    if (p.text) p.say(p.text)
-  }
-  refresh()
-}
-
-/** Keeps the live draft up to date: the piece being said first, then any closed piece it has not fully heard. */
-function pumpLive(): void {
-  if (live.busy || live.broken) return
-  const target = pieces.find((p) => p.open && p.samples - p.peeked >= PEEK_STEP && p.samples > RATE * 0.4) ?? pieces.find((p) => !p.open && !p.final && p.peeked < p.samples)
-  if (!target) return
-  const upTo = target.samples
-  void live
-    .run(join(target.chunks))
-    .then((text) => {
-      target.peeked = upTo
-      const r = steady(target.steady, text)
-      target.steady = r.state
-      if (!target.final) target.text = r.shown.join(' ')
-      refresh()
-    })
-    .catch(() => {
-      // The draft is a nicety: without it, words still come at each pause.
-      live.broken = true
-    })
-    .finally(pumpLive)
-}
-
-/** Writes out closed pieces with Whisper, oldest first, several at once when they queued up. */
-function pumpFinal(): void {
-  if (whisper.busy) return
-  const batch: Piece[] = []
-  let secs = 0
-  for (const p of pieces) {
-    if (p.sent) continue
-    if (p.open || secs + p.samples / RATE > BATCH_S) break
-    batch.push(p)
-    secs += p.samples / RATE
-  }
-  if (!batch.length) return
-  batch.forEach((p) => (p.sent = true))
-  // A short silence between pieces, so words do not run together.
-  const audio = join(
-    batch.map((p) => join(p.chunks)),
-    Math.round(RATE * 0.15)
-  )
-  void whisper
-    .run(audio)
-    .then((text) => {
-      batch.forEach((p, i) => {
-        p.text = i === 0 ? text : ''
-        p.final = true
-      })
-    })
-    .catch((err: Error) => {
-      batch.forEach((p) => {
-        p.text = ''
-        p.final = true
-      })
-      set({ phase: 'error', error: err.message })
-    })
-    .finally(() => {
-      settle()
-      pumpFinal()
-    })
-}
-
 /* ---------- the microphone ---------- */
 
-let mic: { stream: MediaStream; ctx: AudioContext; node: ScriptProcessorNode; close: () => void } | null = null
+let mic: { stream: MediaStream; ctx: AudioContext; node: ScriptProcessorNode; id: number; talking: () => boolean } | null = null
 
 async function openMic(owner: string, say: (t: string) => void): Promise<void> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
   const ctx = new AudioContext({ sampleRate: RATE })
   const src = ctx.createMediaStreamSource(stream)
   const node = ctx.createScriptProcessor(FRAME, 1, 1)
+  const id = nextId++
+  talks.push({ id, owner, say, draft: '' })
+  worker?.postMessage({ type: 'start', id, lang: SPEECH.lang })
   let floor = 0.01
-  let piece: Piece | null = null
-  const before: Float32Array[] = []
-  let quietMs = 0
+  let quietMs = PAUSE_MS
   let level = 0
-  const close = (): void => {
-    if (!piece) return
-    const p = piece
-    piece = null
-    p.open = false
-    // Under half a second is a cough or a click, not words.
-    if (p.samples < RATE * 0.5) pieces = pieces.filter((x) => x !== p)
-    pumpFinal()
-    pumpLive()
-    refresh()
-  }
+  const talking = (): boolean => quietMs < PAUSE_MS
   node.onaudioprocess = (e): void => {
-    const data = new Float32Array(e.inputBuffer.getChannelData(0))
+    const pcm = new Float32Array(e.inputBuffer.getChannelData(0))
     let sum = 0
-    for (let i = 0; i < data.length; i++) sum += data[i] * data[i]
-    const rms = Math.sqrt(sum / data.length)
-    // The room's own hum, learned while nobody talks: speech is well above it.
-    if (!piece) floor = floor * 0.95 + Math.min(rms, 0.05) * 0.05
-    const loud = rms > Math.max(0.012, floor * 2.6)
+    for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i]
+    const rms = Math.sqrt(sum / pcm.length)
+    // The model finds the words by itself; this is only for what moves with the voice. The room's own hum is learned
+    // while nobody talks: speech is well above it.
+    if (!talking()) floor = floor * 0.95 + Math.min(rms, 0.05) * 0.05
+    quietMs = rms > Math.max(0.012, floor * 2.6) ? 0 : quietMs + (FRAME / RATE) * 1000
     level = level * 0.6 + Math.min(1, rms * 9) * 0.4
-    if (loud) {
-      if (!piece) {
-        const pre = before.splice(0)
-        piece = { owner, say, chunks: pre, samples: pre.reduce((n, a) => n + a.length, 0), open: true, text: '', peeked: 0, steady: STEADY_START, sent: false, final: false }
-        pieces.push(piece)
-      }
-      quietMs = 0
-    } else if (piece) {
-      quietMs += (FRAME / RATE) * 1000
-    }
-    if (piece) {
-      piece.chunks.push(data)
-      piece.samples += data.length
-      if (quietMs >= PAUSE_MS || piece.samples >= RATE * MAX_PIECE_S) {
-        quietMs = 0
-        close()
-      } else pumpLive()
-    } else {
-      before.push(data)
-      if (before.length > PREROLL) before.shift()
-    }
+    worker?.postMessage({ type: 'audio', id, pcm }, [pcm.buffer])
     if (Math.abs(level - snap.level) > 0.02) set({ level })
     refresh()
   }
   src.connect(node)
   // A script node only runs while connected to the output; it writes silence, so nothing is played back.
   node.connect(ctx.destination)
-  mic = { stream, ctx, node, close }
+  mic = { stream, ctx, node, id, talking }
 }
 
 function closeMic(): void {
   if (!mic) return
   const m = mic
   mic = null
-  m.close()
   m.node.onaudioprocess = null
   m.node.disconnect()
   m.stream.getTracks().forEach((t) => t.stop())
   void m.ctx.close()
+  worker?.postMessage({ type: 'stop', id: m.id })
 }
 
 export const voice = {
@@ -341,12 +201,12 @@ export const voice = {
   async start(owner: string, onText: (t: string) => void): Promise<void> {
     if (mic) closeMic()
     set({ owner, error: '', level: 0, draft: '' })
-    const st = await window.agentShip.voiceStatus(LIVE_LANG)
+    const st = await window.agentShip.voiceStatus(navigator.language)
     if (st.state === 'missing') return set({ phase: 'need-model', mb: st.mb })
     if (st.state === 'downloading') return set({ phase: 'downloading' })
     try {
       set({ phase: 'loading' })
-      await Promise.all([whisper.load(), live.broken ? null : live.load().catch(() => (live.broken = true))])
+      await loadModel()
       if (snap.owner !== owner || snap.phase !== 'loading') return
       await openMic(owner, onText)
       // Stopped (or moved to another box) while the mic was opening.
@@ -371,7 +231,7 @@ export const voice = {
   async download(owner: string, onText: (t: string) => void): Promise<void> {
     set({ phase: 'downloading', progress: 0, owner })
     const off = window.agentShip.onVoiceProgress((p) => set({ progress: p }))
-    const r = await window.agentShip.downloadVoice(LIVE_LANG)
+    const r = await window.agentShip.downloadVoice(navigator.language)
     off()
     if (!r.ok) return set({ phase: 'error', error: r.error })
     await voice.start(owner, onText)

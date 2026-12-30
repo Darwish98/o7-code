@@ -132,7 +132,8 @@ const check = (ok, what) => {
 }
 
 const electron = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
-const child = spawn(electron, [root, `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userData}`], {
+// The Board does not refresh while other windows cover this one: here it counts as in view.
+const child = spawn(electron, [root, '--disable-features=CalculateNativeWinOcclusion', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userData}`], {
   env: {
     ...process.env,
     AGENT_SHIP_PORT: String(HOOK_PORT),

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type JSX, type RefObject } from 'react'
+import { gap } from '../../../shared/speech'
 import { useVoice } from './voice'
 
 const ON = new Set(['listening', 'hearing', 'writing'])
@@ -64,7 +65,7 @@ export function Ink({ id, value, field }: { id: string; value: string; field: Re
           {fresh}
         </span>
       )}
-      {words.length > 0 && (value.trim() ? ' ' : '')}
+      {gap(value, draft)}
       {words.map((w, i) => (
         // A word that changes is a new word: it arrives again, softly.
         <span key={`${i}:${w}`} className="ink-w">

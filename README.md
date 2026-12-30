@@ -306,6 +306,7 @@ npm run smoke                       # the real Electron app, a fake CLI: Floor, 
 npm run smoke:parallel              # tournament, resume after closing, resume after a hard kill
 npm run smoke:models                # Settings, Models: a job given to Codex reaches Codex (fake claude and codex)
 npm run e2e:codex                   # a whole plan task built, reviewed and landed by the REAL Codex CLI (spends Codex usage)
+npm run smoke:voice                 # talking instead of typing: a pretend microphone, the real speech model (downloads 35 MB)
 npm run smoke:packaged -- <dir>     # an unpacked installer
 npm run smoke:tryit                 # Try it: the app starts behind the proxy, X-ray picks a part (fake CLI)
 npm run smoke:film                  # Launch: a demo video is written, repaired, filmed, played and changed, and the picture to share (fake CLI)

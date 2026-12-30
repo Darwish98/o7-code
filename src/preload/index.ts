@@ -407,8 +407,8 @@ const api = {
     ipcRenderer.on('app-audible', h)
     return () => ipcRenderer.removeListener('app-audible', h)
   },
-  voiceStatus: (live: boolean): Promise<{ state: 'ready' } | { state: 'missing'; mb: number } | { state: 'downloading'; done: number }> => ipcRenderer.invoke('voice:status', live),
-  downloadVoice: (live: boolean): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke('voice:download', live),
+  voiceStatus: (locale: string): Promise<{ state: 'ready' } | { state: 'missing'; mb: number } | { state: 'downloading'; done: number }> => ipcRenderer.invoke('voice:status', locale),
+  downloadVoice: (locale: string): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke('voice:download', locale),
   cancelVoice: (): Promise<void> => ipcRenderer.invoke('voice:cancel'),
   voiceFile: (name: string): Promise<Uint8Array | null> => ipcRenderer.invoke('voice:file', name),
   removeVoice: (): Promise<void> => ipcRenderer.invoke('voice:remove'),

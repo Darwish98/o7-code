@@ -1,53 +1,53 @@
 import { describe, expect, it } from 'vitest'
-import { steady, STEADY_START, type Steady } from './speech'
+import { gap, heard } from './speech'
+import { SPEECH_FILES, speechFor } from './speechModels'
 
-const feed = (guesses: string[]): { state: Steady; shown: string }[] => {
-  let s = STEADY_START
-  return guesses.map((g) => {
-    const r = steady(s, g)
-    s = r.state
-    return { state: s, shown: r.shown.join(' ') }
-  })
-}
+const w = (text: string): { text: string }[] => text.split(' ').map((t) => ({ text: t }))
 
-describe('steady live words', () => {
-  it('shows the first guess as it is', () => {
-    expect(feed(['I want a'])[0].shown).toBe('I want a')
+describe('what the speech model reports', () => {
+  it('tells final words from those that may still change', () => {
+    expect(heard([{ type: 'commit', words: w('Make the button') }, { type: 'partial', open: w('blue and'), tail: w('big') }])).toEqual({ settled: 'Make the button', draft: 'blue and big' })
   })
 
-  it('locks words two guesses agree on, ignoring case and punctuation', () => {
-    const [, b] = feed(['I want a to-do', 'i want a to-do list.'])
-    expect(b.state.locked).toEqual(['i', 'want', 'a', 'to-do'])
-    expect(b.shown).toBe('i want a to-do list.')
+  it('has no news of the draft when none came', () => {
+    expect(heard([{ type: 'eou' }])).toEqual({ settled: '', draft: null })
+    expect(heard([{ type: 'partial', open: [], tail: [] }]).draft).toBe('')
   })
 
-  it('keeps locked words when a later guess changes its start', () => {
-    const r = feed(['a to do list that', 'a to do list that feels', 'H2D list that feels like a ruler'])
-    expect(r[2].shown).toBe('a to do list that feels like a ruler')
+  it('drops the dots put on an unfinished thought', () => {
+    expect(heard([{ type: 'commit', words: w('add a page...') }]).settled).toBe('add a page')
+    expect(heard([{ type: 'commit', words: w('Done.') }]).settled).toBe('Done.')
   })
 
-  it('holds the locked words when a guess lost the thread', () => {
-    const r = feed(['the margin and', 'the margin and a', 'something else entirely'])
-    expect(r[2].shown).toBe('the margin and a')
-  })
-
-  it('a shorter guess neither unlocks nor erases words', () => {
-    const r = feed(['one two three', 'one two three four', 'one two'])
-    expect(r[2].state.locked).toEqual(['one', 'two', 'three'])
-    expect(r[2].shown).toBe('one two three four')
+  it('joins words where the script has no spaces', () => {
+    expect(heard([{ type: 'commit', words: [{ text: '你' }, { text: '好', join: true }] }]).settled).toBe('你好')
+    expect(gap('你好', '吗')).toBe('')
+    expect(gap('Hello', 'there')).toBe(' ')
+    expect(gap('Hello ', 'there')).toBe('')
+    expect(gap('', 'Hello')).toBe('')
   })
 })
 
-describe('steady live words, swapped starts', () => {
-  it('one stray guess does not move locked words', () => {
-    const r = feed(['a to do', 'a to do list', 'H2D list that feels'])
-    expect(r[2].state.locked).toEqual(['a', 'to', 'do'])
-    expect(r[2].shown).toBe('a to do list that feels')
+describe('the model for a language', () => {
+  it('follows the language of the computer', () => {
+    expect(speechFor('en-US')).toMatchObject({ model: 'en-ru-uk.tzf.gz', lang: 'en' })
+    expect(speechFor('ar-EG')).toMatchObject({ model: 'ar.tzf.gz', lang: 'ar-EG' })
+    expect(speechFor('ar-LB').lang).toBe('ar-Levantine')
+    expect(speechFor('ar').lang).toBe('ar')
+    expect(speechFor('zh-TW').lang).toBe('zh-Hant')
+    expect(speechFor('zh-CN').lang).toBe('zh-Hans')
+    expect(speechFor('nb-NO')).toMatchObject({ model: 'nl-sv-no-da-is-af.tzf.gz', lang: 'no-Bokmål' })
   })
 
-  it('two guesses in a row agreeing on a different start replace a wrong early word', () => {
-    const r = feed(['One, twenty,', 'One H. a. two.', 'I want a to-do list', 'I want a to-do list that'])
-    expect(r[1].state.locked).toEqual(['One'])
-    expect(r[3].shown).toBe('I want a to-do list that')
+  it('uses English for a language no model knows', () => {
+    expect(speechFor('sw-KE')).toMatchObject({ model: 'en-ru-uk.tzf.gz', lang: 'en' })
+  })
+
+  it('only picks files that can be downloaded', () => {
+    for (const l of ['en', 'es', 'de', 'ar', 'ja', 'ckb', 'nn', 'uz', 'xx']) {
+      const p = speechFor(l)
+      expect(SPEECH_FILES[p.model]?.sha256).toMatch(/^[0-9a-f]{64}$/)
+      expect(SPEECH_FILES[p.vad]).toBeTruthy()
+    }
   })
 })

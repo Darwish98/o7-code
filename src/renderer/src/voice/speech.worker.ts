@@ -1,92 +1,100 @@
 /// <reference lib="webworker" />
-import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers'
-import ortMjs from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url'
-import ortWasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url'
+import type { HeardEvent } from '../../../shared/speech'
+import wasmUrl from './tinyasr/tinyasr.wasm?url'
 
 /**
- * Speech to text, on this computer. One worker per model, named when it is made:
- * - "whisper-base" writes the final words, with punctuation, in the person's language;
- * - "moonshine-tiny" is quick enough to show the words while the person is still talking (English).
- * The runtime is bundled with Agent Ship and the model files come from the app (downloaded once, when the person
- * asked), never from a CDN or the network.
+ * Speech to text, on this computer, with tinyasr (see ./tinyasr). One small model hears the person as they talk: it
+ * finds the speech, shows words at once, and hears each sentence again in full before its words are final.
  *
- * In:  { type: 'load' } | { type: 'hear', id, audio: Float32Array (16 kHz mono) }
- * Out: { type: 'ready' } | { type: 'heard', id, text } | { type: 'error', id?, error }
- *      { type: 'file', id, name } asks the page for a model file; it answers { type: 'file', id, data }.
+ * In:  { type: 'load', model, vad }  gzipped files, downloaded once when the person asked
+ *      { type: 'start', id, lang } | { type: 'audio', id, pcm: Float32Array (16 kHz mono) } | { type: 'stop', id }
+ * Out: { type: 'ready' } | { type: 'heard', id, events } | { type: 'done', id } | { type: 'error', id?, error }
  */
-const MODEL = self.name === 'moonshine-tiny' ? 'moonshine-tiny' : 'whisper-base'
-const LIVE = MODEL === 'moonshine-tiny'
-const PREFIX = '/voice-model/'
-
-env.allowRemoteModels = false
-env.allowLocalModels = true
-env.localModelPath = PREFIX
-env.useBrowserCache = false
-env.useWasmCache = false
-const onnx = env.backends.onnx as { wasm?: { wasmPaths?: unknown; numThreads?: number; proxy?: boolean } }
-if (onnx.wasm) {
-  onnx.wasm.wasmPaths = { mjs: new URL(ortMjs, self.location.href).href, wasm: new URL(ortWasm, self.location.href).href }
-  onnx.wasm.numThreads = 1
+interface TinyAsr {
+  memory: WebAssembly.Memory
+  tinyasr_alloc(n: number): number
+  tinyasr_dealloc(p: number, n: number): void
+  tinyasr_clock(): number
+  tinyasr_load(asr: number, asrLen: number, vad: number, vadLen: number, err: number, errLen: number): number
+  tinyasr_session_new(models: number, lang: number, clock: number, beam: number, lowCpu: number, err: number, errLen: number): number
+  tinyasr_session_push(s: number, pcm: number, n: number): number
+  tinyasr_session_finish(s: number): number
+  tinyasr_session_free(s: number): void
 }
 
-const waiting = new Map<number, (data: ArrayBuffer | null) => void>()
-let next = 1
-const askFile = (name: string): Promise<ArrayBuffer | null> =>
-  new Promise((resolve) => {
-    const id = next++
-    waiting.set(id, resolve)
-    self.postMessage({ type: 'file', id, name })
+const ERR = 512
+let x: TinyAsr
+let models = 0
+let session = 0
+let current = 0
+
+/** Copies bytes in for the length of one call. Memory may move when it grows, so it is looked up each time. */
+function lend<T>(bytes: Uint8Array, use: (p: number) => T): T {
+  const p = x.tinyasr_alloc(bytes.length)
+  new Uint8Array(x.memory.buffer).set(bytes, p)
+  try {
+    return use(p)
+  } finally {
+    x.tinyasr_dealloc(p, bytes.length)
+  }
+}
+
+function read(p: number): string {
+  if (!p) return ''
+  const mem = new Uint8Array(x.memory.buffer)
+  return new TextDecoder().decode(mem.slice(p, mem.indexOf(0, p)))
+}
+
+/** Something tinyasr makes, or its reason why not. */
+const make = (call: (err: number) => number): number =>
+  lend(new Uint8Array(ERR), (err) => {
+    const made = call(err)
+    if (!made) throw new Error(read(err) || 'The speech model could not start.')
+    return made
   })
 
-const realFetch = self.fetch.bind(self)
-env.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-  const at = url.indexOf(PREFIX)
-  if (at < 0) return realFetch(input, init)
-  // "<model>/<file>"
-  const data = await askFile(url.slice(at + PREFIX.length))
-  if (!data) return new Response(null, { status: 404 })
-  return new Response(data, { headers: { 'content-length': String(data.byteLength) } })
-}) as typeof fetch
+const unzip = async (data: ArrayBuffer): Promise<Uint8Array> => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
 
-let asr: Promise<AutomaticSpeechRecognitionPipeline> | null = null
-const load = (): Promise<AutomaticSpeechRecognitionPipeline> => {
-  asr ??= pipeline('automatic-speech-recognition', MODEL, { dtype: 'q8', device: 'wasm' }) as Promise<AutomaticSpeechRecognitionPipeline>
-  return asr
+const events = (p: number): HeardEvent[] => JSON.parse(read(p) || '[]') as HeardEvent[]
+
+async function load(model: ArrayBuffer, vad: ArrayBuffer): Promise<void> {
+  const [bytes, a, v] = await Promise.all([fetch(wasmUrl).then((r) => r.arrayBuffer()), unzip(model), unzip(vad)])
+  x = (await WebAssembly.instantiate(bytes, { env: { now: () => performance.now() / 1000 } })).instance.exports as unknown as TinyAsr
+  models = lend(a, (pa) => lend(v, (pv) => make((err) => x.tinyasr_load(pa, a.length, pv, v.length, err, ERR))))
 }
 
-/** The person's system language ("en", "ar", "de"…): Whisper otherwise assumes English. */
-const LANG = (self.navigator.language || 'en').slice(0, 2).toLowerCase()
-
-/** What the models write for silence and noise: not words the person said. */
-const NOISE = /^\s*[[(]?\s*(blank[_ ]audio|silence|music|noise|inaudible|applause|laughter|no speech)\s*[\])]?\s*\.?\s*$/i
-
-const options = (audio: Float32Array): object =>
-  LIVE
-    ? // Room for about seven words a second; the default gives none under a second.
-      { max_new_tokens: Math.max(10, Math.ceil((audio.length / 16_000) * 7)) }
-    : { task: 'transcribe', language: LANG, chunk_length_s: 30, return_timestamps: false }
-
-self.onmessage = async (e: MessageEvent): Promise<void> => {
-  const m = e.data as { type: string; id?: number; audio?: Float32Array; data?: ArrayBuffer | null; name?: string }
-  if (m.type === 'file' && m.id !== undefined) {
-    waiting.get(m.id)?.(m.data ?? null)
-    waiting.delete(m.id)
-    return
+function end(): void {
+  if (!session) return
+  const s = session
+  session = 0
+  try {
+    self.postMessage({ type: 'heard', id: current, events: events(x.tinyasr_session_finish(s)) })
+  } finally {
+    x.tinyasr_session_free(s)
   }
+}
+
+type In = { type: 'load'; model: ArrayBuffer; vad: ArrayBuffer } | { type: 'start'; id: number; lang: string } | { type: 'audio'; id: number; pcm: Float32Array } | { type: 'stop'; id: number }
+
+self.onmessage = async (e: MessageEvent<In>): Promise<void> => {
+  const m = e.data
   try {
     if (m.type === 'load') {
-      await load()
+      await load(m.model, m.vad)
       self.postMessage({ type: 'ready' })
-      return
-    }
-    if (m.type === 'hear' && m.audio) {
-      const out = await (await load())(m.audio, options(m.audio) as never)
-      const text = (Array.isArray(out) ? out.map((o) => o.text).join(' ') : out.text).replace(/\s+/g, ' ').trim()
-      self.postMessage({ type: 'heard', id: m.id, text: NOISE.test(text) ? '' : text })
+    } else if (m.type === 'start') {
+      end()
+      current = m.id
+      // Its usual care for final words, its light mode while the person talks: about half of one core.
+      session = lend(new TextEncoder().encode(`${m.lang}\0`), (lang) => make((err) => x.tinyasr_session_new(models, lang, x.tinyasr_clock(), 0, 1, err, ERR)))
+    } else if (m.type === 'audio' && session && m.id === current) {
+      const heard = lend(new Uint8Array(m.pcm.buffer, m.pcm.byteOffset, m.pcm.byteLength), (p) => events(x.tinyasr_session_push(session, p, m.pcm.length)))
+      if (heard.length) self.postMessage({ type: 'heard', id: m.id, events: heard })
+    } else if (m.type === 'stop') {
+      if (m.id === current) end()
+      self.postMessage({ type: 'done', id: m.id })
     }
   } catch (err) {
-    asr = null
-    self.postMessage({ type: 'error', id: m.id, error: err instanceof Error ? err.message : String(err) })
+    self.postMessage({ type: 'error', id: m.type === 'load' ? undefined : m.id, error: err instanceof Error ? err.message : String(err) })
   }
 }

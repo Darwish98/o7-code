@@ -46,7 +46,8 @@ const check = (ok, what) => {
 
 const env = { ...process.env, USERPROFILE: home, HOME: home, AGENT_SHIP_PORT: String(HOOK_PORT) }
 delete env.AGENT_SHIP_SKIP_HOOKS
-const child = spawn(exe, [`--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userData}`], { env, stdio: 'ignore' })
+// The Board does not refresh while other windows cover this one: here it counts as in view.
+const child = spawn(exe, ['--disable-features=CalculateNativeWinOcclusion', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userData}`], { env, stdio: 'ignore' })
 const hardKill = () => spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
 
 try {
@@ -88,7 +89,9 @@ try {
     return false
   }
 
-  check(await waitFor(() => evalJs(`document.querySelectorAll('.fl-lanes').length === 1`), 30000), 'the Floor renders from the packaged files')
+  // The Board opens on Goals: the work is in Tasks.
+  const tasks = `(() => { const b = [...document.querySelectorAll('.fl-view button')].find((e) => e.textContent.includes('Tasks')); b?.click(); return Boolean(b) })()`
+  check((await waitFor(() => evalJs(tasks), 30000)) && (await waitFor(() => evalJs(`document.querySelectorAll('.fl-lanes').length === 1`))), 'the Board renders from the packaged files')
   check(await evalJs(`typeof window.agentShip?.listRuns === 'function'`), 'the preload bridge is present (renderer sandbox on)')
 
   // --- the hook it installed ------------------------------------------------------
@@ -114,13 +117,19 @@ try {
     const r = spawnSync(shell, args, { input: payload, env, encoding: 'utf8', windowsVerbatimArguments: shellName === 'cmd.exe', timeout: 20000 })
     check(r.status === 0 && !r.stdout.trim(), `${shellName}: the hook exits 0 and prints nothing (${Date.now() - t0} ms)`)
   }
-  check(await waitFor(() => evalJs(`document.body.innerText.includes('demo-project')`), 5000), 'the project is on the Floor')
+  check(await waitFor(() => evalJs(`document.body.innerText.includes('demo-project')`), 5000), 'the project is on the Board')
   check(
     await waitFor(() => evalJs(`[...document.querySelectorAll('.fc')].some(e => e.textContent.includes('demo-project') || e.textContent.includes('packaged-1'))`), 15000),
     'the event the packaged bridge sent produced a card in the UI'
   )
   // Top-level (non --type=) Agent Ship processes: a hook that launched the GUI would make a second one.
-  const top = spawnSync('powershell', ['-NoProfile', '-Command', "@(Get-CimInstance Win32_Process -Filter \"Name='Agent Ship.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' }).Count"], { encoding: 'utf8' }).stdout.trim()
+  // A hook on its way out can still be counted, so count again before saying no: a window would stay.
+  const topLevel = () => spawnSync('powershell', ['-NoProfile', '-Command', "@(Get-CimInstance Win32_Process -Filter \"Name='Agent Ship.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' }).Count"], { encoding: 'utf8' }).stdout.trim()
+  let top = topLevel()
+  for (let i = 0; i < 4 && top !== '1'; i++) {
+    await sleep(1000)
+    top = topLevel()
+  }
   check(top === '1', `exactly one top-level Agent Ship process after two hook calls (${top})`)
 
   const logs = path.join(userData, 'logs', 'main.log')

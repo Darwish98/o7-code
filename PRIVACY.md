@@ -15,6 +15,7 @@ Some things do leave your computer. Each one is listed below, with who receives 
 | A version check for Claude Code and Codex: your IP address | **npm registry** (GitHub, USA) | When the app starts and when you open Settings, Models; at most every 6 hours | Yes: the same switch, *Check for new versions* |
 | The names of the code libraries an agent looks up, and what it asks about them | **Context7**, a free docs service run by Upstash (USA) | While an agent builds, when it needs current library docs | Yes: Settings, Privacy, *Look up library docs online* |
 | Package downloads | **npm registry** (GitHub, USA) | When a project's dependencies are installed, and the first time a helper tool (Context7, the browser tool) is used | Partly: turning off Context7 removes one of them |
+| A download of the speech model: your IP address and your language's model | **Hugging Face** (USA) | Once, when you press *Download* after the mic button | Don't press it. Your voice is written down on this computer and never sent. |
 | Pull requests, comments and repository details | **GitHub**, through your own `gh` login | Only when you press a button that asks for it (open a pull request, create a repository) | Don't press those buttons |
 | Web pages the browser tool opens | The site being opened, usually your own app on this computer | When an agent checks a page it built | No. Only steps that need the browser tool use it. |
 

@@ -1,6 +1,7 @@
 // Dev-only stand-in for the preload bridge, so the renderer can be opened in
 // a plain browser (no Electron, no Claude Code) while working on the UI.
 // Guarded by import.meta.env.DEV at the call site, so it never ships.
+import { speechUrl } from '../../../shared/speechModels'
 import { mockStudio } from './mockStudio'
 import type {
   AgentEvent,
@@ -809,18 +810,16 @@ export function installDevMock(): void {
     setAppMuted: async () => undefined,
     onAppAudible: () => () => undefined,
     // Voice: in the browser preview the model comes straight from Hugging Face (the app reads it from disk).
-    voiceStatus: async (live: boolean) => (localStorage.getItem('mock.voice') ? { state: 'ready' as const } : { state: 'missing' as const, mb: live ? 112 : 80 }),
+    voiceStatus: async (_locale: string) => (localStorage.getItem('mock.voice') ? { state: 'ready' as const } : { state: 'missing' as const, mb: 35 }),
     downloadVoice: async () => {
       localStorage.setItem('mock.voice', '1')
       return { ok: true as const }
     },
     cancelVoice: async () => undefined,
     voiceFile: async (name: string) => {
-      const [model, ...file] = name.split('/')
-      const repo = model === 'moonshine-tiny' ? 'moonshine-tiny-ONNX' : model
       // A local copy (a dev server path in `mock.voiceBase`) lets voice be tried without the app.
       const base = localStorage.getItem('mock.voiceBase')
-      const r = await fetch(base ? `${base}${name}` : `https://huggingface.co/onnx-community/${repo}/resolve/main/${file.join('/')}`)
+      const r = await fetch(base ? `${base}${name}` : speechUrl(name))
       return r.ok ? new Uint8Array(await r.arrayBuffer()) : null
     },
     removeVoice: async () => localStorage.removeItem('mock.voice'),
