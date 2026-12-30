@@ -105,7 +105,7 @@ function tournament(opts: { strategy?: 'all' | 'first' | 'quorum' | 'best'; quor
 
 const copyOf = (req: StepRequest): number => Number(/contender (\d+) of/.exec(req.prompt)?.[1] ?? 0)
 const isJudge = (req: StepRequest): boolean => req.env.AGENT_SHIP_NAME === 'Judge'
-const branches = (): string[] => git(repo, 'branch', '--list', 'agentship/*').split('\n').map((s) => s.replace('*', '').trim()).filter(Boolean)
+const branches = (): string[] => git(repo, 'branch', '--list', 'o7/*').split('\n').map((s) => s.replace('*', '').trim()).filter(Boolean)
 
 describe('parallel copies', () => {
   it('runs the copies at the same time, each in its own branch, and a judge picks the winner', async () => {
@@ -482,19 +482,19 @@ describe('resuming inside and after a parallel section', () => {
     const wt = path.join(root, 'wt', 'rrrrrrrr-contender-c2-a2')
     const events: RunEvent[] = [
       ev({ type: 'node.started', nodeId: 'spread', attempt: 1, cwd: repo, copies: 3 }),
-      ev({ type: 'node.started', nodeId: 'contender', attempt: 1, cwd: wt, branch: 'agentship/x-c1', sessionId: 's1', copy: 1, copies: 3 }),
-      ev({ type: 'node.finished', nodeId: 'contender', attempt: 1, status: 'passed', costUsd: 0.1, tokens: 1, summary: 'a', branch: 'agentship/x-c1' }),
-      ev({ type: 'node.started', nodeId: 'contender', attempt: 2, cwd: wt, branch: 'agentship/x-c2', sessionId: 's2', copy: 2, copies: 3 }),
-      ev({ type: 'node.finished', nodeId: 'contender', attempt: 2, status: 'passed', costUsd: 0.1, tokens: 1, summary: 'b', branch: 'agentship/x-c2' }),
+      ev({ type: 'node.started', nodeId: 'contender', attempt: 1, cwd: wt, branch: 'o7/x-c1', sessionId: 's1', copy: 1, copies: 3 }),
+      ev({ type: 'node.finished', nodeId: 'contender', attempt: 1, status: 'passed', costUsd: 0.1, tokens: 1, summary: 'a', branch: 'o7/x-c1' }),
+      ev({ type: 'node.started', nodeId: 'contender', attempt: 2, cwd: wt, branch: 'o7/x-c2', sessionId: 's2', copy: 2, copies: 3 }),
+      ev({ type: 'node.finished', nodeId: 'contender', attempt: 2, status: 'passed', costUsd: 0.1, tokens: 1, summary: 'b', branch: 'o7/x-c2' }),
       ev({ type: 'node.finished', nodeId: 'spread', attempt: 1, status: 'passed', costUsd: 0, tokens: 0, summary: '2 of 3' }),
       ev({ type: 'node.started', nodeId: 'pick', attempt: 1, cwd: repo }),
-      ev({ type: 'node.finished', nodeId: 'pick', attempt: 1, status: 'passed', costUsd: 0.05, tokens: 1, summary: 'Picked copy 2', branch: 'agentship/x-c2', cwd: wt })
+      ev({ type: 'node.finished', nodeId: 'pick', attempt: 1, status: 'passed', costUsd: 0.05, tokens: 1, summary: 'Picked copy 2', branch: 'o7/x-c2', cwd: wt })
     ]
     const s = planResume(events, bp, repo)
     expect(s.node).toBeUndefined() // the tournament in this test ends at the join
-    expect(s.branch).toBe('agentship/x-c2')
+    expect(s.branch).toBe('o7/x-c2')
     expect(s.cwd).toBe(wt)
-    expect(s.worktrees.get('pick')).toEqual({ path: wt, branch: 'agentship/x-c2' })
+    expect(s.worktrees.get('pick')).toEqual({ path: wt, branch: 'o7/x-c2' })
     expect(s.spent).toBeCloseTo(0.25) // copies and the judge all counted
     expect(s.abandoned).toEqual([])
     expect(s.sessions.size).toBe(0)

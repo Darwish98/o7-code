@@ -107,7 +107,7 @@ describe('PlanRunner', () => {
     expect(git(dir, 'log', '-1', '--format=%s')).toBe('Plan approved')
     expect(engine.started.map((s) => s.inputs.task.split('\n')[0])).toEqual(['Scaffold', 'Docs'])
     expect(engine.started.every((s) => s.flowSlug === PLAN_TASK_FLOW)).toBe(true)
-    // Each builder is told which plan tasks it builds, so Agent Ship can tick them if it does not.
+    // Each builder is told which plan tasks it builds, so o7 Code can tick them if it does not.
     expect(engine.started.map((s) => s.inputs.ids)).toEqual(['1', '5'])
     expect(statusOf('2')).toBe('waiting')
   })

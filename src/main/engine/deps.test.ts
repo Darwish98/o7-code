@@ -377,7 +377,7 @@ describe('installCommand', () => {
   })
 })
 
-describe('the real installer when Agent Ship runs as a built app (NODE_ENV=production)', () => {
+describe('the real installer when o7 Code runs as a built app (NODE_ENV=production)', () => {
   it('still installs devDependencies, which is what typescript, vite and vitest are', async () => {
     // Reported: "The install finished without providing every package". npm exits 0 and skips devDependencies under NODE_ENV=production.
     const { npmInstall } = await import('./deps')

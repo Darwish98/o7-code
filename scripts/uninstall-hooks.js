@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Removes the Agent Ship hooks from ~/.claude/settings.json and leaves
+// Removes the o7 Code hooks from ~/.claude/settings.json and leaves
 // everything else in the file alone. Shares its logic with install-hooks.js.
 const { uninstallHooks } = require('./install-hooks.js');
 

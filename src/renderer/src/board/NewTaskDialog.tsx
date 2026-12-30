@@ -119,11 +119,11 @@ export function NewTaskDialog({
     setError('')
     try {
       let id = room.id
-      // A folder only discovered from Claude sessions joins Agent Ship first.
+      // A folder only discovered from Claude sessions joins o7 Code first.
       if (room.ephemeral) {
         const norm = (p: string): string => p.replace(/[\\/]+/g, '/').toLowerCase()
         const added = (await window.agentShip.addProjectPath(room.path)).find((p) => norm(p.path) === norm(room.path))
-        if (!added) return setError(`${room.path} is not a git repository Agent Ship can use.`)
+        if (!added) return setError(`${room.path} is not a git repository o7 Code can use.`)
         await world.refreshProjects()
         id = added.id
       }

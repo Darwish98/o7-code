@@ -1,5 +1,5 @@
 // The blueprint file format. A blueprint is a plain JSON file kept in the repo
-// (`<repo>/.agentship/flows/<name>.flow.json`), so it is diffable, reviewable
+// (`<repo>/.o7/flows/<name>.flow.json`), so it is diffable, reviewable
 // and shareable. Everything that reads one goes through `parseBlueprint`, so
 // a hand-edited or foreign file can never reach the editor half-valid.
 import { z } from 'zod'
@@ -16,7 +16,7 @@ export const budgetSchema = z.object({
   maxRetries: z.number().int().min(0).max(100).optional()
 })
 
-/** A tier Agent Ship no longer offers (Fable) reads as the one that replaced it, so a flow saved with it still loads. */
+/** A tier o7 Code no longer offers (Fable) reads as the one that replaced it, so a flow saved with it still loads. */
 const unretire = (v: unknown): unknown => (typeof v === 'string' && Object.hasOwn(CLAUDE.retired, v) ? CLAUDE.retired[v] : v)
 const modelSchema = z.preprocess(unretire, z.enum(['default', ...CLAUDE.tiers]))
 
@@ -49,13 +49,13 @@ const agentConfig = z.object({
   /** Run in its own git worktree/branch. Parallel writers must. */
   worktree: z.boolean().default(false),
   /**
-   * Agent Ship starts the project's app (in a scratch copy, with its dependencies) before the step, and tells the
+   * o7 Code starts the project's app (in a scratch copy, with its dependencies) before the step, and tells the
    * agent where it runs ({{running}} in the prompt): an agent that cannot install or start anything (Codex's
    * sandbox) can still use the real thing. Stopped when the step ends.
    */
   serve: z.boolean().optional(),
   /**
-   * The plan tasks this step builds, ticked by Agent Ship once it succeeds if the agent did not tick them (some
+   * The plan tasks this step builds, ticked by o7 Code once it succeeds if the agent did not tick them (some
    * agents forget): the plan file and the task numbers, both templates ("{{plan}}", "{{ids}}").
    */
   tick: z.object({ plan: z.string(), ids: z.string() }).optional(),
@@ -66,10 +66,10 @@ const agentConfig = z.object({
   tools: z.array(z.string().max(120)).max(50).default([]),
   /** JSON Schema (as text) the result must satisfy. Empty = free text. */
   outputSchema: z.string().max(10_000).default(''),
-  /** Load Agent Ship's brain into this step: skills (test first, verify before done, ask when stuck,
+  /** Load o7 Code's brain into this step: skills (test first, verify before done, ask when stuck,
    *  learn from mistakes...), a second-look helper agent and a hook that refuses edits switching tests off (agents/toolkit). */
   brain: z.boolean().optional(),
-  /** MCP servers from Agent Ship's vetted catalogue (shared/toolkit.ts): docs = Context7, browser = Playwright. */
+  /** MCP servers from o7 Code's vetted catalogue (shared/toolkit.ts): docs = Context7, browser = Playwright. */
   mcp: z.array(z.enum(['docs', 'browser'])).max(4).optional(),
   /** Instructions that are the same for every task. Sent in the system prompt, so later tasks read them from cache. */
   system: z.string().max(20_000).optional(),
@@ -125,7 +125,7 @@ const gateConfig = z.object({
   agentRoute: routeSchema.optional(),
   /** check = agent: MCP servers the judge may use, e.g. a browser to look at what was built. */
   agentMcp: z.array(z.enum(['docs', 'browser'])).max(4).optional(),
-  /** check = agent: Agent Ship starts the app for the judge, as `serve` does for an agent step ({{running}}). */
+  /** check = agent: o7 Code starts the app for the judge, as `serve` does for an agent step ({{running}}). */
   agentServe: z.boolean().optional(),
   /** check = agent: a "not done" goes back to the step before as a REPAIR (its own session resumes with
    *  the reason), instead of starting it afresh. A reviewer, rather than a loop's stopping test. */
@@ -217,7 +217,7 @@ export function parseBlueprint(raw: unknown): ParseResult {
     if (parsed.data.schemaVersion > SCHEMA_VERSION) {
       return {
         ok: false,
-        error: `Made by a newer Agent Ship (schema v${parsed.data.schemaVersion}); this build reads v${SCHEMA_VERSION}.`
+        error: `Made by a newer o7 Code (schema v${parsed.data.schemaVersion}); this build reads v${SCHEMA_VERSION}.`
       }
     }
     return { ok: true, blueprint: parsed.data }

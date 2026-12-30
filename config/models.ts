@@ -1,10 +1,10 @@
-// The models Agent Ship knows: what changes when a company releases new ones.
+// The models o7 Code knows: what changes when a company releases new ones.
 //
 // When a new model comes out:
-// - Claude: Agent Ship asks Claude Code for a tier by alias (`--model opus`), and Claude Code runs that tier's
+// - Claude: o7 Code asks Claude Code for a tier by alias (`--model opus`), and Claude Code runs that tier's
 //   latest model it knows. Add the new model to `newest`, with the first Claude Code that runs it, so Settings,
 //   Models can say when an old Claude Code holds it back; and its context window if that differs.
-// - OpenAI: Codex lists the models an account may use; Agent Ship picks among them by family (`openai.rungs`).
+// - OpenAI: Codex lists the models an account may use; o7 Code picks among them by family (`openai.rungs`).
 //   A new family needs a rung; a new model of a known family needs only its price (`openai.prices`).
 // Which model each step gets is in router.ts; what a plan is expected to cost, in estimate.ts.
 
@@ -28,7 +28,7 @@ export const CLAUDE = {
   },
   /** Tried in order when a tier is overloaded or not on the person's plan. */
   fallback: { haiku: ['sonnet'], sonnet: [], opus: ['sonnet'] },
-  /** Tiers Agent Ship no longer offers, and the one a saved flow or learned floor that named them gets instead. */
+  /** Tiers o7 Code no longer offers, and the one a saved flow or learned floor that named them gets instead. */
   retired: { fable: 'opus' } as Readonly<Record<string, 'haiku' | 'sonnet' | 'opus'>>,
   /**
    * Context window per model, by model-id prefix. Claude Code never records it in the transcript, so these are

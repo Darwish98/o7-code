@@ -29,7 +29,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-voice-'))
 const userData = path.join(tmp, 'userdata')
 const project = path.join(tmp, 'demo-project')
 fs.mkdirSync(project, { recursive: true })
-// The models Agent Ship used before: they go once the new one is here.
+// The models o7 Code used before: they go once the new one is here.
 fs.mkdirSync(path.join(userData, 'voice', 'whisper-base'), { recursive: true })
 spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: project })
 fs.writeFileSync(path.join(userData, 'shipyard.json'), JSON.stringify([{ id: 'v1', name: 'demo-project', path: project }]))
@@ -52,7 +52,7 @@ const expected = plain(arg('--words') || SAID)
 const unpacked = arg('--exe')
 const dev = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
 const child = spawn(
-  unpacked ? path.join(unpacked, process.platform === 'win32' ? 'Agent Ship.exe' : 'agent-ship') : dev,
+  unpacked ? path.join(unpacked, process.platform === 'win32' ? 'o7 Code.exe' : 'o7-code') : dev,
   [...(unpacked ? [] : [root]), '--disable-features=CalculateNativeWinOcclusion', '--lang=en-US', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}%noloop`, `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userData}`],
   { env: { ...process.env, AGENT_SHIP_PORT: '8996', AGENT_SHIP_SKIP_HOOKS: '1', AGENT_SHIP_CLAUDE_CMD: JSON.stringify([process.execPath, '-e', '0']) }, stdio: 'ignore' }
 )

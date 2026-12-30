@@ -1,14 +1,17 @@
-// How to start a project's app so Agent Ship can show it: a command, and where it listens. Worked out from the
+// How to start a project's app so o7 Code can show it: a command, and where it listens. Worked out from the
 // project's files for the stacks people use most; anything else gets a recipe written by an agent, or by the
-// person, in .agentship/run.json. Pure: the caller hands in a way to read files, so it runs anywhere.
+// person, in .o7/run.json. Pure: the caller hands in a way to read files, so it runs anywhere.
+import { OWN_DIR, ownFile } from '../ownNames'
 
 /** Where a project's own recipe lives, relative to the project. Plain JSON a person can edit. */
-export const RECIPE_FILE = '.agentship/run.json'
+export const RECIPE_FILE = `${OWN_DIR}/run.json`
+/** The recipe this project has, which may be from before the app's rename; else where a new one goes. */
+export const recipeFile = (has: ProjectFiles['has']): string => ownFile('run.json', has)
 
 export interface RunRecipe {
   /** What it is, as a person says it: "Next.js", "Django". */
   name: string
-  /** The command, run in a shell. `{port}` becomes the port Agent Ship picked. Empty for a static site. */
+  /** The command, run in a shell. `{port}` becomes the port o7 Code picked. Empty for a static site. */
   command: string
   /** A port the app always uses, when the command has no `{port}`. Read from its output when neither says. */
   port?: number
@@ -65,7 +68,7 @@ export function withPort(r: RunRecipe, port: number): { command: string; env: Re
   return { command: fill(r.command), env: Object.fromEntries(Object.entries(r.env ?? {}).map(([k, v]) => [k, fill(v)])) }
 }
 
-/** True when Agent Ship picks the port: the command or its environment asks for it. */
+/** True when o7 Code picks the port: the command or its environment asks for it. */
 export const picksPort = (r: RunRecipe): boolean => /\{port\}/.test(r.command) || Object.values(r.env ?? {}).some((v) => /\{port\}/.test(v))
 
 /** The address a server prints when it is up ("Local: http://localhost:3000/"), on this machine. */
@@ -139,7 +142,7 @@ export function pageServer(f: ProjectFiles, windows = false): RunRecipe | null {
 
 /**
  * How to start this project's app, worked out from its files, or null when nothing says. A plain Vite app is
- * not asked about: Agent Ship runs those itself, with X-ray built in.
+ * not asked about: o7 Code runs those itself, with X-ray built in.
  */
 export function detectRecipe(f: ProjectFiles, windows = false): RunRecipe | null {
   const server = pageServer(f, windows)

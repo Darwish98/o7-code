@@ -24,8 +24,8 @@ export const MCP_CATALOG: Readonly<Record<McpId, McpServer>> = MCP_SERVERS
 export const mcpAllow = (id: McpId): string => `mcp__${MCP_CATALOG[id].name}`
 
 /**
- * How Agent Ship starts npx for a step's servers: a full path (and the arguments before npx's own), and Agent
- * Ship's own PATH for the server. A step runs with the project's node_modules/.bin first on PATH, so a bare
+ * How o7 Code starts npx for a step's servers: a full path (and the arguments before npx's own), and o7
+ * Code's own PATH for the server. A step runs with the project's node_modules/.bin first on PATH, so a bare
  * `npx` (or the `node` an npx package's shim asks for) could be a program the repository committed.
  */
 export interface McpLaunch {
@@ -36,7 +36,7 @@ export interface McpLaunch {
 
 /**
  * The `--mcp-config` JSON for these servers. They run through npx (downloaded on first use): started as `launch`
- * says when Agent Ship found it (src/main/engine/which.ts), else by name (native Windows needs `cmd /c` for that).
+ * says when o7 Code found it (src/main/engine/which.ts), else by name (native Windows needs `cmd /c` for that).
  */
 export function mcpConfigJson(ids: readonly McpId[], platform: NodeJS.Platform, browser?: string | null, launch?: McpLaunch, drive?: string): string {
   const servers: Record<string, { command: string; args: string[]; env?: Record<string, string> }> = {}

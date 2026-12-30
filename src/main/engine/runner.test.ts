@@ -106,7 +106,7 @@ describe('run engine', () => {
     const v = finalView(events)
     expect(v.status).toBe('passed')
     expect(v.spentUsd).toBeCloseTo(0.3) // plan + build + review, 0.1 each
-    expect(v.branch).toMatch(/^agentship\//)
+    expect(v.branch).toMatch(/^o7\//)
 
     // The commit is on the branch, not on main, and the scratch dir is gone.
     expect(git(repo, 'ls-tree', '-r', '--name-only', v.branch!)).toContain('built.txt')
@@ -182,7 +182,7 @@ describe('run engine', () => {
     // No reviewer ran.
     expect(v.nodes.review.state).toBe('idle')
     // The branch survives a failed run for inspection.
-    expect(git(repo, 'branch', '--list', 'agentship/*')).toContain('agentship/')
+    expect(git(repo, 'branch', '--list', 'o7/*')).toContain('o7/')
   })
 
   it('stops as "budget" when the CLI reports its dollar cap was hit', async () => {
@@ -565,7 +565,7 @@ describe('claude cli arguments', () => {
 describe('a step that uses the app', () => {
   const qaAnswer = JSON.stringify({ verdict: 'ship', scores: { works: 9, looks: 9, feels: 9 }, summary: 'Good.', tasks: [] })
 
-  it('gets the app started by Agent Ship in a scratch copy, is told where, and the app and copy go after', async () => {
+  it('gets the app started by o7 Code in a scratch copy, is told where, and the app and copy go after', async () => {
     const fake = new Fake(() => ok({ result: qaAnswer, structured: JSON.parse(qaAnswer) }))
     const served: string[] = []
     let stopped = 0
@@ -588,7 +588,7 @@ describe('a step that uses the app', () => {
     if (!r.ok) return
     await engine.whenDone(r.runId)
     expect(served).toHaveLength(1)
-    expect(fake.reqs[0].prompt).toContain('Agent Ship has already started the app for you at http://127.0.0.1:5999')
+    expect(fake.reqs[0].prompt).toContain('o7 Code has already started the app for you at http://127.0.0.1:5999')
     expect(fake.reqs[0].prompt).not.toContain('{{running}}')
     expect(stopped).toBe(1)
     // The scratch copy is gone.
@@ -614,7 +614,7 @@ describe('a step that uses the app', () => {
     expect(fake.reqs[0].prompt).not.toContain('5999')
   })
 
-  it('is told to start the app itself where Agent Ship cannot serve it, and plainly when the app would not start', async () => {
+  it('is told to start the app itself where o7 Code cannot serve it, and plainly when the app would not start', async () => {
     const plain = new Fake(() => ok({ result: qaAnswer, structured: JSON.parse(qaAnswer) }))
     const { engine } = harness(plain)
     const r = await engine.start(args(buildQaBlueprint({ quality: 'balanced', maxTasks: 3 }), { plan: 'planning/PLAN.md', previous: '', maxTasks: '3' }))
@@ -627,7 +627,7 @@ describe('a step that uses the app', () => {
     const r2 = await engine2.start(args(buildQaBlueprint({ quality: 'balanced', maxTasks: 3 }), { plan: 'planning/PLAN.md', previous: '', maxTasks: '3' }))
     if (!r2.ok) throw new Error(r2.error)
     await engine2.whenDone(r2.runId)
-    expect(broken.reqs[0].prompt).toContain('Agent Ship tried to start the app and could not: exit 1: Cannot find module vite')
+    expect(broken.reqs[0].prompt).toContain('o7 Code tried to start the app and could not: exit 1: Cannot find module vite')
   })
 
   it('a reviewer gate that asks for the app gets it started too, and one that does not is told to start it', async () => {
@@ -662,7 +662,7 @@ describe('a step that uses the app', () => {
     if (!r.ok) throw new Error(r.error)
     await engine.whenDone(r.runId)
     const gate = fake.reqs.find((q) => q.env.AGENT_SHIP_ROLE === 'Gate')!
-    expect(gate.prompt).toContain('Agent Ship has already started the app for you at http://127.0.0.1:5998')
+    expect(gate.prompt).toContain('o7 Code has already started the app for you at http://127.0.0.1:5998')
     expect(served).toHaveLength(1)
     expect(stopped).toBe(1)
     expect(fs.existsSync(served[0])).toBe(false)
@@ -677,7 +677,7 @@ describe('a step that uses the app', () => {
 })
 
 describe('a builder that forgets to tick its task', () => {
-  it('gets it ticked by Agent Ship on its branch, but not when it stopped to ask a question', async () => {
+  it('gets it ticked by o7 Code on its branch, but not when it stopped to ask a question', async () => {
     fs.mkdirSync(path.join(repo, 'planning'))
     fs.writeFileSync(path.join(repo, 'planning', 'PLAN.md'), '# Plan\n\n- [ ] 1. **One.** First.\n      Needs: none\n- [ ] 2. **Two.** Second.\n      Needs: 1\n')
     git(repo, 'add', '-A')

@@ -27,18 +27,18 @@ describe('which task wrote a line', () => {
     sh(repo, 'commit', '-q', '-m', 'Initial commit')
 
     // Task 1 adds a heading on its own branch, and lands through a merge that names it.
-    sh(repo, 'checkout', '-q', '-b', 'agentship/t1-build')
+    sh(repo, 'checkout', '-q', '-b', 'o7/t1-build')
     fs.writeFileSync(file, 'export const App = () => (\n  <main>\n    <h1>Spent this month</h1>\n  </main>\n)\n')
-    sh(repo, 'commit', '-q', '-am', 'agentship: Builder (Plan task)')
+    sh(repo, 'commit', '-q', '-am', 'o7: Builder (Plan task)')
     sh(repo, 'checkout', '-q', 'main')
-    expect((await git.mergeNoFf(repo, 'agentship/t1-build', 'Land task 1: Log a line\n\nAgent-Ship-Task: 1')).ok).toBe(true)
+    expect((await git.mergeNoFf(repo, 'o7/t1-build', 'Land task 1: Log a line\n\nAgent-Ship-Task: 1')).ok).toBe(true)
 
     // Tasks 2 and 3 were built together and land as one.
-    sh(repo, 'checkout', '-q', '-b', 'agentship/t2-build')
+    sh(repo, 'checkout', '-q', '-b', 'o7/t2-build')
     fs.writeFileSync(file, 'export const App = () => (\n  <main>\n    <h1>Spent this month</h1>\n    <button>Export</button>\n  </main>\n)\n')
-    sh(repo, 'commit', '-q', '-am', 'agentship: Builder (Plan task)')
+    sh(repo, 'commit', '-q', '-am', 'o7: Builder (Plan task)')
     sh(repo, 'checkout', '-q', 'main')
-    await git.mergeNoFf(repo, 'agentship/t2-build', 'Land task 2, 3: Keep data safe\n\nAgent-Ship-Task: 2, 3')
+    await git.mergeNoFf(repo, 'o7/t2-build', 'Land task 2, 3: Keep data safe\n\nO7-Task: 2, 3')
 
     // A change of the person's own, not committed yet.
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('</main>', '  <p>mine</p>\n  </main>'))
@@ -50,12 +50,12 @@ describe('which task wrote a line', () => {
     sh(repo, 'checkout', '-q', '--', '.')
     sh(repo, 'checkout', '-q', '-b', 'agentship/t9-build')
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('</main>', '  <footer>old</footer>\n  </main>'))
-    sh(repo, 'commit', '-q', '-am', 'agentship: Builder (Plan task)')
+    sh(repo, 'commit', '-q', '-am', 'o7: Builder (Plan task)')
     sh(repo, 'checkout', '-q', 'main')
     await git.mergeNoFf(repo, 'agentship/t9-build')
     const old = await tasksForLines(repo, 'src/App.tsx', [5], { 'agentship/t9-build': ['9'] })
     expect(old).toEqual({ 5: ['9'] })
-    // With its task no longer known, it is still Agent Ship's work, not the project's own: an empty list, not null.
+    // With its task no longer known, it is still o7 Code's work, not the project's own: an empty list, not null.
     expect(await tasksForLines(repo, 'src/App.tsx', [5])).toEqual({ 5: [] })
     // Never a file outside the project.
     expect(await tasksForLines(repo, '../elsewhere.ts', [1])).toEqual({})

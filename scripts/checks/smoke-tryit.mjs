@@ -29,21 +29,21 @@ git('config', 'user.name', 'smoke')
 git('config', 'user.email', 'smoke@example.com')
 git('config', 'core.autocrlf', 'false')
 // A site with no server and no Vite: the case Try it could not open before. Its button was built by task 1 and
-// landed the way Agent Ship lands work, so X-ray can follow the button's line to that task.
+// landed the way o7 Code lands work, so X-ray can follow the button's line to that task.
 const shop = (body) => `<!doctype html>\n<html><head><meta charset="utf-8"><title>Corner Shop</title></head>\n<body style="margin:0;background:#f6f4ef">\n${body}</body></html>\n`
 fs.writeFileSync(path.join(project, 'index.html'), shop(''))
 // Nobody asked for it ("Covers: none"), so X-ray marks it on the page as soon as it knows which task built it.
 fs.writeFileSync(path.join(project, 'planning', 'PLAN.md'), '# Plan\n\n- [ ] 1. **Shop page.** A page with a buy button.\n      Needs: none\n      Covers: none\n')
 git('add', '-A')
 git('commit', '-q', '-m', 'init')
-git('checkout', '-q', '-b', 'agentship/t1-build')
+git('checkout', '-q', '-b', 'o7/t1-build')
 fs.writeFileSync(
   path.join(project, 'index.html'),
   shop('<button id="buy" class="btn checkout" style="position:fixed;left:30px;top:30px;width:220px;height:70px;background:#e4572e;color:#fff;border:0;font:600 20px system-ui">Buy now</button>\n')
 )
-git('commit', '-q', '-am', 'agentship: Builder (Plan task)')
+git('commit', '-q', '-am', 'o7: Builder (Plan task)')
 git('checkout', '-q', 'main')
-git('merge', '-q', '--no-ff', 'agentship/t1-build', '-m', 'Land task 1: Shop page\n\nAgent-Ship-Task: 1')
+git('merge', '-q', '--no-ff', 'o7/t1-build', '-m', 'Land task 1: Shop page\n\nO7-Task: 1')
 fs.writeFileSync(path.join(userData, 'shipyard.json'), JSON.stringify([{ id: 'shop1', name: 'corner-shop', path: project }]))
 
 // The fake CLI: records what the planner was asked, and changes nothing.
@@ -72,7 +72,7 @@ const check = (ok, what) => {
 }
 
 const electron = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
-const child = spawn(electron, [root, `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userData}`], {
+const child = spawn(electron, [root, '--disable-features=CalculateNativeWinOcclusion', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userData}`], {
   env: { ...process.env, AGENT_SHIP_PORT: String(HOOK_PORT), AGENT_SHIP_SKIP_HOOKS: '1', AGENT_SHIP_CLAUDE_CMD: JSON.stringify([process.execPath, fake]) },
   stdio: 'ignore'
 })

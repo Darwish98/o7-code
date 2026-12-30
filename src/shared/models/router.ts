@@ -1,4 +1,4 @@
-// Which model, at which effort, does each step get. Every agent Agent Ship
+// Which model, at which effort, does each step get. Every agent o7 Code
 // starts asks here, so the choice is made in one place, can be explained to the
 // person, and can be tested. Pure: the role, the task and how the run is going
 // in, a route out.

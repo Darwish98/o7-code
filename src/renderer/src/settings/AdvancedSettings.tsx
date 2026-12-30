@@ -32,8 +32,8 @@ type Put = (path: string, v: FieldValue) => void
 
 /**
  * Settings, Advanced: the values in config/, in four pages (Models, Limits, Rounds, Costs) and a search across them.
- * Changes are saved apart from config/ (config-overrides.json in Agent Ship's data folder) and take effect when
- * Agent Ship next starts. A changed value is marked, and goes back to the built-in one in one click.
+ * Changes are saved apart from config/ (config-overrides.json in o7 Code's data folder) and take effect when
+ * o7 Code next starts. A changed value is marked, and goes back to the built-in one in one click.
  */
 export function AdvancedSettings(): JSX.Element {
   const running = window.agentShip.configRunning ?? {}
@@ -183,7 +183,7 @@ export function AdvancedSettings(): JSX.Element {
                 ? 'Fix the value marked in red to save'
                 : `${plural([...new Set([...Object.keys(draft), ...Object.keys(saved)])].filter((k) => draft[k] !== saved[k]).length, 'change')} not saved`
               : restart
-                ? 'Saved. Restart Agent Ship to use them.'
+                ? 'Saved. Restart o7 Code to use them.'
                 : `${plural(changes, 'setting')} changed from the built-in values`}
           </span>
           {unsaved && (
@@ -202,7 +202,7 @@ export function AdvancedSettings(): JSX.Element {
             </button>
           )}
           {!unsaved && !restart && (
-            <button type="button" className="btn btn-sm" onClick={() => reset(Object.keys(draft))} title="Every setting back to what Agent Ship comes with">
+            <button type="button" className="btn btn-sm" onClick={() => reset(Object.keys(draft))} title="Every setting back to what o7 Code comes with">
               <Icon name="undo" size={12} /> Reset all
             </button>
           )}

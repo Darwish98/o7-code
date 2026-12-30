@@ -53,6 +53,7 @@ import { answersFromPicks, FIX_LOOP_MAX, fixesUntilPass, holdsLanding, type RunM
 import { DIRECTION_FILE, OVERVIEW_FILE } from '../../shared/plan/planTemplate'
 import { describeRoute, learnFloor, parseQuality, route, type Quality, type TaskKind } from '../../shared/models/router'
 import { ROUNDS } from '../../../config/limits'
+import { TASK_TRAILER } from '../../shared/ownNames'
 
 const RETRY_START_MS = 15_000
 /** Times a build that ran out of time is carried on by itself before it waits for Try again. */
@@ -159,9 +160,6 @@ export function looksLikeWebApp(dir: string): boolean {
 }
 
 /** One task's own text, or a short chain's, in build order. Its first line titles the card. */
-/** The trailer that names the plan tasks a landing merge brings in: git blame on any line leads to it. */
-export const TASK_TRAILER = 'Agent-Ship-Task'
-
 /** The landing merge's message: the task (and any that were built with it), and the trailer that names them. */
 export function landMessage(run: PlanRunState, task: TaskRun): string {
   const group = [task, ...run.tasks.filter((t) => t.groupOf === task.key)]
@@ -270,7 +268,7 @@ export class PlanRunner {
       .filter((g) => !g.dropped)
       .map((g) => g.id)
     if (!goals.length) return { ok: false, error: 'The plan documents list no goals to check.' }
-    if (!this.deps.engine.hasRoom()) return { ok: false, error: 'Agent Ship is busy with other runs: try again in a moment.' }
+    if (!this.deps.engine.hasRoom()) return { ok: false, error: 'o7 Code is busy with other runs: try again in a moment.' }
     const r = await this.deps.engine.start({
       projectId: project.id,
       projectName: project.name,
@@ -285,7 +283,7 @@ export class PlanRunner {
         focus: `This look only checks goals: every goal in the plan documents (${goals.join(', ')}). Put each one in "goals", and give no tasks. For a signature moment (D…), say what you saw: the person judges it.`
       }
     })
-    if (!r.ok) return { ok: false, error: r.error === ENGINE_FULL ? 'Agent Ship is busy with other runs: try again in a moment.' : r.error }
+    if (!r.ok) return { ok: false, error: r.error === ENGINE_FULL ? 'o7 Code is busy with other runs: try again in a moment.' : r.error }
     this.put({ ...this.runs.get(projectId)!, goalLook: { goal: goals[0], runId: r.runId, also: goals.slice(1), manual: true } })
     return { ok: true }
   }

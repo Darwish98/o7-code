@@ -29,7 +29,7 @@ describe('working out how to start an app', () => {
     // It is told what failed, so it does not hand back the same recipe.
     expect(seen[0].prompt).toContain('no main package')
     expect(seen[0].prompt).toContain('go run .')
-    expect(JSON.parse(fs.readFileSync(path.join(dir, '.agentship', 'run.json'), 'utf8'))).toEqual({ name: 'Go server', command: 'go run ./cmd/web', env: { ADDR: '127.0.0.1:{port}' } })
+    expect(JSON.parse(fs.readFileSync(path.join(dir, '.o7', 'run.json'), 'utf8'))).toEqual({ name: 'Go server', command: 'go run ./cmd/web', env: { ADDR: '127.0.0.1:{port}' } })
   })
 
   it('saves nothing when what it wrote cannot be used', async () => {
@@ -37,6 +37,6 @@ describe('working out how to start an app', () => {
     dirs.push(dir)
     const r = await workOutRecipe({ adapter: fake({ name: 'x', command: '' }, []), projectPath: dir, signal: new AbortController().signal })
     expect(r.ok).toBe(false)
-    expect(fs.existsSync(path.join(dir, '.agentship', 'run.json'))).toBe(false)
+    expect(fs.existsSync(path.join(dir, '.o7', 'run.json'))).toBe(false)
   })
 })

@@ -382,14 +382,14 @@ const REVIEWER_TOOLS = ['Bash(git diff*)', 'Bash(git log*)', 'Bash(git show*)', 
 /** A plan task's reviewer may also start the app and run the tests, to look at what a person would see. */
 const TASK_REVIEWER_TOOLS = [...REVIEWER_TOOLS, 'Bash(curl *)', 'Bash(npm run *)', 'Bash(npm start*)', 'Bash(npm test*)', 'Bash(npx *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(node *)', 'Bash({{test}})']
 
-/** Agent Ship's brain and current library docs, for a step that builds. */
+/** o7 Code's brain and current library docs, for a step that builds. */
 const withBrain = (n: BlueprintNode): BlueprintNode => (n.kind === 'agent' ? { ...n, config: { ...n.config, brain: true, mcp: ['docs'] } } : n)
 
 const AUTOPILOT: Blueprint = {
   schemaVersion: SCHEMA_VERSION,
   name: 'Autopilot',
   description:
-    'Works through a plan, task by task: a builder with Agent Ship’s brain (learn from mistakes, look in the browser) and current library docs works in its own branch; the tests run; an independent reviewer checks the work against each task; then it is merged, tested again and landed. It repeats until every task is ticked, and an agent checks the plan really is done. Your spending limit and a stall stop are the safety nets.',
+    'Works through a plan, task by task: a builder with o7 Code’s brain (learn from mistakes, look in the browser) and current library docs works in its own branch; the tests run; an independent reviewer checks the work against each task; then it is merged, tested again and landed. It repeats until every task is ticked, and an agent checks the plan really is done. Your spending limit and a stall stop are the safety nets.',
   version: AUTOPILOT_VERSION,
   defaultBudget: { maxUsd: 1 },
   inputs: [
@@ -543,7 +543,7 @@ export function buildTaskBlueprint(o: TaskBuildOptions = {}): Blueprint {
         config: {
           check: 'agent', repairOnFail: true, command: '', instructions: '', agentPrompt: TASK_REVIEW_PROMPT, agentModel: FIXED_MODELS.reader,
           agentTools: TASK_REVIEWER_TOOLS, agentRoute: routeOf('review'),
-          // Agent Ship starts the app for the reviewer: Codex's read-only sandbox cannot run Vite itself.
+          // o7 Code starts the app for the reviewer: Codex's read-only sandbox cannot run Vite itself.
           ...(o.ui ? { agentMcp: ['browser' as const], agentServe: true } : {})
         }
       }
@@ -561,7 +561,7 @@ export function buildTaskBlueprint(o: TaskBuildOptions = {}): Blueprint {
 /** Looking at the finished product, and saying what would make it something people love. */
 export const PLAN_QA_FLOW = '__planqa__'
 
-/** Flows Agent Ship runs itself (landing, planning, plan tasks, trying out): there is no flow file to open or edit. */
+/** Flows o7 Code runs itself (landing, planning, plan tasks, trying out): there is no flow file to open or edit. */
 export const isBuiltInFlow = (slug: string): boolean => slug.startsWith('__')
 
 const QA_PROMPT = brief('tester')
@@ -621,7 +621,7 @@ const QA_TOOLS = ['Bash(npm run *)', 'Bash(npm start*)', 'Bash(npx *)', 'Bash(pn
 export function buildQaBlueprint(o: { quality?: Quality; maxTasks: number }): Blueprint {
   const look = withMinutes(agent('qa', 'Try it out', QA_PROMPT, 1, { maxTokens: 6_000_000, maxUsd: o.quality === 'best' ? 8 : 4, tools: QA_TOOLS }), 45)
   if (look.kind === 'agent') {
-    // Agent Ship starts the app for it: a look works the same whether the agent may run servers (Claude) or not (Codex).
+    // o7 Code starts the app for it: a look works the same whether the agent may run servers (Claude) or not (Codex).
     look.config = { ...look.config, outputSchema: QA_SCHEMA, brain: true, mcp: ['browser'], serve: true, route: { role: 'qa', quality: o.quality } }
   }
   return {

@@ -1,5 +1,5 @@
 // Reads and writes blueprints as plain JSON in the repo:
-//   <project>/.agentship/flows/<slug>.flow.json
+//   <project>/.o7/flows/<slug>.flow.json
 // The renderer only ever names a registered project and a slug. It never
 // supplies a path, so it cannot be used to write anywhere else on disk.
 import crypto from 'node:crypto'
@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parseBlueprint, type Blueprint } from '../../shared/flows/schema'
 import { loadProjects } from './projects'
+import { ownFile } from '../../shared/ownNames'
 
 export interface FlowSummary {
   slug: string
@@ -27,7 +28,7 @@ const SUFFIX = '.flow.json'
 
 function flowsDir(userData: string, projectId: string): string | null {
   const project = loadProjects(userData).find((p) => p.id === projectId)
-  return project ? path.join(project.path, '.agentship', 'flows') : null
+  return project ? path.join(project.path, ownFile('flows', (rel) => fs.existsSync(path.join(project.path, rel)))) : null
 }
 
 function fileFor(dir: string, slug: string): string | null {

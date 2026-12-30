@@ -34,7 +34,7 @@ jobs:
       - name: A draft release to put the installers on
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "Agent Ship $GITHUB_REF_NAME" --generate-notes
+        run: gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "o7 Code $GITHUB_REF_NAME" --generate-notes
 
   build:
     needs: draft
@@ -62,7 +62,7 @@ jobs:
         run: npm run dist:${{ matrix.target }} -- --publish ${{ startsWith(github.ref, 'refs/tags/v') && 'always' || 'never' }}
       - uses: actions/upload-artifact@v5
         with:
-          name: agent-ship-${{ matrix.os }}
+          name: o7-code-${{ matrix.os }}
           path: |
             dist/*.dmg
             dist/*.zip

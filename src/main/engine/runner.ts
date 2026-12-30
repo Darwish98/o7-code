@@ -34,6 +34,7 @@ import { freshSeed, nextNode, planResume, type Seed } from './resume'
 import { FIXED_MODELS } from '../../../config/models'
 import { MONEY, TIME, PARALLEL, ROUNDS } from '../../../config/limits'
 import { brief } from '../../shared/crew'
+import { isOwnBranch } from '../../shared/ownNames'
 
 export interface EngineDeps {
   adapter: AgentAdapter
@@ -48,7 +49,7 @@ export interface EngineDeps {
   install?: Installer
   /** Test seam: how long to wait before installing again after the computer got in the way. */
   againMs?: readonly number[]
-  /** Agent Ship's brain, a Claude Code plugin directory loaded into steps that ask for it (`brain: true`). */
+  /** o7 Code's brain, a Claude Code plugin directory loaded into steps that ask for it (`brain: true`). */
   brainDir?: string
   /** Starts the app in `cwd` for a step that asks (`serve: true`), and how to stop it; or why it could not. */
   serveApp?: (cwd: string, signal: AbortSignal) => Promise<{ url: string; /** A desktop app: where the browser tools reach the app itself. */ drive?: string; stop: () => void } | { error: string }>
@@ -58,17 +59,17 @@ export interface EngineDeps {
   crewNews?: (runId: string) => string
 }
 
-/** What a step that uses the app is told when Agent Ship cannot start it for it: start it yourself. */
+/** What a step that uses the app is told when o7 Code cannot start it for it: start it yourself. */
 const START_IT_YOURSELF = "Start the app with its dev command using the Bash tool's run_in_background option, and open it with the browser tools."
 
 /** A desktop app has only its page at a web address: what its desktop side does is missing there, and is not a fault. */
 const DESKTOP_APP = " This is a desktop (Electron) app: that address shows its page alone, so anything its desktop side provides (files, windows, its preload API) is missing there and is not a fault. To judge those, build it and drive the real app with a short script using Playwright's `_electron`, written outside the project's own files."
 
 /** A desktop app the browser tools are connected to (electronHook.ts, `alone`). */
-const DESKTOP_DRIVEN = `Agent Ship has already started the app for you. It is a desktop (Electron) app, and this is the real one: its files, windows and preload API work. The browser tools are connected to it, so start with a snapshot; do not open an address and do not start the app yourself.
+const DESKTOP_DRIVEN = `o7 Code has already started the app for you. It is a desktop (Electron) app, and this is the real one: its files, windows and preload API work. The browser tools are connected to it, so start with a snapshot; do not open an address and do not start the app yourself.
 - Each of its windows is a tab. So is its menu bar ("Menu"), a right-click menu, and every message or file question it asks: when a click seems to do nothing, list the tabs. When it asks for a file, type a full path; save only into a temporary folder.
 - A link it opens outside itself, a file it shows, or a notification does not happen on the screen: the console says what it would have done.
-- It starts with no saved data, as for a new user. To see what survives closing it, close its last window (close that tab) or quit it from its menu: Agent Ship opens it again by itself, with the same data. Wait some seconds and list the tabs; if the tools cannot reach it yet, wait and try again. Reloading a window does not show that. If it opens again when you did not close it, it crashed: the console says why. Phone sizes do not apply to it.`
+- It starts with no saved data, as for a new user. To see what survives closing it, close its last window (close that tab) or quit it from its menu: o7 Code opens it again by itself, with the same data. Wait some seconds and list the tabs; if the tools cannot reach it yet, wait and try again. Reloading a window does not show that. If it opens again when you did not close it, it crashed: the console says why. Phone sizes do not apply to it.`
 
 /** Whether the project in `dir` is an Electron app, from its package.json. */
 function isDesktopApp(dir: string): boolean {
@@ -374,7 +375,7 @@ export class RunEngine {
     // leftovers (directories a kill left behind, and their branches) go first.
     for (const t of seed.abandoned) {
       if (fs.existsSync(t.path)) await git.removeWorktree(view.projectPath, { path: t.path, branch: t.branch, depsLink: path.join(t.path, 'node_modules') })
-      if (t.branch.startsWith('agentship/')) await git.deleteBranch(view.projectPath, t.branch)
+      if (isOwnBranch(t.branch)) await git.deleteBranch(view.projectPath, t.branch)
     }
 
     // Bring back any scratch directory that is gone (a graceful close removes
@@ -510,7 +511,7 @@ export class RunEngine {
     const stopOf = (c: Ctx): Stop => {
       if (!live.abort.signal.aborted) return { status: 'cancelled', reason: 'Another copy already decided the join.', superseded: true }
       return live.suspend
-        ? { status: 'interrupted', reason: 'Agent Ship closed while this run was in progress. Resume it to continue from where it stopped.' }
+        ? { status: 'interrupted', reason: 'o7 Code closed while this run was in progress. Resume it to continue from where it stopped.' }
         : { status: 'cancelled', reason: 'Stopped by you.' }
     }
     /** The run ended because the user stopped it, or because the app is closing. */
@@ -584,7 +585,7 @@ export class RunEngine {
       if (cut) c.cutOff = undefined
       let sessionId = prior?.id ?? cut?.id ?? crypto.randomUUID()
       const resume = Boolean(prior || cut)
-      if (cut) c.feedbackLead = 'You were stopped partway through this task (your time or your money ran out, or Agent Ship closed). Everything you changed so far is still in the files on this branch. Look at what is already done, finish the rest, run the build and the tests, then reply with the short summary the task asks for.'
+      if (cut) c.feedbackLead = 'You were stopped partway through this task (your time or your money ran out, or o7 Code closed). Everything you changed so far is still in the files on this branch. Look at what is already done, finish the rest, run the build and the tests, then reply with the short summary the task asks for.'
       // A merge the app closed in the middle of is still there to be settled.
       if (node.config.worktree && !c.merging && (await git.mergeInProgress(stepCwd))) {
         const files = await git.unmergedPaths(stepCwd)
@@ -766,7 +767,7 @@ export class RunEngine {
       let changed: boolean | undefined
       if (node.config.worktree && stepBranch && !stillMerging.length) {
         try {
-          changed = (await git.finishMerge(stepCwd)) || (await git.commitAll(stepCwd, `agentship: ${node.label || node.config.role} (${bp.name})`))
+          changed = (await git.finishMerge(stepCwd)) || (await git.commitAll(stepCwd, `o7: ${node.label || node.config.role} (${bp.name})`))
         } catch (err) {
           res.ok = false
           res.error = `Could not commit the agent's work: ${(err as Error).message}`
@@ -780,7 +781,7 @@ export class RunEngine {
       // branch itself is still untouched until Land.
       if (integ && !node.config.worktree && stepCwd === integ.wt.path) {
         try {
-          changed = await git.commitAll(stepCwd, `agentship: ${node.label || node.config.role} (${bp.name})`)
+          changed = await git.commitAll(stepCwd, `o7: ${node.label || node.config.role} (${bp.name})`)
           if (changed) {
             integ.sha = await git.head(stepCwd)
             await keepResult()
@@ -879,10 +880,10 @@ export class RunEngine {
         if ('url' in r) {
           stop = r.stop
           drive = r.drive
-          running = drive ? DESKTOP_DRIVEN : `Agent Ship has already started the app for you at ${r.url}. Open that address with the browser tools; do not start the app yourself. If it does not load, that is the first thing to fix.${isDesktopApp(copy.path) ? DESKTOP_APP : ''}`
-        } else running = `Agent Ship tried to start the app and could not: ${clip(r.error, 400)}. An app that does not start is the first thing to fix: say so, then look at what you can.`
+          running = drive ? DESKTOP_DRIVEN : `o7 Code has already started the app for you at ${r.url}. Open that address with the browser tools; do not start the app yourself. If it does not load, that is the first thing to fix.${isDesktopApp(copy.path) ? DESKTOP_APP : ''}`
+        } else running = `o7 Code tried to start the app and could not: ${clip(r.error, 400)}. An app that does not start is the first thing to fix: say so, then look at what you can.`
       } catch (err) {
-        running = `Agent Ship could not prepare the app (${clip((err as Error).message, 300)}). ${START_IT_YOURSELF}`
+        running = `o7 Code could not prepare the app (${clip((err as Error).message, 300)}). ${START_IT_YOURSELF}`
       }
       try {
         return await use(running, copy?.path, drive)
@@ -1259,13 +1260,13 @@ ${hint}` : repairFeedback(detail)
       try {
         if (!wt.detached) {
           await git.dropUnfinishedMerge(wt.path)
-          await git.commitAll(wt.path, 'agentship: work in progress at end of parallel section').catch(() => false)
+          await git.commitAll(wt.path, 'o7: work in progress at end of parallel section').catch(() => false)
         }
       } finally {
         await git.removeWorktree(a.projectPath, wt)
       }
       // Only ever a branch this run made itself.
-      if (dropBranch && wt.branch.startsWith('agentship/')) await git.deleteBranch(a.projectPath, wt.branch)
+      if (dropBranch && isOwnBranch(wt.branch)) await git.deleteBranch(a.projectPath, wt.branch)
     }
 
     /** An agent reads each passing copy's diff and names the best one. */
@@ -1593,7 +1594,7 @@ ${hint}` : repairFeedback(detail)
           const held = integ
           const holder = await git.worktreeHolding(a.projectPath, base)
           const moveBase = (): Promise<boolean> =>
-            // Not while Agent Ship is saving the plan in the same checkout.
+            // Not while o7 Code is saving the plan in the same checkout.
             git.inTurn(a.projectPath, async () => {
               if (!holder) return git.updateBranch(a.projectPath, base, held.sha, held.baseTip)
               // The branch is checked out somewhere, so it has to move together with its files.
@@ -1669,7 +1670,7 @@ ${hint}` : repairFeedback(detail)
             if (!wt.detached) {
               // Half a merge is not work: its markers must never be committed.
               await git.dropUnfinishedMerge(wt.path)
-              await git.commitAll(wt.path, 'agentship: work in progress at end of run').catch(() => false)
+              await git.commitAll(wt.path, 'o7: work in progress at end of run').catch(() => false)
             }
           } finally {
             await git.removeWorktree(a.projectPath, wt)

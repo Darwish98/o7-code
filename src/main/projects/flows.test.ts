@@ -22,7 +22,7 @@ afterEach(() => {
   fs.rmSync(path.dirname(userData), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
 
-const flowFile = (slug: string): string => path.join(repo, '.agentship', 'flows', `${slug}.flow.json`)
+const flowFile = (slug: string): string => path.join(repo, '.o7', 'flows', `${slug}.flow.json`)
 
 describe('flow store', () => {
   it('saves into the repo, then lists and loads it back', () => {
@@ -35,6 +35,16 @@ describe('flow store', () => {
     expect(loaded.ok && loaded.blueprint.name).toBe('My flow')
   })
 
+  it('goes on with the folder a project has from before the rename, and makes no second one', () => {
+    const old = path.join(repo, '.agentship', 'flows')
+    fs.mkdirSync(old, { recursive: true })
+    fs.writeFileSync(path.join(old, 'mine.flow.json'), JSON.stringify(emptyBlueprint('Mine')))
+    expect(listFlows(userData, PROJECT).map((f) => f.name)).toEqual(['Mine'])
+    expect(saveFlow(userData, PROJECT, 'next', emptyBlueprint('Next')).ok).toBe(true)
+    expect(fs.readdirSync(old).sort()).toEqual(['mine.flow.json', 'next.flow.json'])
+    expect(fs.existsSync(path.join(repo, '.o7'))).toBe(false)
+  })
+
   it('leaves no temp file behind after a save', () => {
     saveFlow(userData, PROJECT, 'a', emptyBlueprint())
     expect(fs.readdirSync(path.dirname(flowFile('a')))).toEqual(['a.flow.json'])
@@ -43,7 +53,7 @@ describe('flow store', () => {
   it('refuses an unregistered project, so the renderer cannot pick a directory', () => {
     const r = saveFlow(userData, 'not-registered', 'a', emptyBlueprint())
     expect(r.ok).toBe(false)
-    expect(fs.existsSync(path.join(repo, '.agentship'))).toBe(false)
+    expect(fs.existsSync(path.join(repo, '.o7'))).toBe(false)
   })
 
   it.each(['../evil', '..\\evil', 'a/b', 'A', '', '.hidden', 'x'.repeat(65)])(

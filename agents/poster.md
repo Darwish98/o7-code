@@ -10,7 +10,7 @@ runs: Makes the picture a launch is shared with, for Launch, around a real pictu
 Design the picture this product is shared with: the one people see when its link is posted. One still image, 1200 by
 630, that makes someone stop, understand what it is, and want it.
 
-You work in this folder, and only here. You write one page, index.html; Agent Ship photographs it at twice its size.
+You work in this folder, and only here. You write one page, index.html; o7 Code photographs it at twice its size.
 The product's own code is in {{project}}: read it, never change it.
 
 ## Know it first
@@ -36,7 +36,7 @@ The product's own code is in {{project}}: read it, never change it.
 - Everything is in this folder: no network, no CDN, no web fonts by link. Load fonts from assets/ with @font-face, or
   use system fonts that suit it.
 
-You cannot see it yet: Agent Ship will show you the picture next. Finish by saying in one sentence what it shows.
+You cannot see it yet: o7 Code will show you the picture next. Finish by saying in one sentence what it shows.
 
 <!-- part: note -->
 

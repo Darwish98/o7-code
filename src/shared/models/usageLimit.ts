@@ -1,5 +1,5 @@
 // Claude's usage limit, read from what the CLI says when it stops: "You've hit your session limit
-// · resets 12:20pm (Europe/Stockholm)". Agent Ship waits until then and carries on by itself.
+// · resets 12:20pm (Europe/Stockholm)". o7 Code waits until then and carries on by itself.
 
 /** The account is out of Claude until `until` (epoch ms). `message` is what the CLI said. */
 export interface UsageWait {
@@ -145,7 +145,7 @@ export interface CodexUsage {
   plan?: string
   /** When Codex wrote it (epoch ms). */
   at: number
-  /** While Agent Ship waits for a used-up window to reset (epoch ms). */
+  /** While o7 Code waits for a used-up window to reset (epoch ms). */
   waitingUntil?: number
 }
 

@@ -39,8 +39,8 @@ interface State {
 /** Events whose hook output Claude Code reads a note from. */
 const NOTE_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'Stop'])
 
-const STOP_REASON = 'Stopped by the person supervising you in Agent Ship.'
-const TIMEOUT_REASON = 'Paused from Agent Ship and not resumed within 9 minutes, so it stopped here. Open the session to continue.'
+const STOP_REASON = 'Stopped by the person supervising you in o7 Code.'
+const TIMEOUT_REASON = 'Paused from o7 Code and not resumed within 9 minutes, so it stopped here. Open the session to continue.'
 
 export function noteOutput(event: string, text: string): HookOutput {
   // A Stop hook that "blocks" makes the agent carry on, with the reason as its next instruction.
@@ -60,7 +60,7 @@ export function denyOutput(reason: string): HookOutput {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
-      permissionDecisionReason: `Refused by the person supervising you in Agent Ship: ${reason}`
+      permissionDecisionReason: `Refused by the person supervising you in o7 Code: ${reason}`
     }
   }
 }

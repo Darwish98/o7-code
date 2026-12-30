@@ -151,7 +151,7 @@ export function Board({
 
   /** What "Land all" would land: every landable item currently shown, in the
    *  same order as the lane. A discovered-but-unregistered project needs a
-   *  one-off "+ Add to Agent Ship" first, so it is left out of the batch. */
+   *  one-off "+ Add to o7 Code" first, so it is left out of the batch. */
   const landAllTargets = useCallback(
     (visibleReady: WorkItem[]): LandAllItem[] =>
       visibleReady.flatMap((item): LandAllItem[] => {
@@ -189,7 +189,7 @@ export function Board({
         setDialog({
           title: `Cannot ${what} here`,
           subtitle: room.name,
-          warning: [`${room.path} is not a git repository Agent Ship can register.`],
+          warning: [`${room.path} is not a git repository o7 Code can register.`],
           taskField: false,
           submitLabel: 'Close',
           onSubmit: async () => null
@@ -315,7 +315,7 @@ export function Board({
     await world.removeRoom(room)
   }
 
-  /** Removes the project and erases everything Agent Ship kept about it. */
+  /** Removes the project and erases everything o7 Code kept about it. */
   const forgetProject = async (room: Room): Promise<void> => {
     if (project === room.id) setProject('all')
     await window.agentShip.forgetProject(room.id, room.path)
@@ -623,7 +623,7 @@ export function Board({
                     )}
                   </span>
                 </button>
-                <button type="button" className="fl-proj-remove" onClick={() => setRemoving(room)} title="Remove from Agent Ship (nothing on disk is deleted)" aria-label={`Remove ${room.name}`}>
+                <button type="button" className="fl-proj-remove" onClick={() => setRemoving(room)} title="Remove from o7 Code (nothing on disk is deleted)" aria-label={`Remove ${room.name}`}>
                   <Icon name="x" size={12} />
                 </button>
               </div>
@@ -653,9 +653,9 @@ export function Board({
           )}
           {focusRoom?.ephemeral && (
             <div className="fl-projbar">
-              <span>Agent Ship found this folder in your Claude Code sessions.</span>
+              <span>o7 Code found this folder in your Claude Code sessions.</span>
               <button type="button" className="btn btn-sm" onClick={() => void register(focusRoom)} title="Add this folder so agents can work here">
-                <Icon name="plus" size={13} /> Add to Agent Ship
+                <Icon name="plus" size={13} /> Add to o7 Code
               </button>
             </div>
           )}

@@ -1,4 +1,4 @@
-// The person's privacy choices (src/shared/privacy.ts), kept in privacy.json in Agent Ship's data folder.
+// The person's privacy choices (src/shared/privacy.ts), kept in privacy.json in o7 Code's data folder.
 // Read once at start and held here, so the engine asks without touching the disk or Electron.
 import fs from 'node:fs'
 import { DEFAULT_PRIVACY, parsePrivacy, type PrivacySettings } from '../shared/privacy'

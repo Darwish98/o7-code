@@ -1,4 +1,4 @@
-// The crew: every agent Agent Ship runs, one file each in agents/ at the top of the repository.
+// The crew: every agent o7 Code runs, one file each in agents/ at the top of the repository.
 //
 // A file is a short header (who the agent is, its model job, what it may touch, when it runs) and then
 // its instructions, in parts: `<!-- part: name -->` starts one. The files are compiled into the app

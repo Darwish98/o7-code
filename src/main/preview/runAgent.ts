@@ -1,11 +1,11 @@
-// When Agent Ship cannot tell how to start an app, an agent reads the project and writes the recipe, once.
-// It reads only: it starts nothing and installs nothing. Agent Ship then tries the recipe itself, and a recipe
+// When o7 Code cannot tell how to start an app, an agent reads the project and writes the recipe, once.
+// It reads only: it starts nothing and installs nothing. o7 Code then tries the recipe itself, and a recipe
 // that fails can be worked out again with what went wrong.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentAdapter } from '../engine/adapter'
-import { parseRecipe, RECIPE_FILE, type RunRecipe } from '../../shared/preview/runRecipe'
+import { parseRecipe, recipeFile, type RunRecipe } from '../../shared/preview/runRecipe'
 import { route } from '../../shared/models/router'
 import { brief } from '../../shared/crew'
 
@@ -59,7 +59,8 @@ export async function workOutRecipe(o: {
   if (!res.ok) return { ok: false, error: res.cancelled ? 'Stopped.' : `Could not work it out: ${res.error ?? 'unknown error'}` }
   const recipe = parseRecipe(JSON.stringify(res.structured ?? {}))
   if ('error' in recipe) return { ok: false, error: `The recipe it wrote cannot be used: ${recipe.error}` }
-  const file = path.join(o.projectPath, RECIPE_FILE)
+  const rel = recipeFile((r) => fs.existsSync(path.join(o.projectPath, r)))
+  const file = path.join(o.projectPath, rel)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, `${JSON.stringify(recipe, null, 2)}\n`)
   return { ok: true, recipe, costUsd: res.costUsd }

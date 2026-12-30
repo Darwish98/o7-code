@@ -212,7 +212,7 @@ describe.skipIf(!process.env.AGENT_SHIP_DESKTOP)('a desktop app in the hands of 
     expect(await tools.tab('Notes')).toContain('My notes')
     await tools.press('kept')
     await until(/kept "bread"/)
-    expect(await tools.use('console_messages', { level: 'info', all: true })).toContain('The app was closed. Agent Ship opened it again')
+    expect(await tools.use('console_messages', { level: 'info', all: true })).toContain('The app was closed. o7 Code opened it again')
     if (process.platform === 'darwin') return
     await tools.tab('Menu')
     await tools.press('File > (?:Quit|Exit)')

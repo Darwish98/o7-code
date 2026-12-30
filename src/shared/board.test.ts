@@ -103,9 +103,9 @@ describe('lanes', () => {
 
   it('shows a task paused mid-build as Paused in Planned, with no second card for its branch', () => {
     const plan = initialRun(parsePlan('- [ ] 1. **Build it.**\n      Needs: none\n'), { projectId: 'p1', planFile: 'planning/PLAN.md', base: 'main', test: 'npm test', parallel: 1, limitUsd: 5 }, 1)
-    const paused = { ...makeRun({ end: 'interrupted', branch: 'agentship/aaa-build' }), flowSlug: PLAN_TASK_FLOW }
+    const paused = { ...makeRun({ end: 'interrupted', branch: 'o7/aaa-build' }), flowSlug: PLAN_TASK_FLOW }
     const state = { ...plan, status: 'stopped' as const, tasks: plan.tasks.map((t) => ({ ...t, status: 'running' as const, runId: paused.runId })) }
-    const f = derive({ runs: [paused], plans: [state], branches: [branch({ branch: 'agentship/aaa-build' })] })
+    const f = derive({ runs: [paused], plans: [state], branches: [branch({ branch: 'o7/aaa-build' })] })
     expect(f.items.map((i) => [i.lane, i.subtitle, i.kind])).toEqual([['planned', 'Paused', 'run']])
   })
 
@@ -141,8 +141,8 @@ describe('lanes', () => {
 
 describe('outcomes', () => {
   it('marks a branch verified only when a gate in its run passed', () => {
-    const proven = makeRun({ end: 'passed', gatePass: true, branch: 'agentship/aaa-build' })
-    const f = derive({ runs: [proven], branches: [branch({ branch: 'agentship/aaa-build' })] })
+    const proven = makeRun({ end: 'passed', gatePass: true, branch: 'o7/aaa-build' })
+    const f = derive({ runs: [proven], branches: [branch({ branch: 'o7/aaa-build' })] })
     const item = f.byLane.ready[0]
     expect(item.verification).toEqual({ state: 'verified', by: 'Tests pass' })
     expect(item.authors).toContain('Plan → build → test → review run')
@@ -154,24 +154,24 @@ describe('outcomes', () => {
   })
 
   it('flags a branch from a run whose gate failed', () => {
-    const r = makeRun({ end: 'failed', gatePass: false, branch: 'agentship/bbb-build' })
+    const r = makeRun({ end: 'failed', gatePass: false, branch: 'o7/bbb-build' })
     expect(verificationOf(r)).toEqual({ state: 'failed', by: 'Tests pass' })
-    const f = derive({ runs: [r], branches: [branch({ branch: 'agentship/bbb-build' })] })
+    const f = derive({ runs: [r], branches: [branch({ branch: 'o7/bbb-build' })] })
     // The failed run and the branch it left are one task, and the failure is what needs you.
     expect(f.items).toHaveLength(1)
     expect(f.byLane.needs[0].verification?.state).toBe('failed')
   })
 
   it("a run that stopped because a build step failed leaves a FAILED branch, not an unverified one", () => {
-    const r = makeRun({ end: 'failed', buildFailed: true, branch: 'agentship/eee-build' })
+    const r = makeRun({ end: 'failed', buildFailed: true, branch: 'o7/eee-build' })
     expect(verificationOf(r)).toEqual({ state: 'failed', by: 'Builder' })
-    const b = makeRun({ end: 'budget', buildFailed: true, branch: 'agentship/fff-build' })
+    const b = makeRun({ end: 'budget', buildFailed: true, branch: 'o7/fff-build' })
     expect(verificationOf(b)).toEqual({ state: 'failed', by: 'Builder' })
     // Stopping on purpose, or the app closing, says nothing about the work.
     expect(verificationOf(makeRun({ end: 'cancelled', buildFailed: true }))).toEqual({ state: 'unverified' })
     expect(verificationOf(makeRun({ end: 'interrupted' }))).toEqual({ state: 'unverified' })
     // Once dismissed, the branch stands alone in Ready to land and still says so.
-    const f = derive({ runs: [r], branches: [branch({ branch: 'agentship/eee-build' })], acknowledged: new Set([r.runId]) })
+    const f = derive({ runs: [r], branches: [branch({ branch: 'o7/eee-build' })], acknowledged: new Set([r.runId]) })
     expect(f.byLane.ready[0].verification).toEqual({ state: 'failed', by: 'Builder' })
   })
 
@@ -182,15 +182,15 @@ describe('outcomes', () => {
     const bp = fromPattern(PATTERNS[4])
     const ev: RunEvent[] = [
       { type: 'run.started', at: NOW - HOUR, runId: id, projectId: 'p1', projectName: 'repo', projectPath: '/r', flowSlug: 'autopilot', blueprint: bp, inputs: {}, ceilingUsd: 5 },
-      { type: 'node.started', at: NOW - HOUR + 1, runId: id, nodeId: 'build', attempt: 1, cwd: '/w', branch: 'agentship/aaaa-build', sessionId: 's1' },
-      { type: 'node.finished', at: NOW - HOUR + 2, runId: id, nodeId: 'build', attempt: 1, status: 'passed', costUsd: 0.1, tokens: 1, summary: 'built', branch: 'agentship/aaaa-build' },
+      { type: 'node.started', at: NOW - HOUR + 1, runId: id, nodeId: 'build', attempt: 1, cwd: '/w', branch: 'o7/aaaa-build', sessionId: 's1' },
+      { type: 'node.finished', at: NOW - HOUR + 2, runId: id, nodeId: 'build', attempt: 1, status: 'passed', costUsd: 0.1, tokens: 1, summary: 'built', branch: 'o7/aaaa-build' },
       { type: 'gate.result', at: NOW - HOUR + 3, runId: id, nodeId: 'tests', attempt: 1, pass: true, by: 'command', detail: 'exit 0' },
       { type: 'gate.result', at: NOW - HOUR + 4, runId: id, nodeId: 'progress', attempt: 1, pass: false, by: 'command', detail: '1 of 5 items are ticked.' },
       { type: 'gate.result', at: NOW - HOUR + 5, runId: id, nodeId: 'plancheck', attempt: 1, pass: false, by: 'agent', detail: 'not done' }
     ]
     const run = foldRun(ev)!
     expect(pipelineForRun(run).find((s) => s.id === 'test')!.state).toBe('passed')
-    const failed = foldRun([...ev, { type: 'run.finished', at: NOW, runId: id, status: 'failed', reason: 'out of passes', branch: 'agentship/aaaa-build' }])!
+    const failed = foldRun([...ev, { type: 'run.finished', at: NOW, runId: id, status: 'failed', reason: 'out of passes', branch: 'o7/aaaa-build' }])!
     expect(verificationOf(failed).state).not.toBe('failed') // no failing TEST: it just ran out of passes
   })
 
@@ -199,8 +199,8 @@ describe('outcomes', () => {
     const bp = fromPattern(PATTERNS[4])
     const ev: RunEvent[] = [
       { type: 'run.started', at: NOW - HOUR, runId: id, projectId: 'p1', projectName: 'repo', projectPath: '/r', flowSlug: 'autopilot', blueprint: bp, inputs: {}, ceilingUsd: 5 },
-      { type: 'node.started', at: NOW - HOUR + 1, runId: id, nodeId: 'build', attempt: 1, cwd: '/w', branch: 'agentship/bbbb-build', sessionId: 's1' },
-      { type: 'node.finished', at: NOW - HOUR + 2, runId: id, nodeId: 'build', attempt: 1, status: 'passed', costUsd: 0.1, tokens: 1, summary: 'QUESTION: which db?', branch: 'agentship/bbbb-build' },
+      { type: 'node.started', at: NOW - HOUR + 1, runId: id, nodeId: 'build', attempt: 1, cwd: '/w', branch: 'o7/bbbb-build', sessionId: 's1' },
+      { type: 'node.finished', at: NOW - HOUR + 2, runId: id, nodeId: 'build', attempt: 1, status: 'passed', costUsd: 0.1, tokens: 1, summary: 'QUESTION: which db?', branch: 'o7/bbbb-build' },
       { type: 'gate.result', at: NOW - HOUR + 3, runId: id, nodeId: 'ask', attempt: 1, pass: false, by: 'human', detail: 'Q: which db?\nA: Postgres' }
     ]
     expect(pipelineForRun(foldRun(ev)!).find((s) => s.id === 'test')!.state).not.toBe('failed')
@@ -213,12 +213,12 @@ describe('outcomes', () => {
   })
 
   it('ranks verified branches above unverified ones', () => {
-    const proven = makeRun({ end: 'passed', gatePass: true, branch: 'agentship/ccc-build' })
+    const proven = makeRun({ end: 'passed', gatePass: true, branch: 'o7/ccc-build' })
     const f = derive({
       runs: [proven],
-      branches: [branch({ branch: 'old-thing', lastCommitAt: NOW }), branch({ branch: 'agentship/ccc-build', lastCommitAt: NOW - 2 * HOUR })]
+      branches: [branch({ branch: 'old-thing', lastCommitAt: NOW }), branch({ branch: 'o7/ccc-build', lastCommitAt: NOW - 2 * HOUR })]
     })
-    expect(f.byLane.ready.map((i) => i.title)).toEqual(['agentship/ccc-build', 'old-thing'])
+    expect(f.byLane.ready.map((i) => i.title)).toEqual(['o7/ccc-build', 'old-thing'])
   })
 
   it('titles a card by what was asked, not by the playbook or the branch name', () => {
@@ -226,21 +226,21 @@ describe('outcomes', () => {
     expect(derive({ runs: [asked] }).byLane.running[0].title).toBe('Add rate limiting')
     // Nothing asked (Autopilot takes a plan file): the playbook's name.
     expect(derive({ runs: [makeRun({ end: null })] }).byLane.running[0].title).toBe('Plan → build → test → review')
-    const built = { ...makeRun({ end: 'passed', gatePass: true, branch: 'agentship/ggg-build' }), inputs: { task: 'Dark mode' } }
-    const f = derive({ runs: [built], branches: [branch({ branch: 'agentship/ggg-build' })] })
+    const built = { ...makeRun({ end: 'passed', gatePass: true, branch: 'o7/ggg-build' }), inputs: { task: 'Dark mode' } }
+    const f = derive({ runs: [built], branches: [branch({ branch: 'o7/ggg-build' })] })
     expect(f.byLane.ready[0].title).toBe('Dark mode')
-    expect(f.byLane.ready[0].branch?.branch).toBe('agentship/ggg-build')
+    expect(f.byLane.ready[0].branch?.branch).toBe('o7/ggg-build')
   })
 
   it('does not show a passed run twice: its unmerged branch stands in for it', () => {
-    const r = makeRun({ end: 'passed', gatePass: true, branch: 'agentship/ddd-build' })
-    const f = derive({ runs: [r], branches: [branch({ branch: 'agentship/ddd-build' })] })
+    const r = makeRun({ end: 'passed', gatePass: true, branch: 'o7/ddd-build' })
+    const f = derive({ runs: [r], branches: [branch({ branch: 'o7/ddd-build' })] })
     expect(f.byLane.done).toHaveLength(0)
     expect(f.byLane.ready).toHaveLength(1)
   })
 
   it('once the branch is merged, the passed run moves to Done', () => {
-    const r = makeRun({ end: 'passed', gatePass: true, branch: 'agentship/eee-build' })
+    const r = makeRun({ end: 'passed', gatePass: true, branch: 'o7/eee-build' })
     const f = derive({ runs: [r], branches: [] })
     expect(f.byLane.done).toHaveLength(1)
   })
@@ -273,9 +273,9 @@ describe('sessions', () => {
   })
 
   it('shows a landed task as one card: its landing goes on the run that built it', () => {
-    const built = makeRun({ end: 'passed', branch: 'agentship/abc-build', startedAt: NOW - 3 * DAY })
+    const built = makeRun({ end: 'passed', branch: 'o7/abc-build', startedAt: NOW - 3 * DAY })
     const landing = foldRun([
-      { type: 'run.started', at: NOW - 2 * DAY, runId: 'land-1', projectId: 'p1', projectName: 'repo', projectPath: '/r', flowSlug: LAND_FLOW, blueprint: buildLandBlueprint({ branch: 'agentship/abc-build', base: 'main', testCommand: 'npm test', resolveConflicts: true }), inputs: { branch: 'agentship/abc-build' }, ceilingUsd: 1 },
+      { type: 'run.started', at: NOW - 2 * DAY, runId: 'land-1', projectId: 'p1', projectName: 'repo', projectPath: '/r', flowSlug: LAND_FLOW, blueprint: buildLandBlueprint({ branch: 'o7/abc-build', base: 'main', testCommand: 'npm test', resolveConflicts: true }), inputs: { branch: 'o7/abc-build' }, ceilingUsd: 1 },
       { type: 'run.finished', at: NOW - 2 * DAY + 5, runId: 'land-1', status: 'passed', reason: 'Landed' }
     ] as RunEvent[])!
     const f = derive({ runs: [built, landing] })
@@ -349,7 +349,7 @@ describe('the pipeline inside every task', () => {
   })
 
   it('a flow run maps agents to Build, gates to Test, and marks Merge and Land as not part of it', () => {
-    const r = makeRun({ end: 'passed', gatePass: true, branch: 'agentship/a-build' })
+    const r = makeRun({ end: 'passed', gatePass: true, branch: 'o7/a-build' })
     expect(states({ pipeline: pipelineForRun(r) })).toBe('build:passed test:passed merge:skipped land:skipped')
   })
 
@@ -357,8 +357,8 @@ describe('the pipeline inside every task', () => {
     const f = derive({ branches: [branch()] })
     expect(states(f.byLane.ready[0])).toBe('build:passed test:idle merge:idle land:idle')
     expect(f.byLane.ready[0].pipeline[1].note).toMatch(/Shipping tests the merged result/)
-    const proven = makeRun({ end: 'passed', gatePass: true, branch: 'agentship/p-build' })
-    const g = derive({ runs: [proven], branches: [branch({ branch: 'agentship/p-build' })] })
+    const proven = makeRun({ end: 'passed', gatePass: true, branch: 'o7/p-build' })
+    const g = derive({ runs: [proven], branches: [branch({ branch: 'o7/p-build' })] })
     expect(states(g.byLane.ready[0])).toBe('build:passed test:passed merge:idle land:idle')
   })
 
@@ -450,15 +450,15 @@ describe('one task is one card, whatever it is made of', () => {
   })
 
   it('a failed flow and the branch it left behind are one card, in Needs you, with both parts', () => {
-    const r = makeRun({ end: 'failed', gatePass: false, branch: 'agentship/zzz-build' })
-    const f = derive({ runs: [r], branches: [branch({ branch: 'agentship/zzz-build' })] })
+    const r = makeRun({ end: 'failed', gatePass: false, branch: 'o7/zzz-build' })
+    const f = derive({ runs: [r], branches: [branch({ branch: 'o7/zzz-build' })] })
     expect(f.items).toHaveLength(1)
     expect(f.byLane.needs).toHaveLength(1)
     const t = f.byLane.needs[0]
     expect(t.kind).toBe('run') // what needs you is the flow
     expect(t.parts.map((p) => p.kind)).toEqual(['flow', 'branch'])
     expect(t.run?.runId).toBe(r.runId)
-    expect(t.branch?.branch).toBe('agentship/zzz-build')
+    expect(t.branch?.branch).toBe('o7/zzz-build')
   })
 
   it('a branch that is being landed shows the landing as part of itself', () => {
@@ -468,7 +468,7 @@ describe('one task is one card, whatever it is made of', () => {
     expect(f.items[0].parts.map((p) => p.kind)).toEqual(['branch', 'landing'])
   })
 
-  it('work landed through Agent Ship is one Done card, not the session and a separate "Landed" flow', () => {
+  it('work landed through o7 Code is one Done card, not the session and a separate "Landed" flow', () => {
     const s = session({ live: true, working: false, dirtyFiles: 0, cwd: '/r' })
     const lr = landRun({ end: 'passed', startedAt: NOW - 60_000 })
     lr.inputs = { ...lr.inputs, session: s.sessionId, checkout: '/r' }
@@ -478,7 +478,7 @@ describe('one task is one card, whatever it is made of', () => {
     expect(f.byLane.done[0].parts.map((p) => p.kind)).toEqual(['session', 'landing'])
   })
 
-  it('a session whose branch was landed from the branch card is one Done card, tested, merged and landed by Agent Ship', () => {
+  it('a session whose branch was landed from the branch card is one Done card, tested, merged and landed by o7 Code', () => {
     // The branch is gone from "ahead of main" once it has landed, so only its name links the two.
     const s = session({ name: 'UI/UX engineer', live: true, working: false, dirtyFiles: 0, aheadCommits: 0, branch: 'feat/x' })
     const lr = landRun({ branch: 'feat/x', end: 'passed', startedAt: NOW - 60_000 })
@@ -618,7 +618,7 @@ describe('landing a session\'s uncommitted work, and work you committed yourself
 
   /** A landing started from a session's checkout (what Commit & land creates). */
   function commitLandRun(opts: { end?: 'passed' | 'failed' | null; upTo?: 'merge' | 'verify' | 'land'; project?: string; startedAt?: number; cwd?: string }): RunView {
-    const r = landRun({ branch: 'agentship/work-1', project: opts.project ?? 'p1', upTo: opts.upTo, end: opts.end ?? null, startedAt: opts.startedAt })
+    const r = landRun({ branch: 'o7/work-1', project: opts.project ?? 'p1', upTo: opts.upTo, end: opts.end ?? null, startedAt: opts.startedAt })
     r.inputs = { ...r.inputs, checkout: opts.cwd ?? checkout }
     return r
   }
@@ -629,20 +629,20 @@ describe('landing a session\'s uncommitted work, and work you committed yourself
     expect(before.byLane.ready.map((i) => i.kind)).toEqual(['session'])
 
     const lr = commitLandRun({ upTo: 'merge', end: null })
-    const during = derive({ sessions: [s], runs: [lr], branches: [branch({ branch: 'agentship/work-1' })] })
+    const during = derive({ sessions: [s], runs: [lr], branches: [branch({ branch: 'o7/work-1' })] })
     expect(during.byLane.ready).toHaveLength(0) // the session card steps aside
     expect(during.byLane.running).toHaveLength(1)
     expect(during.byLane.running[0].kind).toBe('branch')
     expect(states(during.byLane.running[0])).toBe('build:passed test:idle merge:running land:idle')
   })
 
-  it('once landed, the session\'s own card shows the real pipeline, lit by what Agent Ship did', () => {
+  it('once landed, the session\'s own card shows the real pipeline, lit by what o7 Code did', () => {
     const s = session({ live: true, working: false, dirtyFiles: 0, cwd: checkout })
     const lr = commitLandRun({ end: 'passed', startedAt: NOW - 60_000 })
     const f = derive({ sessions: [s], runs: [lr] })
     const card = f.byLane.done.find((i) => i.kind === 'session')!
     expect(states(card)).toBe('build:passed test:passed merge:passed land:passed')
-    expect(card.subtitle).toBe('Tested, merged and shipped by Agent Ship')
+    expect(card.subtitle).toBe('Tested, merged and shipped by o7 Code')
   })
 
   it('does not attribute a landing to a session in a different checkout or project', () => {
@@ -664,7 +664,7 @@ describe('landing a session\'s uncommitted work, and work you committed yourself
     const f = derive({ sessions: [s] })
     const card = f.byLane.done[0]
     expect(states(card)).toBe('build:passed test:skipped merge:manual land:manual')
-    expect(card.pipeline[1].note).toMatch(/No test was run through Agent Ship/)
+    expect(card.pipeline[1].note).toMatch(/No test was run through o7 Code/)
     expect(card.pipeline[2].note).toMatch(/yourself/)
   })
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Agent Ship brain: refuses an edit that switches tests off (skips, focuses,
+// o7 Code brain: refuses an edit that switches tests off (skips, focuses,
 // "pass with no tests"), and tells the agent why. Tests are the guardrail an
 // unattended builder is measured by, so it must not be able to remove them.
 // Only what the edit ADDS counts: a skip that was already there is not this
@@ -41,7 +41,7 @@ process.stdin.on('end', () => {
     if (added > 0) {
       const file = (input.tool_input && (input.tool_input.file_path || input.tool_input.notebook_path)) || 'this file';
       const reason =
-        `Agent Ship refuses edits that switch tests off: this adds ${what} in ${file}. ` +
+        `o7 Code refuses edits that switch tests off: this adds ${what} in ${file}. ` +
         'Make the test pass instead. If the test itself is wrong because the task deliberately changes the behaviour, ' +
         'fix its expectation and say why in your reply. If it truly cannot run here, stop and ask with a QUESTION: line.';
       process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }));

@@ -208,7 +208,7 @@ export function parseMind(lines: readonly string[], sessionId: string): MindView
 
 // --- control ------------------------------------------------------------------
 
-/** What a person can do to a live session from Agent Ship. */
+/** What a person can do to a live session from o7 Code. */
 export type ControlAction =
   | { kind: 'note'; text: string }
   | { kind: 'pause' }
@@ -239,4 +239,4 @@ export const PAUSE_HOLD_MS = 9 * 60 * 1000
 
 /** How a note reaches the agent: framed so it knows who is talking. */
 export const noteText = (notes: readonly string[]): string =>
-  `Message from the person supervising you in Agent Ship (read it and take it into account, then carry on):\n${notes.map((n) => `- ${n}`).join('\n')}`
+  `Message from the person supervising you in o7 Code (read it and take it into account, then carry on):\n${notes.map((n) => `- ${n}`).join('\n')}`

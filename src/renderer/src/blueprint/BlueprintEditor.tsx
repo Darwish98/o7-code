@@ -36,7 +36,7 @@ const SAVE_LABEL = {
   idle: '',
   dirty: 'Unsaved…',
   saving: 'Saving…',
-  saved: 'Saved to .agentship/flows',
+  saved: 'Saved in your project',
   error: 'Save failed',
   conflict: 'Changed on disk'
 } as const
@@ -79,7 +79,7 @@ export function BlueprintEditor({ active }: { active: boolean }): JSX.Element {
   }, [projects])
 
   // Everything the Board shows is offered here too. Folders that were only
-  // discovered from Claude sessions are added to Agent Ship when picked.
+  // discovered from Claude sessions are added to o7 Code when picked.
   const options = useMemo(() => {
     const norm = (s: string): string => s.replace(/[\\/]+/g, '/').toLowerCase()
     const known = new Set(projects.map((p) => norm(p.path)))

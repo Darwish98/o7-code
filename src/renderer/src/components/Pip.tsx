@@ -2,7 +2,7 @@ import type { CSSProperties, JSX } from 'react'
 import sheetSmall from '../assets/pip/pip-96.webp'
 import sheetLarge from '../assets/pip/pip-192.webp'
 
-// Pip, Agent Ship's agent: a cube-headed robot with a backpack and a laptop.
+// Pip, o7 Code's agent: a cube-headed robot with a backpack and a laptop.
 // One sprite sheet (8 columns x 11 rows, 192 x 208 per cell): nine animated
 // states in rows 0-8, and in rows 9-10 sixteen head directions, clockwise from
 // up (0) through right (90), down (180) and left (270), 22.5 degrees apart.

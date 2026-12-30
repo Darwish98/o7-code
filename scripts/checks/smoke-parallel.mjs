@@ -39,7 +39,7 @@ git('add', '-A')
 git('commit', '-q', '-m', 'init')
 fs.writeFileSync(path.join(userData, 'shipyard.json'), JSON.stringify([{ id: 'smoke1', name: 'demo-project', path: project }]))
 
-const flowsDir = path.join(project, '.agentship', 'flows')
+const flowsDir = path.join(project, '.o7', 'flows')
 fs.mkdirSync(flowsDir, { recursive: true })
 const at = (c) => ({ x: c * 290, y: 0 })
 fs.writeFileSync(
@@ -125,7 +125,7 @@ const check = (ok, what) => {
 let child = null
 const electron = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
 const launch = () => {
-  child = spawn(electron, [root, `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userData}`], {
+  child = spawn(electron, [root, '--disable-features=CalculateNativeWinOcclusion', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userData}`], {
     env: { ...process.env, AGENT_SHIP_PORT: String(HOOK_PORT), AGENT_SHIP_SKIP_HOOKS: '1', AGENT_SHIP_CLAUDE_CMD: JSON.stringify([process.execPath, fake]) },
     stdio: 'ignore'
   })
@@ -190,7 +190,7 @@ const runFiles = () => {
     .sort((x, y) => y.t - x.t)
 }
 const events = (id) => fs.readFileSync(path.join(userData, 'runs', `${id}.jsonl`), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
-const branchesOf = (id) => git('branch', '--list', `agentship/${id.slice(0, 8)}-*`).split('\n').map((s) => s.replace(/^[*+]\s*/, '').trim()).filter(Boolean)
+const branchesOf = (id) => git('branch', '--list', `o7/${id.slice(0, 8)}-*`).split('\n').map((s) => s.replace(/^[*+]\s*/, '').trim()).filter(Boolean)
 const worktreeCount = () => git('worktree', 'list').split('\n').length
 const scratchDirs = () => (fs.existsSync(path.join(userData, 'worktrees')) ? fs.readdirSync(path.join(userData, 'worktrees')) : [])
 const cleanedUp = async (ui) => ui.waitFor(() => worktreeCount() === 1 && scratchDirs().length === 0, 15000)

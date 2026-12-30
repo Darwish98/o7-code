@@ -19,15 +19,18 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
 
 describe('a project\'s changed-file count', () => {
-  it("does not count Agent Ship's own flow folder as work in progress", async () => {
-    fs.mkdirSync(path.join(dir, '.agentship', 'flows'), { recursive: true })
-    fs.writeFileSync(path.join(dir, '.agentship', 'flows', 'autopilot.flow.json'), '{}')
+  it("does not count o7 Code's own flow folder as work in progress", async () => {
+    fs.mkdirSync(path.join(dir, '.o7', 'flows'), { recursive: true })
+    fs.writeFileSync(path.join(dir, '.o7', 'flows', 'autopilot.flow.json'), '{}')
+    // Nor the folder it had when it was called Agent Ship.
+    fs.mkdirSync(path.join(dir, '.agentship'))
+    fs.writeFileSync(path.join(dir, '.agentship', 'run.json'), '{}')
     expect((await gitState(dir)).dirtyFiles).toBe(0)
   })
 
   it('still counts real changes next to it', async () => {
-    fs.mkdirSync(path.join(dir, '.agentship'), { recursive: true })
-    fs.writeFileSync(path.join(dir, '.agentship', 'x.json'), '{}')
+    fs.mkdirSync(path.join(dir, '.o7'), { recursive: true })
+    fs.writeFileSync(path.join(dir, '.o7', 'x.json'), '{}')
     fs.writeFileSync(path.join(dir, 'a.txt'), 'changed')
     fs.writeFileSync(path.join(dir, 'new.txt'), 'new')
     expect((await gitState(dir)).dirtyFiles).toBe(2)

@@ -1,12 +1,12 @@
-// What Agent Ship sends, or lets agents send, beyond the AI company a person chose: each one a person can turn
+// What o7 Code sends, or lets agents send, beyond the AI company a person chose: each one a person can turn
 // off in Settings, Privacy. PRIVACY.md says the same in full.
 
 export interface PrivacySettings {
-  /** Ask GitHub whether a newer Agent Ship is out, and npm whether a newer Claude Code or Codex is. They see the IP address. */
+  /** Ask GitHub whether a newer o7 Code is out, and npm whether a newer Claude Code or Codex is. They see the IP address. */
   updateChecks: boolean
   /** Give build steps Context7 (Upstash), for current library docs. The agents' doc lookups go to it. */
   docsLookups: boolean
-  /** A hook in ~/.claude/settings.json tells Agent Ship what Claude Code sessions do, for Live. Stays on this computer. */
+  /** A hook in ~/.claude/settings.json tells o7 Code what Claude Code sessions do, for Live. Stays on this computer. */
   liveHook: boolean
 }
 
@@ -24,5 +24,5 @@ export function allowedMcp<T extends string>(ids: readonly T[], p: Pick<PrivacyS
   return p.docsLookups ? [...ids] : ids.filter((id) => id !== 'docs')
 }
 
-/** Where Agent Ship's privacy notice is published. */
+/** Where o7 Code's privacy notice is published. */
 export const PRIVACY_URL = 'https://github.com/Darwish98/Agent-ship/blob/main/PRIVACY.md'

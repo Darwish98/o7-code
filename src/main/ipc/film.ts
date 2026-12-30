@@ -11,7 +11,7 @@ export function registerFilm(ctx: AppContext): void {
   const open = (kind: Kind): Studio => new Studio(CRAFTS[kind], { root: path.join(ctx.userDataDir(), CRAFTS[kind].folder), adapter: () => ctx.workAdapter(), send: (s) => ctx.send('studio-state', s) })
   const studios: Record<Kind, Studio> = { film: open('film'), picture: open('picture') }
   app.on('before-quit', () => Object.values(studios).forEach((s) => s.stopAll()))
-  /** The studio asked for, for a project Agent Ship knows. */
+  /** The studio asked for, for a project o7 Code knows. */
   const of = (kind: unknown, projectId: unknown): Studio | null => (isKind(kind) && typeof projectId === 'string' && ctx.projectById(projectId) ? studios[kind] : null)
 
   ipcMain.handle('studio:state', (_evt, kind: unknown, projectId: string) => of(kind, projectId)?.state(projectId) ?? null)

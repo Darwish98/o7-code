@@ -1,4 +1,4 @@
-// Whether a company's agent on this computer is behind, and which models that keeps back. Agent Ship asks Claude
+// Whether a company's agent on this computer is behind, and which models that keeps back. o7 Code asks Claude
 // Code for a tier ("opus"), and Claude Code runs the newest one it knows: an old Claude Code runs an old Opus,
 // and says nothing. This is what lets Settings, Models say it. Pure: versions and what was seen in, words out.
 import { CLAUDE } from '../../../config/models'

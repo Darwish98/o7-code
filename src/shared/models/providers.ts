@@ -1,5 +1,5 @@
-// The AI companies Agent Ship can work with, and which one does what. Each works through that company's own
-// agent CLI, signed in with the person's own account: Agent Ship never holds a sign-in of its own, and never
+// The AI companies o7 Code can work with, and which one does what. Each works through that company's own
+// agent CLI, signed in with the person's own account: o7 Code never holds a sign-in of its own, and never
 // takes a subscription's token out of its CLI (the companies' terms forbid it, and accounts are closed for it).
 import type { Role } from './router'
 import { PROVIDERS as PROVIDER_LIST } from '../../../config/providers'
@@ -10,7 +10,7 @@ export interface ProviderInfo {
   id: ProviderId
   /** The company, as people say it. */
   name: string
-  /** Its agent, which Agent Ship drives. */
+  /** Its agent, which o7 Code drives. */
   product: string
   /** The program on the PATH. */
   cli: string
@@ -20,7 +20,7 @@ export interface ProviderInfo {
   update: string
   /** How to sign in, run in a terminal for the person (it opens the company's own sign-in page). */
   signIn: string
-  /** False while Agent Ship cannot drive it yet: listed, so people see what is coming. */
+  /** False while o7 Code cannot drive it yet: listed, so people see what is coming. */
   ready: boolean
 }
 

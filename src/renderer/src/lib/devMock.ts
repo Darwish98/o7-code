@@ -323,7 +323,7 @@ function simulatePlan(projectId: string): void {
         const guesses = guessesIn(MOCK_GUESSES[t.title] ?? '').map((g) =>
           answersFromPicks(r!) && g.decision === 'Numbers refresh' ? { ...g, answer: 'kept' as const, knob: 'A9', by: 'picks' as const, cite: 'OVERVIEW, Must-haves: "The numbers are live."' } : g
         )
-        set(t.key, { status: 'landing', branch: `agentship/${t.key}`, costUsd: t.costUsd + 0.15, tokens: t.tokens + 12000, summary: 'Built it, and the tests prove it.', ...(guesses.length ? { guesses } : {}) })
+        set(t.key, { status: 'landing', branch: `o7/${t.key}`, costUsd: t.costUsd + 0.15, tokens: t.tokens + 12000, summary: 'Built it, and the tests prove it.', ...(guesses.length ? { guesses } : {}) })
       }
     }
     for (const t of readyToStart(r, tasks)) set(t.key, { status: 'running', runId: `mock-${t.key}` })
@@ -503,7 +503,7 @@ export function installDevMock(): void {
     for (const l of listeners) l(event)
   }
 
-  // In-memory stand-in for <repo>/.agentship/flows, validated by the same
+  // In-memory stand-in for <repo>/.o7/flows, validated by the same
   // schema the real store uses.
   const flowStore = new Map<string, { blueprint: Blueprint; hash: string }>()
   const flowKey = (projectId: string, slug: string): string => `${projectId}/${slug}`
@@ -562,16 +562,16 @@ export function installDevMock(): void {
     const tick = (): void => {
       const n = steps[i]
       if (!n) {
-        pushRun({ type: 'run.finished', at: Date.now(), runId, status: 'passed', reason: 'Finished every step.', branch: 'agentship/sim-build' })
+        pushRun({ type: 'run.finished', at: Date.now(), runId, status: 'passed', reason: 'Finished every step.', branch: 'o7/sim-build' })
         return
       }
-      pushRun({ type: 'node.started', at: Date.now(), runId, nodeId: n.id, attempt: 1, cwd: '/w', branch: n.kind === 'agent' && n.config.worktree ? 'agentship/sim-build' : undefined, sessionId: `sim-${runId}-${n.id}` })
+      pushRun({ type: 'node.started', at: Date.now(), runId, nodeId: n.id, attempt: 1, cwd: '/w', branch: n.kind === 'agent' && n.config.worktree ? 'o7/sim-build' : undefined, sessionId: `sim-${runId}-${n.id}` })
       setTimeout(() => {
         if (n.kind === 'gate') {
           if (hold && n.config.check !== 'command') return
           pushRun({ type: 'gate.result', at: Date.now(), runId, nodeId: n.id, attempt: 1, pass: true, by: 'command', detail: 'exit 0\n12 tests passed' })
         } else {
-          pushRun({ type: 'node.finished', at: Date.now(), runId, nodeId: n.id, attempt: 1, status: 'passed', costUsd: 0.21, tokens: 41_000, summary: `${n.label} finished.`, branch: n.config.worktree ? 'agentship/sim-build' : undefined })
+          pushRun({ type: 'node.finished', at: Date.now(), runId, nodeId: n.id, attempt: 1, status: 'passed', costUsd: 0.21, tokens: 41_000, summary: `${n.label} finished.`, branch: n.config.worktree ? 'o7/sim-build' : undefined })
         }
         i++
         tick()
@@ -741,7 +741,7 @@ export function installDevMock(): void {
       const ago = (h: number): number => now - h * 3_600_000
       if (cwd === 'C:/dev/frontend-app') {
         return [
-          { branch: 'agentship/a1b2c3d4-build', ahead: 3, lastCommitAt: ago(2), subject: 'agentship: Builder (Plan → build → test → review)' },
+          { branch: 'o7/a1b2c3d4-build', ahead: 3, lastCommitAt: ago(2), subject: 'o7: Builder (Plan → build → test → review)' },
           { branch: 'feat/dashboard-redesign', ahead: 3, lastCommitAt: ago(30), subject: 'Restyle dashboard cards' }
         ]
       }
@@ -766,7 +766,7 @@ export function installDevMock(): void {
     }),
     landWork: async (projectId, _cwd, _sessionId, base, testCommand, resolveConflicts) => {
       const project = projects.find((x) => x.id === projectId)!
-      return { ok: true, runId: simulateLand(project, buildLandBlueprint({ branch: 'agentship/work-demo', base, testCommand, resolveConflicts }), 'agentship/work-demo') }
+      return { ok: true, runId: simulateLand(project, buildLandBlueprint({ branch: 'o7/work-demo', base, testCommand, resolveConflicts }), 'o7/work-demo') }
     },
     landPlan: async () => ({
       ok: true,
@@ -1013,7 +1013,7 @@ export function installDevMock(): void {
     startPreview: async () => {
       const url = new URLSearchParams(window.location.search).get('app')
       await new Promise((r) => setTimeout(r, 500))
-      return url ? { ok: true, url, via: new URLSearchParams(window.location.search).get('via') ?? 'Vite' } : { ok: false, error: "Agent Ship doesn't know how to start this app yet.", fix: 'recipe' }
+      return url ? { ok: true, url, via: new URLSearchParams(window.location.search).get('via') ?? 'Vite' } : { ok: false, error: "o7 Code doesn't know how to start this app yet.", fix: 'recipe' }
     },
     stopPreview: async () => undefined,
     workOutRecipe: async () => {
@@ -1207,12 +1207,12 @@ export function installDevMock(): void {
       { type: 'run.started', at: t, runId: id, projectId: frontend.id, projectName: frontend.name, projectPath: frontend.path, flowSlug: 'plan-build-test-review', blueprint: pipeline, inputs: { task: 'Add a dark-mode toggle' }, ceilingUsd: 5 },
       { type: 'node.started', at: t + 1, runId: id, nodeId: 'plan', attempt: 1, cwd: '/w', sessionId: 'seed-plan' },
       { type: 'node.finished', at: t + 2, runId: id, nodeId: 'plan', attempt: 1, status: 'passed', costUsd: 0.18, tokens: 38000, summary: '1. Add ThemeContext\n2. Toggle in header' },
-      { type: 'node.started', at: t + 3, runId: id, nodeId: 'build', attempt: 1, cwd: '/w', branch: 'agentship/a1b2c3d4-build', sessionId: 'seed-build' },
-      { type: 'node.finished', at: t + 4, runId: id, nodeId: 'build', attempt: 1, status: 'passed', costUsd: 0.62, tokens: 91000, summary: 'Added the toggle.', branch: 'agentship/a1b2c3d4-build' },
+      { type: 'node.started', at: t + 3, runId: id, nodeId: 'build', attempt: 1, cwd: '/w', branch: 'o7/a1b2c3d4-build', sessionId: 'seed-build' },
+      { type: 'node.finished', at: t + 4, runId: id, nodeId: 'build', attempt: 1, status: 'passed', costUsd: 0.62, tokens: 91000, summary: 'Added the toggle.', branch: 'o7/a1b2c3d4-build' },
       { type: 'gate.result', at: t + 5, runId: id, nodeId: 'tests', attempt: 1, pass: true, by: 'command', detail: 'exit 0\n24 passed' },
       { type: 'node.started', at: t + 6, runId: id, nodeId: 'review', attempt: 1, cwd: '/w', sessionId: 'seed-review' },
       { type: 'node.finished', at: t + 7, runId: id, nodeId: 'review', attempt: 1, status: 'passed', costUsd: 0.12, tokens: 20000, summary: 'Looks good.' },
-      { type: 'run.finished', at: t + 8, runId: id, status: 'passed', reason: 'Finished every step.', branch: 'agentship/a1b2c3d4-build' }
+      { type: 'run.finished', at: t + 8, runId: id, status: 'passed', reason: 'Finished every step.', branch: 'o7/a1b2c3d4-build' }
     ])
   }
   {
@@ -1223,13 +1223,13 @@ export function installDevMock(): void {
     seed(id, [
       { type: 'run.started', at: t, runId: id, projectId: api2.id, projectName: api2.name, projectPath: api2.path, flowSlug: 'plan-build-test-review', blueprint: pipeline, inputs: { task: 'Rate-limit the login route' }, ceilingUsd: 5 },
       { type: 'node.finished', at: t + 2, runId: id, nodeId: 'plan', attempt: 1, status: 'passed', costUsd: 0.2, tokens: 30000, summary: 'plan' },
-      { type: 'node.started', at: t + 3, runId: id, nodeId: 'build', attempt: 1, cwd: '/w', branch: 'agentship/9f8e7d6c-build', sessionId: 'seed-b2' },
-      { type: 'node.finished', at: t + 4, runId: id, nodeId: 'build', attempt: 1, status: 'passed', costUsd: 0.9, tokens: 120000, summary: 'built', branch: 'agentship/9f8e7d6c-build' },
+      { type: 'node.started', at: t + 3, runId: id, nodeId: 'build', attempt: 1, cwd: '/w', branch: 'o7/9f8e7d6c-build', sessionId: 'seed-b2' },
+      { type: 'node.finished', at: t + 4, runId: id, nodeId: 'build', attempt: 1, status: 'passed', costUsd: 0.9, tokens: 120000, summary: 'built', branch: 'o7/9f8e7d6c-build' },
       { type: 'gate.result', at: t + 5, runId: id, nodeId: 'tests', attempt: 1, pass: false, by: 'command', detail: 'exit 1\nFAIL rate-limit.test.ts: expected 429, got 200' },
       { type: 'node.started', at: t + 6, runId: id, nodeId: 'build', attempt: 2, cwd: '/w', sessionId: 'seed-b2' },
       { type: 'node.finished', at: t + 7, runId: id, nodeId: 'build', attempt: 2, status: 'passed', costUsd: 0.4, tokens: 50000, summary: 'attempted a fix' },
       { type: 'gate.result', at: t + 8, runId: id, nodeId: 'tests', attempt: 2, pass: false, by: 'command', detail: 'exit 1\nFAIL rate-limit.test.ts: expected 429, got 200' },
-      { type: 'run.finished', at: t + 9, runId: id, status: 'failed', reason: '"Tests pass" still failed after 2 tries, the most it may try.', branch: 'agentship/9f8e7d6c-build' }
+      { type: 'run.finished', at: t + 9, runId: id, status: 'failed', reason: '"Tests pass" still failed after 2 tries, the most it may try.', branch: 'o7/9f8e7d6c-build' }
     ])
   }
   // 3. One that is running right now, and keeps going while you watch.

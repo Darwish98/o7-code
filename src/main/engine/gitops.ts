@@ -9,6 +9,7 @@ import { promisify } from 'node:util'
 import { APPEND_ONLY, mergeJson, retick, untick } from './mergeRules'
 import { detachPackages, linkPackages } from './nodeModules'
 import { stopStrays } from './strays'
+import { ownBranch } from '../../shared/ownNames'
 
 const exec = promisify(execFile)
 
@@ -37,7 +38,7 @@ const turns = new Map<string, Promise<unknown>>()
 
 /**
  * One at a time in each repository, for whatever adds, removes or lists its worktrees, and for whatever moves the
- * branch the person has checked out (a landing, Agent Ship saving the plan). Git reads the records of all worktrees
+ * branch the person has checked out (a landing, o7 Code saving the plan). Git reads the records of all worktrees
  * each time, and fails on one that another git is still writing: agents starting together would trip.
  * Not to be nested: the inner one would wait for the outer one forever.
  */
@@ -113,7 +114,7 @@ async function depsSpec(cwd: string): Promise<string[]> {
 /** New branch `branch` from `base`, checked out in a fresh directory. */
 export async function createWorktree(repo: string, root: string, name: string, base: string): Promise<Worktree> {
   const dir = path.join(root, name)
-  const branch = `agentship/${name}`
+  const branch = ownBranch(name)
   fs.mkdirSync(root, { recursive: true })
   await inTurn(repo, () => git(repo, ['worktree', 'add', '-b', branch, dir, base], 60_000))
   return { path: dir, branch, depsLink: linkDependencies(repo, dir) }
@@ -187,7 +188,7 @@ export async function sweepWorktrees(root: string, keep: (dirName: string) => bo
       const detached = (await currentBranch(dir).catch(() => '')) === ''
       if (!detached) {
         await dropUnfinishedMerge(dir)
-        await commitAll(dir, 'agentship: work recovered after the app closed unexpectedly').catch(() => false)
+        await commitAll(dir, 'o7: work recovered after the app closed unexpectedly').catch(() => false)
       }
       // The copy may still link the project's node_modules. Unlink it before
       // removal so nothing can recurse into the real dependencies.
@@ -227,8 +228,8 @@ export async function identityArgs(cwd: string): Promise<string[]> {
   }
   // Only fill in what the user has not configured; never override their identity.
   return [
-    ...((await have('user.name')) ? [] : ['-c', 'user.name=Agent Ship']),
-    ...((await have('user.email')) ? [] : ['-c', 'user.email=agentship@localhost'])
+    ...((await have('user.name')) ? [] : ['-c', 'user.name=o7 Code']),
+    ...((await have('user.email')) ? [] : ['-c', 'user.email=o7code@localhost'])
   ]
 }
 
@@ -462,9 +463,10 @@ export async function messageOf(repo: string, sha: string): Promise<string> {
 
 // --- merged results worth keeping ---------------------------------------------------
 //
-// A merge an agent was paid to settle is kept under a ref of Agent Ship's own (no branch list shows it), so landing
+// A merge an agent was paid to settle is kept under a ref of o7 Code's own (no branch list shows it), so landing
 // the same branch again starts from it instead of paying for it again.
 
+// Not renamed with the app: what was kept under the old name must still be found.
 const keptRef = (branch: string): string => `refs/agentship/merged/${branch}`
 
 export async function keepMerge(repo: string, branch: string, sha: string): Promise<void> {

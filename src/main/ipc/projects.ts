@@ -62,12 +62,12 @@ export function registerProjects(ctx: AppContext): void {
     return shipyard.removeProject(userDataDir(), id)
   })
 
-  // Removes the project and everything Agent Ship kept about it: runs, plan progress, scratch copies.
+  // Removes the project and everything o7 Code kept about it: runs, plan progress, scratch copies.
   ipcMain.handle('shipyard:forgetProject', async (_evt, a: { id: string; path: string }) => {
     const id = String(a.id)
     stopPreview(id, 0)
     const done = ctx.runStore && ctx.engine && ctx.planRunner ? await forgetProject(id, { store: ctx.runStore, engine: ctx.engine, plans: ctx.planRunner, worktreeRoot: worktreeRootFor(userDataDir()) }) : { runs: 0, copies: 0 }
-    // The ticks in its plan are progress Agent Ship recorded: adding it again builds the plan from the start.
+    // The ticks in its plan are progress o7 Code recorded: adding it again builds the plan from the start.
     const project = projectById(id)
     if (project) untickPlan(project.path)
     shipyard.removeProject(userDataDir(), id)

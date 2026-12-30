@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type JSX } from 'react'
 import type { BoardAsk, RailFacts } from '../../../shared/rail'
 import { useCurrentTheme } from '../lib/theme'
 import { Icon, type IconName } from './Icon'
-import { Pip } from './Pip'
+import { Mark } from './Mark'
 
 type Row = { icon: IconName; label: string; keys?: string; act: () => void } | null
 
@@ -56,7 +56,7 @@ export function TitleBar({ facts, place, onAsk, onSettings }: { facts: RailFacts
     { icon: 'monitor', label: 'Full screen', keys: 'F11', act: win('full-screen') },
     null,
     { icon: 'file', label: 'Show the log', act: win('log') },
-    { icon: 'x', label: 'Quit Agent Ship', act: win('quit') }
+    { icon: 'x', label: 'Quit o7 Code', act: win('quit') }
   ]
   const state = facts.needs ? { tone: 'needs', text: `${facts.needs} need${facts.needs === 1 ? 's' : ''} you` } : facts.running ? { tone: 'run', text: `${facts.running} building` } : null
 
@@ -64,12 +64,12 @@ export function TitleBar({ facts, place, onAsk, onSettings }: { facts: RailFacts
     <header className="tb">
       <div ref={root} className="tb-menu">
         <button type="button" className="tb-app" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Pip look={180} size={20} />
-          Agent Ship
+          <Mark height={16} />
+          Code
           <Icon name="chevron" size={12} />
         </button>
         {open && (
-          <div className="tb-list" role="menu" aria-label="Agent Ship">
+          <div className="tb-list" role="menu" aria-label="o7 Code">
             {rows.map((r, i) =>
               r ? (
                 <button key={r.label} type="button" role="menuitem" onClick={() => (setOpen(false), r.act())}>

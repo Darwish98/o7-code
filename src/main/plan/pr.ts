@@ -1,6 +1,6 @@
 // Opening a pull request for one finished branch: push it and open a PR with GitHub's
 // own CLI (`gh`), so a team's review, CI and branch protection apply instead of
-// Agent Ship moving the base branch itself. Agent Ship holds no GitHub token:
+// o7 Code moving the base branch itself. o7 Code holds no GitHub token:
 // `gh` uses whatever account it is signed in to, as `claude` does.
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'

@@ -215,7 +215,7 @@ export const voice = {
     } catch (e) {
       closeMic()
       const msg = e instanceof Error ? e.message : String(e)
-      set({ phase: 'error', error: /denied|not allowed|permission/i.test(msg) ? 'Agent Ship may not use the microphone. Allow it in your system settings.' : /device|found/i.test(msg) ? 'No microphone found.' : msg })
+      set({ phase: 'error', error: /denied|not allowed|permission/i.test(msg) ? 'o7 Code may not use the microphone. Allow it in your system settings.' : /device|found/i.test(msg) ? 'No microphone found.' : msg })
     }
   },
 

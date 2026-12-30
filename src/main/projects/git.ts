@@ -2,6 +2,7 @@
 // carrying work that hasn't reached the main branch yet (the "envelope").
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { OLD_DIR, OWN_DIR } from '../../shared/ownNames'
 
 const run = promisify(execFile)
 
@@ -50,8 +51,8 @@ export async function gitState(cwd: string): Promise<GitState> {
   // whether it is a repository, the branch, the commit and the changed files.
   let raw: string
   try {
-    // `.agentship/` is where Agent Ship keeps this project's flows; it is not work in progress.
-    raw = await git(cwd, ['status', '--porcelain=v2', '--branch', '--', '.', ':(exclude).agentship'])
+    // `.o7/` (once `.agentship/`) is where o7 Code keeps this project's flows; it is not work in progress.
+    raw = await git(cwd, ['status', '--porcelain=v2', '--branch', '--', '.', `:(exclude)${OWN_DIR}`, `:(exclude)${OLD_DIR}`])
   } catch {
     return EMPTY
   }

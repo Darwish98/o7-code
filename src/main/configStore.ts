@@ -1,13 +1,16 @@
-// A person's changes to config/ (Settings, Advanced), kept in config-overrides.json in Agent Ship's data folder and
-// applied when Agent Ship starts. Imported first by src/main/index.ts, so the changes are in place before any other
+// A person's changes to config/ (Settings, Advanced), kept in config-overrides.json in o7 Code's data folder and
+// applied when o7 Code starts. Imported first by src/main/index.ts, so the changes are in place before any other
 // module reads config/: several keep a value from it when they load.
 import { app, ipcMain } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { applyOverrides, checkOverrides, type Overrides } from '../shared/configEdit'
+import { APP_NAME, oldDataDir } from './dataDir'
 
 // The data folder is named after the app, so the name is set before the folder is first asked for.
-app.setName('Agent Ship')
+app.setName(APP_NAME)
+const old = app.commandLine.hasSwitch('user-data-dir') ? null : oldDataDir(app.getPath('appData'))
+if (old) app.setPath('userData', old)
 
 const file = (): string => path.join(app.getPath('userData'), 'config-overrides.json')
 

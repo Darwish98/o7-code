@@ -18,7 +18,7 @@ export function prDraft(item: WorkItem, change?: { files: number; added: number;
   const title = (asked || item.session?.task?.split(/\r?\n/)[0] || item.branch?.subject || item.title || branch).trim().slice(0, 120)
 
   const rows: [string, string][] = []
-  if (run) rows.push(['Built by', `${run.blueprint.name} (Agent Ship playbook)`])
+  if (run) rows.push(['Built by', `${run.blueprint.name} (o7 Code playbook)`])
   else if (item.authors.length) rows.push(['Built by', item.authors.join(', ')])
   if (run) rows.push(['Cost', `${usd(run.spentUsd)} of a ${usd(run.ceilingUsd)} limit`])
 
@@ -46,7 +46,7 @@ export function prDraft(item: WorkItem, change?: { files: number; added: number;
     '|---|---|',
     ...rows.map(([k, val]) => `| ${k} | ${val.replace(/\|/g, '\\|')} |`),
     '',
-    `<sub>Opened by Agent Ship from \`${branch}\`. The work was built in its own branch; nothing was merged locally.</sub>`
+    `<sub>Opened by o7 Code from \`${branch}\`. The work was built in its own branch; nothing was merged locally.</sub>`
   ]
   return { title, body: lines.join('\n') }
 }

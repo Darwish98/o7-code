@@ -1,18 +1,17 @@
-// X-ray: which plan task wrote a line of code. Every landing merge carries an "Agent-Ship-Task: 3"
+// X-ray: which plan task wrote a line of code. Every landing merge carries an "O7-Task: 3"
 // trailer, so a line's blame leads to its commit, and that commit's landing merge names the task.
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { TASK_TRAILER } from '../plan/planRunner'
+import { OWN_MERGE, TASK_TRAILER_LINE } from '../../shared/ownNames'
 
 const run = (cwd: string, args: string[]): Promise<string> =>
   new Promise((resolve) => {
     execFile('git', args, { cwd, maxBuffer: 32 * 1024 * 1024, windowsHide: true, encoding: 'utf8' }, (err, out) => resolve(err ? '' : String(out)))
   })
 
-const TRAILER = new RegExp(`^${TASK_TRAILER}:\\s*(.+)$`, 'im')
 const tasksIn = (message: string): string[] | null => {
-  const m = TRAILER.exec(message)
+  const m = TASK_TRAILER_LINE.exec(message)
   return m ? [...new Set(m[1].match(/\d+/g) ?? [])] : null
 }
 
@@ -50,8 +49,8 @@ async function tasksOfCommit(cwd: string, sha: string, head: string, branches: R
     cache.set(key, message)
   }
   if (!message) return null
-  // Landed by a plan run whose tasks are no longer known: built by Agent Ship, task unknown, which is not "the project's own".
-  return tasksIn(message) ?? byBranch(message, branches) ?? (/^Merge branch 'agentship\//m.test(message) ? [] : null)
+  // Landed by a plan run whose tasks are no longer known: built by o7 Code, task unknown, which is not "the project's own".
+  return tasksIn(message) ?? byBranch(message, branches) ?? (OWN_MERGE.test(message) ? [] : null)
 }
 
 /**

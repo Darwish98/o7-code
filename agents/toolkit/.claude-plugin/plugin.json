@@ -1,9 +1,9 @@
 {
   "name": "agent-ship",
-  "displayName": "Agent Ship toolkit",
+  "displayName": "o7 Code toolkit",
   "version": "1.0.0",
-  "description": "How an Agent Ship builder works: test first, verify before done, debug systematically, ask instead of guessing, learn from mistakes, look APIs up, check UI in a browser. Plus a second-look helper agent and a hook that refuses edits switching tests off.",
-  "author": { "name": "Agent Ship" },
+  "description": "How an o7 Code builder works: test first, verify before done, debug systematically, ask instead of guessing, learn from mistakes, look APIs up, check UI in a browser. Plus a second-look helper agent and a hook that refuses edits switching tests off.",
+  "author": { "name": "o7 Code" },
   "license": "MIT",
   "keywords": ["agent-ship", "autopilot", "tdd", "verification"]
 }

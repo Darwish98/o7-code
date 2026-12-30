@@ -1,5 +1,5 @@
 // Settings, Models: which companies' agents are installed and signed in, and opening each one's own sign-in.
-// Agent Ship never sees a password or a token: signing in happens in the company's CLI, in a terminal the
+// o7 Code never sees a password or a token: signing in happens in the company's CLI, in a terminal the
 // person types into, and the CLI keeps the sign-in where it always does.
 import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -16,7 +16,7 @@ export interface ProviderStatus {
   state: ProviderState
 }
 
-/** The PATH to look programs up in: today's, on Windows, so one installed while Agent Ship is open is found. */
+/** The PATH to look programs up in: today's, on Windows, so one installed while o7 Code is open is found. */
 export type FreshPath = () => Promise<string | undefined>
 
 const envWith = (p: string | undefined): NodeJS.ProcessEnv => {
@@ -42,7 +42,7 @@ async function installed(cli: string, env: NodeJS.ProcessEnv): Promise<boolean> 
 
 /**
  * Where each company stands. Claude Code says so itself (`claude auth status`, passed in as `claude`); with an
- * older Claude Code that cannot, it counts as signed in when Agent Ship has seen it answer lately
+ * older Claude Code that cannot, it counts as signed in when o7 Code has seen it answer lately
  * (`claudeAnswered`) or its sign-in is on disk. Codex has `codex login status`.
  */
 export async function providerStatuses(o: { freshPath?: FreshPath; claudeAnswered: boolean; claude?: 'in' | 'out' | 'unknown' }): Promise<ProviderStatus[]> {

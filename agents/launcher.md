@@ -15,7 +15,7 @@ similar. Start nothing, install nothing, change no file: only read, then answer.
 
 Answer with the recipe as JSON:
 - command: what starts the dev server, run from the project folder (or from cwd). Where the port goes, write {port}
-  and Agent Ship fills in a free one, in the command or in env (for example PORT={port}). Make it listen on
+  and o7 Code fills in a free one, in the command or in env (for example PORT={port}). Make it listen on
   127.0.0.1. Prefer the project's own dev script or documented command over a generic one.
 - This computer runs {{shell}}.
 - port: only when the app always uses a fixed port that cannot be changed from the command or env.
@@ -29,7 +29,7 @@ Windows: the command runs in cmd.exe, so no bash-only syntax
 a Unix shell
 
 <!-- part: tried -->
-Agent Ship tried this recipe: {{tried}}
+o7 Code tried this recipe: {{tried}}
 
 <!-- part: failed -->
 and it failed with: {{failure}}

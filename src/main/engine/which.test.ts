@@ -23,13 +23,13 @@ const plant = (dir: string, name = exe): string => {
   return file
 }
 
-describe('finding the agent CLIs on Agent Ship’s own PATH', () => {
+describe('finding the agent CLIs on o7 Code’s own PATH', () => {
   it('finds the real CLI by full path, never the one a project committed to node_modules/.bin', () => {
     const real = path.join(tmp(), 'bin')
     const realClaude = plant(real)
     const project = tmp()
     plant(path.join(project, 'node_modules', '.bin'))
-    // The step's PATH puts the project's .bin first; the lookup uses Agent Ship's own PATH, from before.
+    // The step's PATH puts the project's .bin first; the lookup uses o7 Code's own PATH, from before.
     const own = real
     expect(projectEnv({ PATH: own }, project).PATH!.split(path.delimiter)[0]).toBe(path.join(project, 'node_modules', '.bin'))
     expect(findOnPath('claude', own)).toBe(realClaude)
@@ -59,7 +59,7 @@ describe('finding the agent CLIs on Agent Ship’s own PATH', () => {
     expect(findOnPath('claude', dir)).toBe(real)
   })
 
-  it('starts MCP servers by full path where it can, always with Agent Ship’s own PATH', () => {
+  it('starts MCP servers by full path where it can, always with o7 Code’s own PATH', () => {
     const empty = tmp()
     const fallback = mcpLaunch(process.platform, empty)
     expect(fallback.path).toBe(empty)

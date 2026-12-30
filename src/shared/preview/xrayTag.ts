@@ -141,7 +141,7 @@ export function tagJsx(code: string, file: string, scene = false): string {
 }
 
 /**
- * Runs inside the previewed app. When the app's parent (Agent Ship) turns X-ray on, it outlines the
+ * Runs inside the previewed app. When the app's parent (o7 Code) turns X-ray on, it outlines the
  * element under the pointer, says where it is written, and lets a click pick it. The parent can also
  * mark elements (what a decision would change, what nobody asked for).
  */
@@ -196,7 +196,7 @@ export function xrayOverlay(): void {
   }
   const pickable = (t: EventTarget | null): Element | null => (t instanceof Element && t !== document.documentElement && t !== document.body && t !== box && t !== pickBox ? t : null)
   // A part X-ray did not tag is found in the code by what its framework notes about it in development (React,
-  // Vue, Svelte, Angular), and else by what it says: Agent Ship searches the project and answers with a place,
+  // Vue, Svelte, Angular), and else by what it says: o7 Code searches the project and answers with a place,
   // which is noted on the element so its marks and later looks need no search.
   const ours = (file: unknown): file is string => typeof file === 'string' && Boolean(file) && !/node_modules|[\\/]\.pnpm[\\/]|^webpack\/runtime/.test(file)
   const own = (el: Element): string =>
@@ -274,7 +274,7 @@ export function xrayOverlay(): void {
     if (Object.keys(attrs).length) probe.attrs = attrs
     return probe
   }
-  /** Parts described to Agent Ship, by number, so its answer can be noted on the right one. */
+  /** Parts described to o7 Code, by number, so its answer can be noted on the right one. */
   const refs = new Map<number, WeakRef<Element>>()
   let nextRef = 0
   const describe = (el: Element, full: boolean): Record<string, unknown> => {
@@ -302,7 +302,7 @@ export function xrayOverlay(): void {
     send({ type: 'inventory', srcs })
   }
   // In an app X-ray could not tag (nothing on the page carries data-xray), every part that says something is
-  // sent at once, so Agent Ship can find where each is written and mark the whole page, not only what the
+  // sent at once, so o7 Code can find where each is written and mark the whole page, not only what the
   // pointer has rested on. Each part is sent once; at most 300 at a time, the visible ones.
   let surveyed = new WeakSet<Element>()
   // Parts first seen with nothing from their framework: a server-rendered page is looked at before React or Vue
@@ -363,7 +363,7 @@ export function xrayOverlay(): void {
       inventory()
     }, 300)
   }).observe(document.documentElement, { childList: true, subtree: true })
-  // Marks are drawn only while X-ray is on: with it off, the app looks exactly as it does without Agent Ship.
+  // Marks are drawn only while X-ray is on: with it off, the app looks exactly as it does without o7 Code.
   let rules = ''
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent) return

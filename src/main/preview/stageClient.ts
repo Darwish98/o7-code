@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
-// The page Agent Ship shows for an Electron app: its window, title bar and all, drawn from the pictures the app
+// The page o7 Code shows for an Electron app: its window, title bar and all, drawn from the pictures the app
 // sends, with the person's pointer and keys sent back. Self-contained: it goes to the browser as text.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 

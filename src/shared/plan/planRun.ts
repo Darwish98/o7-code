@@ -496,7 +496,7 @@ export function statusLine(run: PlanRunState): string {
     case 'stopped':
       return `${landed} of ${total} shipped. Stopped`
     case 'interrupted':
-      return `${landed} of ${total} shipped. Agent Ship closed while this ran`
+      return `${landed} of ${total} shipped. o7 Code closed while this ran`
     case 'blocked':
       return `${landed} of ${total} shipped. ${n('failed')} need${n('failed') === 1 ? 's' : ''} you, ${n('blocked')} blocked`
     default: {

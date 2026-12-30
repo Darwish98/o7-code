@@ -53,7 +53,7 @@ function stepsOf(summary: ReturnType<typeof summarizeRun>, privacy: typeof DEFAU
       tag: [a.edits ? (a.ownBranch ? 'edits a branch' : 'edits') : 'reads', a.model !== 'default' ? a.model : ''].filter(Boolean).join(' · '),
       full:
         `${a.edits ? 'Can modify files' : 'Read-only'}${where}${a.model !== 'default' ? ` · ${a.model}` : ''}.` +
-        (a.brain ? " With Agent Ship's brain: test first, verify before done, ask when stuck, learn from mistakes; edits that switch tests off are refused." : '') +
+        (a.brain ? " With o7 Code's brain: test first, verify before done, ask when stuck, learn from mistakes; edits that switch tests off are refused." : '') +
         (tools.length ? ` Tools: ${tools.map((m) => MCP_CATALOG[m as McpId]?.label ?? m).join(', ')} (via npx, downloaded on first use).` : '')
     })
   }

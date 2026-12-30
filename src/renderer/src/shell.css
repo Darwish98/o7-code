@@ -52,6 +52,19 @@
   color: var(--text-faint);
 }
 
+.mark-head {
+  fill: var(--text);
+  stroke: var(--text);
+}
+
+.mark-eyes {
+  fill: var(--bg);
+}
+
+.mark-arm {
+  stroke: var(--spark);
+}
+
 .tb-list {
   position: absolute;
   top: calc(100% + 6px);

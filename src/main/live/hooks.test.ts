@@ -49,7 +49,7 @@ const write = (obj: unknown): void => {
 }
 type Parsed = { hooks: Record<string, { matcher: string; hooks: { command: string; description?: string }[] }[]> } & Record<string, unknown>
 const read = (): Parsed => JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) as Parsed
-/** Every Agent Ship hook object in the file, anywhere. */
+/** Every o7 Code hook object in the file, anywhere. */
 const oursIn = (s: Parsed): { event: string; command: string }[] =>
   Object.entries(s.hooks ?? {}).flatMap(([event, list]) =>
     list.flatMap((e) => e.hooks.filter((h) => h.description === 'agent-ship' || /bridge\.js/.test(h.command)).map((h) => ({ event, command: h.command })))
@@ -191,7 +191,7 @@ describe.each(impls)('hook uninstaller: %s', (_name, loadImpl) => {
     expect(read()).toEqual(before)
   })
 
-  it('removes only Agent Ship hooks, including untagged legacy copies, and leaves the rest', async () => {
+  it('removes only o7 Code hooks, including untagged legacy copies, and leaves the rest', async () => {
     write({
       model: 'opus',
       hooks: {

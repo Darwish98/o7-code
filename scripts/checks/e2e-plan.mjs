@@ -1,4 +1,4 @@
-// Drives the REAL Agent Ship app (Electron, built with `npm run build`) through the plan
+// Drives the REAL o7 Code app (Electron, built with `npm run build`) through the plan
 // map with the REAL `claude` CLI, on scratch projects. It spends real usage. Isolated: its
 // own user-data dir and hook port; nothing of yours is touched. No journey touches a remote.
 //
@@ -30,7 +30,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
-/** The session-to-thread map in Agent Ship's codex-threads.json (older files are the map alone). */
+/** The session-to-thread map in o7 Code's codex-threads.json (older files are the map alone). */
 const sessionsOf = (v) => (v && typeof v.threads === 'object' ? v.threads : v) ?? {}
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -238,8 +238,8 @@ if (!FROM_EMPTY && !RESUME) {
     const bundle = path.join(tmp, 'patterns.cjs')
     execFileSync(process.execPath, [path.join(root, 'node_modules', 'esbuild', 'bin', 'esbuild'), path.join(root, 'src', 'shared', 'flows', 'patterns.ts'), '--bundle', '--platform=node', '--format=cjs', '--loader:.md=text', `--outfile=${bundle}`, '--log-level=error'])
     const { PATTERNS, fromPattern } = createRequire(import.meta.url)(bundle)
-    fs.mkdirSync(path.join(project, '.agentship', 'flows'), { recursive: true })
-    fs.writeFileSync(path.join(project, '.agentship', 'flows', 'autopilot.flow.json'), JSON.stringify(fromPattern(PATTERNS[4]), null, 2))
+    fs.mkdirSync(path.join(project, '.o7', 'flows'), { recursive: true })
+    fs.writeFileSync(path.join(project, '.o7', 'flows', 'autopilot.flow.json'), JSON.stringify(fromPattern(PATTERNS[4]), null, 2))
   }
   git('add', '-A')
   git('commit', '-q', '-m', 'Initial plan')

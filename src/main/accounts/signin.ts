@@ -1,6 +1,6 @@
-// Signing in to Claude, without a terminal. Agent Ship runs Claude Code's own `claude auth login`: it opens
+// Signing in to Claude, without a terminal. o7 Code runs Claude Code's own `claude auth login`: it opens
 // Claude's sign-in page in the person's browser, and Claude Code keeps the sign-in where it always does.
-// Agent Ship never sees a password or a token; it only watches the command finish and asks Claude Code whether
+// o7 Code never sees a password or a token; it only watches the command finish and asks Claude Code whether
 // the person is signed in (`claude auth status`, of which it reads one yes or no).
 import { spawn, type ChildProcess } from 'node:child_process'
 import { commandPrefix, killTree } from '../engine/adapter'

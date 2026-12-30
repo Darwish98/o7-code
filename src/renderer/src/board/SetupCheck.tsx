@@ -1,7 +1,7 @@
 import { useEffect, useState, type JSX } from 'react'
 import { Icon } from '../components/Icon'
 
-/** What Agent Ship cannot work without, and what to do when it is missing. */
+/** What o7 Code cannot work without, and what to do when it is missing. */
 const NEEDS: readonly { tool: string; name: string; fix: string; link: string }[] = [
   { tool: 'claude', name: 'Claude Code', fix: 'Install it, then run `claude` once in a terminal to sign in.', link: 'https://claude.com/claude-code' },
   { tool: 'git', name: 'Git', fix: 'Install it: every agent works in its own git branch.', link: 'https://git-scm.com/downloads' }

@@ -1,5 +1,5 @@
 {
-  "name": "agent-ship",
+  "name": "o7-code",
   "version": "0.2.0",
   "description": "Local-first desktop app for running coding agents on your repositories: branch-per-agent, gated by real tests, held to a spending limit",
   "main": "./out/main/index.js",
@@ -32,7 +32,7 @@
   "license": "MIT",
   "build": {
     "appId": "com.agentship.app",
-    "productName": "Agent Ship",
+    "productName": "o7 Code",
     "files": [
       "out/**/*",
       "build/icon.png",
@@ -61,7 +61,7 @@
       "icon": "build/icon.png",
       "category": "public.app-category.developer-tools",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Agent Ship listens only while you hold or click its mic, and writes down what you say on this Mac. Your voice never leaves it."
+        "NSMicrophoneUsageDescription": "o7 Code listens only while you hold or click its mic, and writes down what you say on this Mac. Your voice never leaves it."
       }
     },
     "win": {

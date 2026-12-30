@@ -43,7 +43,7 @@ function Meter({ label, name, w, now }: { label: string; name: string; w: UsageW
   // done elsewhere (Claude Code itself, claude.ai) counts too. It is read again on the next step.
   if (w.resetsAt <= now)
     return (
-      <span className="usage-meter usage-stale" title={`${name}: started over since the last reading. Agent Ship reads it again on its next step.`}>
+      <span className="usage-meter usage-stale" title={`${name}: started over since the last reading. o7 Code reads it again on its next step.`}>
         <span className="usage-label">{label}</span>
         <span className="usage-track" />
         <span className="usage-value">
@@ -89,7 +89,7 @@ function useUsage(): { claude: PlanUsage | null; codex: CodexUsage | null; now: 
 }
 
 /**
- * What is left of each plan Agent Ship works with: Claude's 5-hour and weekly windows, as Claude Code reports
+ * What is left of each plan o7 Code works with: Claude's 5-hour and weekly windows, as Claude Code reports
  * them on every call, and Codex's windows (a month on a free plan; hours and a week on paid ones), as Codex
  * writes them into its own logs. Each bar is what is left; the time is when that window starts over.
  */
@@ -124,7 +124,7 @@ function UsageDetail({ spentToday }: { spentToday?: string }): JSX.Element {
   const plan = (p?: string): string => (p ? `${p.charAt(0).toUpperCase()}${p.slice(1)} plan` : '')
   return (
     <div className="usage usage-detail">
-      <span className="usage-group" title={claude ? `Your Claude plan, as Claude Code reported it ${ago(claude.at)}` : 'Shows after Agent Ship’s first call to Claude'}>
+      <span className="usage-group" title={claude ? `Your Claude plan, as Claude Code reported it ${ago(claude.at)}` : 'Shows after o7 Code’s first call to Claude'}>
         <span className="usage-who">
           <Mark id="anthropic" title="Claude" /> Claude
         </span>
@@ -231,7 +231,7 @@ export function UsageRing({ spentToday }: { spentToday?: string }): JSX.Element 
     anthropic: tightest([claude?.fiveHour, claude?.sevenDay], now),
     openai: tightest(codex?.windows ?? [], now)
   }
-  // Codex shows once it has reported, or once it has a job; Claude always (it is where Agent Ship starts).
+  // Codex shows once it has reported, or once it has a job; Claude always (it is where o7 Code starts).
   const shown: Who[] = (['anthropic', 'openai'] as Who[]).filter((w) => w === 'anthropic' || codex || builder === 'openai')
   const say = (w: Who): string => {
     const name = w === 'anthropic' ? 'Claude' : 'Codex'

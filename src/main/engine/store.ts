@@ -95,7 +95,7 @@ export class RunStore {
       // resumed after an earlier interruption is open again.
       const view = foldRun(events)
       if (!view || !isActive(view.status)) continue
-      this.append({ type: 'run.finished', at: now, runId, status: 'interrupted', reason: 'Agent Ship closed while this run was in progress.' })
+      this.append({ type: 'run.finished', at: now, runId, status: 'interrupted', reason: 'o7 Code closed while this run was in progress.' })
       fixed.push(runId)
     }
     return fixed

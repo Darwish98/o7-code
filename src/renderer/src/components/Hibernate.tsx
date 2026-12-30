@@ -45,7 +45,7 @@ const STARS: readonly (readonly [number, number, number, number])[] = Array.from
 })
 
 /**
- * Agent Ship asleep: every run is waiting for Claude's usage limit to reset, and will carry on by
+ * o7 Code asleep: every run is waiting for Claude's usage limit to reset, and will carry on by
  * itself. Pip naps under the moon with the time it wakes; the board is one click away, and a slim
  * banner keeps the countdown while it is open.
  */

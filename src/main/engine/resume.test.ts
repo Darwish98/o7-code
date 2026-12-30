@@ -317,7 +317,7 @@ describe('planResume', () => {
     const s = planResume(building, bp, repo)
     expect(s.node?.id).toBe('build') // in flight: run again
     expect(s.sessions.has('build')).toBe(false) // never finished, so nothing to resume
-    expect(s.worktrees.get('build')?.branch).toMatch(/^agentship\//)
+    expect(s.worktrees.get('build')?.branch).toMatch(/^o7\//)
     expect(s.executions).toBe(2)
   })
 
@@ -359,7 +359,7 @@ describe('planResume', () => {
     const s = planResume(passed, bp, repo)
     expect(s.node?.id).toBe('review')
     expect(s.feedback).toBe('')
-    expect(s.branch).toMatch(/^agentship\//)
+    expect(s.branch).toMatch(/^o7\//)
     expect(s.cwd).toContain('wt')
     expect(s.worktrees.size).toBe(1) // only the builder owns a worktree
   })
@@ -439,7 +439,7 @@ describe('orphan worktree sweep', () => {
     expect(res.removed).toEqual([copy.path])
     expect(fs.readFileSync(path.join(repo, 'node_modules', 'dep', 'dep.js'), 'utf8')).toBe('precious\n')
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(before)
-    expect(git(repo, 'branch', '--list', 'agentship/*')).toBe('') // nothing was made of it
+    expect(git(repo, 'branch', '--list', 'o7/*')).toBe('') // nothing was made of it
   })
 
   it('does nothing when there is no scratch directory yet', async () => {

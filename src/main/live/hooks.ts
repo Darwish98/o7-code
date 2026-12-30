@@ -3,7 +3,7 @@
 //
 // That file is the user's, and every Claude Code session on the machine reads
 // it, so the rules are strict:
-//  - exactly ONE Agent Ship hook per event (older builds left untagged copies,
+//  - exactly ONE o7 Code hook per event (older builds left untagged copies,
 //    which made every tool call spawn the bridge several times);
 //  - the hook is kept pointing at the current command (the app may have moved);
 //  - anything else in the file, including other hooks in the same entry, is
@@ -23,6 +23,7 @@ export const backupPath = `${settingsPath}.agentship-backup`
 
 const HOOK_EVENTS = ['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart', 'SessionEnd', 'Stop'] as const
 
+// Not renamed with the app: a copy from before the rename must know these hooks as its own too, or it adds a second set.
 const MARKER = 'agent-ship'
 
 interface HookCommand {
@@ -53,7 +54,7 @@ export function isOurs(h: HookCommand): boolean {
 }
 
 /**
- * Makes `settings` hold exactly one Agent Ship hook per event, running
+ * Makes `settings` hold exactly one o7 Code hook per event, running
  * `command`. Returns whether anything changed. Pure apart from mutating `settings`.
  */
 export function mergeHooks(settings: Settings, command: string): boolean {
@@ -125,7 +126,7 @@ export function installHooks(command: string): InstallResult {
 }
 
 /**
- * Takes every Agent Ship hook out of `settings`, leaving other hooks, even in the same entry, as they were.
+ * Takes every o7 Code hook out of `settings`, leaving other hooks, even in the same entry, as they were.
  * Returns whether anything changed. The same as scripts/install-hooks.js's stripHooks.
  */
 export function stripHooks(settings: Settings): boolean {
@@ -150,7 +151,7 @@ export function stripHooks(settings: Settings): boolean {
   return changed
 }
 
-/** Removes Agent Ship's hooks from ~/.claude/settings.json: turned off in Settings, Privacy, or the app uninstalled. */
+/** Removes o7 Code's hooks from ~/.claude/settings.json: turned off in Settings, Privacy, or the app uninstalled. */
 export function uninstallHooks(): InstallResult {
   if (!fs.existsSync(settingsPath)) return { ok: true, changed: false }
   const settings = readSettings()

@@ -1,4 +1,4 @@
-// Checks App with a desktop app: a small Electron project runs for real inside Agent Ship, takes clicks, keys and
+// Checks App with a desktop app: a small Electron project runs for real inside o7 Code, takes clicks, keys and
 // a choice from a list, opens a second window, and is gone when it is closed. No agent, no usage.
 //   npm run build && node scripts/checks/smoke-electron.mjs     (SHOTS=<folder> keeps pictures)
 import { spawn, spawnSync } from 'node:child_process'
@@ -56,7 +56,7 @@ const fake = path.join(dir, 'fake.cjs')
 fs.writeFileSync(fake, "process.stdout.write(process.argv[2] === 'agents' ? '[]' : '{}')")
 
 const exe = path.join(electronDir, 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
-const child = spawn(exe, [root, `--remote-debugging-port=${PORT}`, `--user-data-dir=${path.join(dir, 'data')}`], {
+const child = spawn(exe, [root, '--disable-features=CalculateNativeWinOcclusion', `--remote-debugging-port=${PORT}`, `--user-data-dir=${path.join(dir, 'data')}`], {
   env: { ...process.env, AGENT_SHIP_PORT: '4791', AGENT_SHIP_SKIP_HOOKS: '1', AGENT_SHIP_CLAUDE_CMD: JSON.stringify([process.execPath, fake]) },
   stdio: 'ignore'
 })
@@ -95,7 +95,7 @@ try {
   check(await until(() => /place 50,60 true/.test(seen())), 'the app believes its window is where it put it, and shown')
   check(/env clean/.test(seen()), 'what the app starts itself is not held')
 
-  // Where the window is on Agent Ship's screen: in the middle of the frame, its own size, under a 32px bar.
+  // Where the window is on o7 Code's screen: in the middle of the frame, its own size, under a 32px bar.
   const box = JSON.parse(await js(`JSON.stringify(document.querySelector('.ap-frame').getBoundingClientRect())`))
   const live = await js(`document.querySelector('.ap-frame').src.split('#')[0]`)
   const reader = (await fetch(`${live}live`)).body.getReader()

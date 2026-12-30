@@ -21,7 +21,7 @@ describe('projectEnv', () => {
     expect(parts).not.toContain(other)
   })
 
-  it("removes the npm variables that describe Agent Ship's own package", () => {
+  it("removes the npm variables that describe o7 Code's own package", () => {
     const env = projectEnv(
       {
         PATH: 'x',
@@ -39,7 +39,7 @@ describe('projectEnv', () => {
     expect(Object.keys(env).sort()).toEqual(['HOME', 'PATH', 'npm_config_registry'])
   })
 
-  it("does not pass Agent Ship's own lookup guard on to a project's commands", () => {
+  it("does not pass o7 Code's own lookup guard on to a project's commands", () => {
     const env = projectEnv({ PATH: 'x', NoDefaultCurrentDirectoryInExePath: '1' }, '/p')
     expect(env.NoDefaultCurrentDirectoryInExePath).toBeUndefined()
   })
@@ -50,7 +50,7 @@ describe('projectEnv', () => {
     expect(env.Path).not.toContain(ship)
   })
 
-  it("does not pass on Agent Ship's own NODE_ENV: a built app is `production`, which makes npm skip every devDependency", () => {
+  it("does not pass on o7 Code's own NODE_ENV: a built app is `production`, which makes npm skip every devDependency", () => {
     const env = projectEnv({ PATH: 'x', NODE_ENV: 'production', Node_Env: 'production', HOME: '/h' }, '/p')
     expect(Object.keys(env).sort()).toEqual(['HOME', 'PATH'])
   })

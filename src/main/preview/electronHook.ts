@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
 // Runs inside the project's own Electron app, before its code (NODE_OPTIONS --require). It keeps the app's windows
-// off the screen, sends what they show to Agent Ship, and does there what the person does here. Nothing in the
+// off the screen, sends what they show to o7 Code, and does there what the person does here. Nothing in the
 // project changes. Self-contained: it is written to a file as text, so it may use nothing from this module.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -19,7 +19,7 @@ export function pageBridge(): void {
     if (d?.type === 'agentship:xray') picking = d.on === true
     window.dispatchEvent(new MessageEvent('message', { data: d, source: parent }))
   }
-  // A list opens as a window of its own, which the picture of the page does not have: Agent Ship draws it.
+  // A list opens as a window of its own, which the picture of the page does not have: o7 Code draws it.
   let list: HTMLSelectElement | null = null
   const open = (e: Event): void => {
     const s = e.target instanceof Element ? e.target.closest('select') : null
@@ -114,7 +114,7 @@ export function electronHook(req: (id: string) => any, script: string, card = ''
       // Never the person's own data, and never in the way of the app they may have open.
       app.setPath('userData', alone.data)
     }
-    // Agent Ship is gone: so is its copy of the app.
+    // o7 Code is gone: so is its copy of the app.
     socket.on('close', () => app.exit(0))
 
     /** The windows the app shows, the one in front last. */
@@ -243,7 +243,7 @@ export function electronHook(req: (id: string) => any, script: string, card = ''
         if (!alone) return
         void menuTab()
         if (!alone.why) return
-        const why = `${alone.why} Agent Ship opened it again, with the same data.`
+        const why = `${alone.why} o7 Code opened it again, with the same data.`
         alone.why = ''
         if (wc.isLoading()) wc.once('dom-ready', () => instead(why))
         else instead(why)
@@ -263,7 +263,7 @@ export function electronHook(req: (id: string) => any, script: string, card = ''
         state()
       }
       h.set = { big, small }
-      // What the app asks of its window happens in Agent Ship, and it is told so. It is never told the window is
+      // What the app asks of its window happens in o7 Code, and it is told so. It is never told the window is
       // far away: an app that remembers its place would open there the next time, on its own.
       const place: { x?: number; y?: number } = {}
       Object.assign(w, {
@@ -349,7 +349,7 @@ export function electronHook(req: (id: string) => any, script: string, card = ''
     /** What happens outside the app is not done, and said in its console. */
     const instead = (what: string): void => {
       const w = front()
-      if (w && !w.isDestroyed()) void held.get(w).run(`console.info(${JSON.stringify(`[Agent Ship] ${what}`)})`)
+      if (w && !w.isDestroyed()) void held.get(w).run(`console.info(${JSON.stringify(`[o7 Code] ${what}`)})`)
     }
     const choices = (m: any, before = ''): { name: string; item: any }[] =>
       m.items.flatMap((item: any) => {
@@ -462,7 +462,7 @@ export function electronHook(req: (id: string) => any, script: string, card = ''
       }
     }
     const popup = Menu.prototype.popup
-    // At the pointer, wherever in Agent Ship that is.
+    // At the pointer, wherever in o7 Code that is.
     if (!alone)
       Menu.prototype.popup = function (o: any) {
         return popup.call(this, { ...o, x: undefined, y: undefined })

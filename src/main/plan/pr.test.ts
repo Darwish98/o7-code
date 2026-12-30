@@ -28,11 +28,11 @@ describe('landing through a pull request', () => {
 
   it('pushes the branch and opens the PR with the body over stdin, never on the command line', async () => {
     const f = fake({ ...ready, 'gh pr view': { code: 1 }, 'gh pr create': { stdout: 'Creating pull request…\nhttps://github.com/me/app/pull/42\n' } })
-    const r = await openPullRequest({ cwd: '/r', branch: 'agentship/ab12-build', base: 'main', title: 'Add rate limiting', body: '## Receipt\nCost $0.92' }, f.exec)
+    const r = await openPullRequest({ cwd: '/r', branch: 'o7/ab12-build', base: 'main', title: 'Add rate limiting', body: '## Receipt\nCost $0.92' }, f.exec)
     expect(r).toEqual({ ok: true, url: 'https://github.com/me/app/pull/42', number: 42, existed: false })
-    expect(f.calls.map((c) => c.cmd)).toContain('git push --set-upstream origin refs/heads/agentship/ab12-build:refs/heads/agentship/ab12-build')
+    expect(f.calls.map((c) => c.cmd)).toContain('git push --set-upstream origin refs/heads/o7/ab12-build:refs/heads/o7/ab12-build')
     const create = f.calls.find((c) => c.cmd.startsWith('gh pr create'))!
-    expect(create.cmd).toBe('gh pr create --base main --head agentship/ab12-build --title Add rate limiting --body-file -')
+    expect(create.cmd).toBe('gh pr create --base main --head o7/ab12-build --title Add rate limiting --body-file -')
     expect(create.input).toBe('## Receipt\nCost $0.92')
   })
 

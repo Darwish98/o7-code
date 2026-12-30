@@ -1,19 +1,22 @@
-# Agent Ship
+# o7 Code
 
 ### Your taste, built exactly.
 
-Describe your idea once, then pick what you like. Agent Ship turns your picks into a written plan you can see and
+Describe your idea once, then pick what you like. o7 Code turns your picks into a written plan you can see and
 change, and AI agents build your choices, not their guesses.
 
 It is a desktop app that runs on top of the coding agents you already use (Claude Code, and OpenAI's Codex), signed
-in with your own account. Agent Ship holds no API key or token of its own, has no analytics, and asks before it spends.
+in with your own account. o7 Code holds no API key or token of its own, has no analytics, and asks before it spends.
 
+> Called Agent Ship until 30 December 2026. Its data folder, and the branches, playbooks and landings it made under that
+> name, go on working (`src/shared/ownNames.ts`, `src/main/dataDir.ts`).
+>
 > Status: it works end to end on Windows. macOS and Linux have never been run (see Limitations).
 > Where the product is going and why: [`planning/STRATEGY.md`](planning/STRATEGY.md).
 
 ## Don't prompt. Pick.
 
-With a coding agent you usually write prompts and hope it guesses the rest right. Agent Ship works the other way round:
+With a coding agent you usually write prompts and hope it guesses the rest right. o7 Code works the other way round:
 
 1. **Describe it.** A few sentences about what you want to build, in your own words.
 2. **Pick a concept.** You get three genuinely different takes on your idea, each with a name, the moments people
@@ -32,7 +35,7 @@ With a coding agent you usually write prompts and hope it guesses the rest right
    same run.
 6. **Launch it.** See what a stranger would trip over (no link, a starter title, a key left in the code), have agents
    fix it, and have one design a demo video of your real app (1080p MP4) and a picture to share, both of which you
-   change in words. A first post comes from your own plan. Agent Ship posts nothing: it opens a draft.
+   change in words. A first post comes from your own plan. o7 Code posts nothing: it opens a draft.
 
 Every pick is a decision the AI does not have to guess. Your choices are written word for word into the plan
 (`planning/OVERVIEW.md`, `DIRECTION.md`, `DESIGN.md`, `PLAN.md`), and the builders read it before they touch
@@ -58,7 +61,7 @@ When the AI does have to assume something, it says so, and you can change it.
   something you already picked decides it, and it quotes that pick (in the plan and in the commit). Taste, and
   anything your picks do not decide, stays with you.
 - **Every task says why it exists.** Which of your goals it delivers, and which decisions it rests on.
-- **Point at the built app.** Open it inside Agent Ship, pick any part of the page, and see the task that built it,
+- **Point at the built app.** Open it inside o7 Code, pick any part of the page, and see the task that built it,
   the words it was asked for in, and the decisions it rests on. **Change this** sends that part, with a picture, to a
   builder.
 - **Your edits are final.** A section of the plan you wrote yourself is never overwritten by the AI.
@@ -115,7 +118,7 @@ pipeline, best of 3, a quick session, or one of your playbooks. `/` filters, `j`
   **stop** it. Works for sessions you started yourself in Claude Code too.
 - **Land.** A branch is merged in a scratch copy and the merged result is tested (an agent repairs a failure) before
   your base branch moves. Or open a pull request for it, and merge it on GitHub yourself.
-  Agent Ship never force-pushes.
+  o7 Code never force-pushes.
 - **Quality and cost.** Fast, Balanced or Best: a router picks each step's model and effort. The cost is estimated
   before you approve, and every run has a spending limit.
 - **Usage.** What is left of your Claude plan's 5-hour and weekly windows, and Codex's own limits. When a window runs
@@ -123,7 +126,7 @@ pipeline, best of 3, a quick session, or one of your playbooks. `/` filters, `j`
 - **Models.** Choose which AI company does each job (builds, reviews, planning). **Second opinion** has a different
   company review each build than the one that built it.
 - **Playbooks.** Repeatable orchestrations (agents, checks, fan-out, merge, land) saved as plain JSON in
-  `<repo>/.agentship/flows/`, so a team shares them, with a node editor that lights up while one runs.
+  `<repo>/.o7/flows/`, so a team shares them, with a node editor that lights up while one runs.
 - **Any folder.** One with no git becomes a repository with a first commit and a `.gitignore` that keeps secrets out.
   A folder already in a repository is never touched.
 
@@ -138,7 +141,7 @@ pipeline, best of 3, a quick session, or one of your playbooks. `/` filters, `j`
 <summary><b>Models and routing in detail</b></summary>
 
 Each company works through its own agent CLI, signed in with your own account: **Sign in** opens that CLI's own
-sign-in in a terminal, and Agent Ship never sees a password or token, nor takes a subscription's token out of its CLI.
+sign-in in a terminal, and o7 Code never sees a password or token, nor takes a subscription's token out of its CLI.
 Today: Anthropic (Claude Code) and OpenAI (Codex); Google, OpenRouter and local models are listed as coming. A step
 that carries on where it stopped stays with the company that started it. Codex runs in its own sandbox (read-only, or
 the step's folder with no network), never asks, and its spending is counted from the tokens it reports at OpenAI's
@@ -157,9 +160,9 @@ When Claude's usage runs out, tasks another company builds keep starting; their 
 themselves. Codex has usage bars of its own next to Claude's, from the limits Codex writes into its session logs (a
 month on a free plan; hours and a week on paid ones). A Codex step gets the same MCP servers a Claude step would (the
 browser for a reviewer, current docs), their tools approved for it, since nobody is there to approve them. It gets
-Agent Ship's skills too: Codex only finds skills in a project's or the home folder's `.agents/skills`, so nothing is
+o7 Code's skills too: Codex only finds skills in a project's or the home folder's `.agents/skills`, so nothing is
 copied there; instead its prompt lists each skill's name, when to use it and where its SKILL.md is, and Codex reads
-the one that fits. A step that asks for the app to look at (QA) has Agent Ship start it in a scratch copy and is told
+the one that fits. A step that asks for the app to look at (QA) has o7 Code start it in a scratch copy and is told
 the address, since Codex's sandbox cannot run a server, and the plan tasks a builder built are ticked for it if it
 forgot.
 
@@ -183,7 +186,7 @@ Why it is built this way: [`planning/decisions/ADR-001-plan-map.md`](planning/de
   distinct manifest and lockfile, with npm, pnpm or yarn as the lockfile says). When npm itself crashes in its
   peer resolver (an old global npm does on some trees), the install is tried once more with `--legacy-peer-deps`,
   so a builder never spends its turns on npm's bugs. Commands and agents do not
-  inherit Agent Ship's own `PATH` entries, `npm_*` variables or `NODE_ENV`.
+  inherit o7 Code's own `PATH` entries, `npm_*` variables or `NODE_ENV`.
   A cache entry is never installed into again once agents use it: each copy gets its own `node_modules` folder with
   links to the packages, so an `npm ci` in one copy cannot break another.
 - **Money.** A run's ceiling is the lower of the flow's own worst case and the limit you type in the run dialog.
@@ -208,7 +211,7 @@ Why it is built this way: [`planning/decisions/ADR-001-plan-map.md`](planning/de
   then decides who must hear it and says so to them alone, between their tool calls. It reads a few seconds' worth of
   news in one short call, with no tools, and is not asked when there is nothing to decide. If it cannot answer, the
   same news goes out by fixed rules. It cannot give out tasks: the plan's order does that.
-- **The window.** Agent Ship draws its own title bar; Windows draws only its three buttons, in the app's colours
+- **The window.** o7 Code draws its own title bar; Windows draws only its three buttons, in the app's colours
   (`src/main/window.ts`).
 
 - **Steering.** The hook is also how the Agents screen steers: the app's answer to an event is printed back to
@@ -225,14 +228,14 @@ Why it is built this way: [`planning/decisions/ADR-001-plan-map.md`](planning/de
 - When a task's scratch worktree is removed, anything an agent left running from inside it (a dev server, say)
   is stopped first. Only processes whose command line names that worktree: never anything started from your
   project folder or anywhere else.
-- "Try it" runs your project's own Vite dev server on this machine (127.0.0.1 only) and shows it inside Agent Ship.
+- "Try it" runs your project's own Vite dev server on this machine (127.0.0.1 only) and shows it inside o7 Code.
   It adds X-ray through a config in `node_modules/.agentship-xray`, which loads your own config first; your source
   files are never changed. In a three.js, Babylon, Pixi, Phaser or PlayCanvas app it also notes where each object is made, in the
   served code only. While X-ray is on, the page samples which of your app's own functions run (a
   `Document-Policy: js-profiling` header lets it), to show what runs every frame; nothing leaves the machine. The server is stopped when you close the app pane or quit.
 - An app that does not use Vite is started the way its recipe says: worked out from the project's files for common
   stacks (Next, Nuxt, Astro, Angular, Create React App, Express and other Node servers, Django, Flask, FastAPI, Streamlit,
-  Rails, Laravel, PHP, Go, .NET, Rust web servers, Flutter web, plain HTML), or read from `.agentship/run.json`, a file
+  Rails, Laravel, PHP, Go, .NET, Rust web servers, Flutter web, plain HTML), or read from `.o7/run.json`, a file
   you can edit. "Work it out" asks first, then has Claude read (never run or change) the project and write that file.
   The app runs on 127.0.0.1 behind a local proxy that adds the X-ray script to its pages, drops the headers that stop
   a site showing inside a frame, keeps links to the app's own port inside the proxy, and lets cookies work inside the
@@ -251,9 +254,9 @@ Why it is built this way: [`planning/decisions/ADR-001-plan-map.md`](planning/de
   only what the pointer rests on; the project's source files are read once for this, and again only when they
   change. If the app is already
   running on the fixed port its recipe names, it is shown as it is and left running. Every app server Try it starts
-  is noted until it stops; if Agent Ship crashes or is killed, the next launch stops the ones still noted (checked by
+  is noted until it stops; if o7 Code crashes or is killed, the next launch stops the ones still noted (checked by
   start time, so a process that later got the same id is left alone). On Windows the PATH is read fresh before an
-  app starts, so a language installed while Agent Ship is open is found without restarting it. In a Laravel, Rails
+  app starts, so a language installed while o7 Code is open is found without restarting it. In a Laravel, Rails
   or Django project that also uses Vite for its assets, the framework's own server is started, not Vite.
   `npm run build && npm run smoke:tryit` checks all of this against the real app with a fake `claude`.
 - `bypassPermissions` is never used, and no step is ever allowed to prompt.
@@ -283,7 +286,7 @@ Where things are:
 
 | Folder | What is in it |
 | --- | --- |
-| `agents/` | Every agent Agent Ship runs, one file each, and `toolkit/`, what builders carry into their session, and `film-kit/`, what the filmmaker animates with. See `agents/README.md`. |
+| `agents/` | Every agent o7 Code runs, one file each, and `toolkit/`, what builders carry into their session, and `film-kit/`, what the filmmaker animates with. See `agents/README.md`. |
 | `src/main/` | The Electron main process, by what the person is doing: `plan/` (interview, plan runs, landing), `preview/` (the app and X-ray), `live/` (watching sessions, the hook server), `accounts/` (sign-in and usage per company), `film/` (the demo video and the picture to share: their agents, the camera, the encoder), `projects/`. `engine/` runs the CLIs. `ipc/` answers the window, one file per area. `index.ts` starts the app and holds its live objects (`appContext.ts` is what the rest may reach of them). |
 | `src/renderer/src/` | The window (React), one folder per screen, each with its own stylesheet: `board/`, `plan/` (the plan and the interview), `preview/` (App), `launch/` (showing it to people), `live/` (Agents), `rail/` (the bar beside every screen), `runs/`, `blueprint/` (Playbooks), `settings/`, `voice/`. `components/` and `lib/` are shared; `base.css` (colours, type, corners) and `shell.css` style every screen; `feel.css`, loaded last, is how things move and answer a click. |
 | `src/shared/` | Plain logic both sides use, with no Electron in it, so it is tested on its own. Grouped like `src/main/`: `plan/`, `preview/`, `live/`, `models/` (routing and providers), `flows/` (playbooks and runs), `film/`. `crew.ts` reads `agents/`. |
@@ -291,7 +294,7 @@ Where things are:
 | `src/bridge/` | The small program Claude Code's hooks run, so the app sees every session (the Agents screen, and your notes to it). |
 | `config/` | Models, prices, routing and limits, as data. |
 | `scripts/` | Installing the hook for the Agents screen (`npm install` does it), and in `checks/` the smoke and end-to-end tests below. |
-| `planning/` | Agent Ship's own plan and strategy, in the layout it gives every project; `decisions/` (ADRs) and `notes/`. |
+| `planning/` | o7 Code's own plan and strategy, in the layout it gives every project; `decisions/` (ADRs) and `notes/`. |
 | `build/` | What the installer needs: icons, and the uninstall step that takes the hook back out. |
 
 `out/` (the built app) and `dist/` (installers) are made by `npm run build` and `npm run dist:*`, and are not in git.
@@ -322,7 +325,7 @@ Releases and updates: pushing a tag `v<version>` (it must match the version in `
 and publishes them as a GitHub release of `Darwish98/Agent-ship`, with the update files installed copies read. The rail's version chip
 opens **Updates**: this version and the newest release, one button to update (Windows and Linux update in place; on
 macOS, where an app that is not code-signed cannot replace itself, it opens the release page), and a switch to update
-by itself when Agent Ship starts. The app looks for a newer version once, a little after it starts. Installed apps can
+by itself when o7 Code starts. The app looks for a newer version once, a little after it starts. Installed apps can
 only read the releases of a public repository.
 
 ```bash
@@ -336,7 +339,7 @@ Or push a `v*` tag to trigger `.github/workflows/build.yml`.
 ## Limitations
 
 - **Desktop apps in App.** An Electron project runs for real and its window is shown inside App. Tried on Windows only.
-  Its own message boxes and right-click menus open as normal windows over Agent Ship, and a date or colour picker
+  Its own message boxes and right-click menus open as normal windows over o7 Code, and a date or colour picker
   that opens outside the page is not shown.
 - **Desktop apps in "Try it out".** The tester's browser tools are connected to the real app, started with an empty
   data folder and off the screen. Its menus, messages and file questions are tabs the tester can answer; links and

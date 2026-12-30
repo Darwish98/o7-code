@@ -1,4 +1,4 @@
-// Where Agent Ship's releases are published, and what the updater says. The repository must be public for an
+// Where o7 Code's releases are published, and what the updater says. The repository must be public for an
 // installed app to read its releases (a private one would need a token shipped inside the app, which would
 // expose the code). package.json's build.publish names the same repository: keep the two the same.
 

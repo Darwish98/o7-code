@@ -2,7 +2,7 @@
 // Isolated: its own user-data dir, a throwaway git repo holding a plan and a plain HTML app, and a FAKE `claude`
 // CLI, so no tokens are spent.
 //
-// The stand-in filmmaker first writes a film that breaks and asks the network for something. Agent Ship must see
+// The stand-in filmmaker first writes a film that breaks and asks the network for something. o7 Code must see
 // both, send it back with pictures, film the repaired one (sample-film/) and play it. Then a change, Stop, and
 // going back. The same for the picture to share.
 //
@@ -77,7 +77,7 @@ const check = (ok, what) => {
 }
 
 const electron = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
-const child = spawn(electron, [root, `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userData}`], {
+const child = spawn(electron, [root, '--disable-features=CalculateNativeWinOcclusion', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userData}`], {
   env: { ...process.env, AGENT_SHIP_PORT: String(HOOK_PORT), AGENT_SHIP_SKIP_HOOKS: '1', AGENT_SHIP_CLAUDE_CMD: JSON.stringify([process.execPath, fake]) },
   stdio: 'ignore'
 })

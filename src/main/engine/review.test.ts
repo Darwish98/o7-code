@@ -289,7 +289,7 @@ describe('the CLI arguments for routing', () => {
     expect(args.slice(args.indexOf('--allowedTools') + 1)).toContain('mcp__playwright')
   })
 
-  it('denies every step what only Agent Ship may do, and keeps the allow-list last', () => {
+  it('denies every step what only o7 Code may do, and keeps the allow-list last', () => {
     const args = buildClaudeArgs({ prompt: 'x', cwd: '.', sessionId: 's', resume: false, model: 'opus', access: 'edit', tools: ['Bash'], maxUsd: 1, jsonSchema: '', env: {}, timeoutMs: 1, signal: new AbortController().signal })
     const denied = args.slice(args.indexOf('--disallowedTools') + 1, args.indexOf('--allowedTools'))
     expect(denied).toEqual(AGENT_DENIED)

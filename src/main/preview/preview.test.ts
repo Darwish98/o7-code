@@ -106,12 +106,12 @@ describe('the live preview', () => {
   it('says a broken recipe is the thing to fix, with what the app said', async () => {
     const broken = fs.mkdtempSync(path.join(os.tmpdir(), 'agentship-broken-'))
     try {
-      fs.mkdirSync(path.join(broken, '.agentship'))
-      fs.writeFileSync(path.join(broken, '.agentship', 'run.json'), JSON.stringify({ command: 'node -e "console.error(\'Error: no database\'); process.exit(3)"', env: { PORT: '{port}' } }))
+      fs.mkdirSync(path.join(broken, '.o7'))
+      fs.writeFileSync(path.join(broken, '.o7', 'run.json'), JSON.stringify({ command: 'node -e "console.error(\'Error: no database\'); process.exit(3)"', env: { PORT: '{port}' } }))
       const r = await startPreview('broken', broken)
       expect(r).toMatchObject({ ok: false, fix: 'recipe' })
       if (!r.ok) expect(r.error).toMatch(/exit 3.*no database/)
-      fs.writeFileSync(path.join(broken, '.agentship', 'run.json'), '{ not json')
+      fs.writeFileSync(path.join(broken, '.o7', 'run.json'), '{ not json')
       expect(await startPreview('broken', broken)).toMatchObject({ ok: false, fix: 'recipe' })
     } finally {
       stopPreview('broken', 0)

@@ -60,7 +60,7 @@ fs.writeFileSync(path.join(userData, 'shipyard.json'), JSON.stringify([{ id: 'sm
 
 // A blueprint written by hand (the schema fills in defaults), so the test also
 // proves that a file authored outside the editor loads and runs.
-const flowsDir = path.join(project, '.agentship', 'flows')
+const flowsDir = path.join(project, '.o7', 'flows')
 fs.mkdirSync(flowsDir, { recursive: true })
 const at = (c) => ({ x: c * 290, y: 0 })
 fs.writeFileSync(
@@ -304,8 +304,8 @@ try {
   check(verified, 'the finished branch is in Ready to ship, marked Verified')
   await shot('4-verified')
 
-  const branches = git('branch', '--list', 'agentship/*')
-  check(/agentship\//.test(branches), 'a real agentship/* branch exists in the repo')
+  const branches = git('branch', '--list', 'o7/*')
+  check(/o7\//.test(branches), 'a real o7/* branch exists in the repo')
   const branch = branches.replace('*', '').trim().split('\n')[0].trim()
   const files = git('ls-tree', '-r', '--name-only', branch)
   check(files.includes('built.txt') && files.includes('fixed.txt'), 'the branch holds the builder’s work and its repair')
@@ -323,7 +323,7 @@ try {
   // The card is titled by what was asked of the run, not by its branch name.
   check(await clickText('.fc.fc-lane-ready.fc-k-branch', 'add a file'), 'opened the branch details')
   check(await waitFor(() => evalJs(`(document.querySelector('.fl-drawer')?.textContent ?? '').includes('Verified')`)), 'the drawer shows the branch as verified')
-  check(await evalJs(`(document.querySelector('.fl-drawer')?.textContent ?? '').includes('agentship/')`), 'and names its branch')
+  check(await evalJs(`(document.querySelector('.fl-drawer')?.textContent ?? '').includes('o7/')`), 'and names its branch')
   await shot('5-drawer')
 
   // --- 2b. Pipeline inside every card, and landing it -------------------------------
@@ -384,8 +384,8 @@ try {
   check(await waitFor(() => !git('status', '--porcelain').split('\n').some((l) => l.includes('wip-')), 5000), 'git now sees them as committed')
   check(await waitFor(() => inLane('done'), 60000), 'crew0 rests in Done')
   // The card can reach Done a moment before the shipping run is tied to it.
-  check(await waitFor(async () => (await stripOf('done')) === 'passed,passed,passed,passed', 15000), 'and its card shows the real pipeline Agent Ship ran: built, tested, merged, shipped')
-  check(await waitFor(() => evalJs(`/shipped by Agent Ship/i.test(${crew0('done')}?.textContent ?? '')`), 15000), 'labelled as shipped by Agent Ship')
+  check(await waitFor(async () => (await stripOf('done')) === 'passed,passed,passed,passed', 15000), 'and its card shows the real pipeline o7 Code ran: built, tested, merged, shipped')
+  check(await waitFor(() => evalJs(`/shipped by o7 Code/i.test(${crew0('done')}?.textContent ?? '')`), 15000), 'labelled as shipped by o7 Code')
   await shot('5e-committed-landed')
 
   // --- 2d. Work you commit yourself is not shown as nothing --------------------------
@@ -395,7 +395,7 @@ try {
   git('add', '-A')
   git('commit', '-q', '-m', 'committed by hand')
   check(await waitFor(() => inLane('done'), 60000), 'after you commit it yourself, it rests in Done')
-  check((await stripOf('done')) === 'passed,skipped,manual,manual', 'the pipeline says so: Build done, no test through Agent Ship, Merge and Ship done BY HAND')
+  check((await stripOf('done')) === 'passed,skipped,manual,manual', 'the pipeline says so: Build done, no test through o7 Code, Merge and Ship done BY HAND')
   check(await evalJs(`(${crew0('done')}?.querySelector('.trk-manual')?.title ?? '').includes('by hand')`), 'and the by-hand stages explain themselves')
   await shot('5f-by-hand')
 

@@ -1,4 +1,4 @@
-// Forgetting a project: everything Agent Ship itself keeps about it goes, so adding the
+// Forgetting a project: everything o7 Code itself keeps about it goes, so adding the
 // folder again starts clean. Its own folder, files and branches are never touched.
 import { removeRunCopies } from '../engine/gitops'
 import type { RunStore } from '../engine/store'

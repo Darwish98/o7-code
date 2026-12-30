@@ -9,7 +9,7 @@ export const LANES: readonly Lane[] = ['needs', 'planned', 'running', 'ready', '
 
 /** A branch older than this is probably somebody's abandoned experiment. */
 export const STALE_BRANCH_MS = 14 * 24 * 60 * 60 * 1000
-/** How long after a landing a session is still told as the one Agent Ship landed. Done itself keeps everything. */
+/** How long after a landing a session is still told as the one o7 Code landed. Done itself keeps everything. */
 export const DONE_WINDOW_MS = 24 * 60 * 60 * 1000
 
 export interface SessionLite {
@@ -65,7 +65,7 @@ export type Verification =
   | { state: 'unverified' }
 
 export type StageId = 'build' | 'test' | 'merge' | 'land'
-/** `manual`: it happened, but by your hand and outside Agent Ship. Not the same as passed. */
+/** `manual`: it happened, but by your hand and outside o7 Code. Not the same as passed. */
 export type StageState = NodeState | 'skipped' | 'manual' | 'paused'
 
 /** One step of a task's life. A task is often several real sessions and runs
@@ -238,8 +238,8 @@ export function pipelineForSession(s: SessionLite): PipelineStage[] {
   if (!pending && s.handledAt !== undefined) {
     return [
       stage('build', 'passed', done),
-      stage('test', 'skipped', 'No test was run through Agent Ship.'),
-      stage('merge', 'manual', 'You committed and merged this yourself, outside Agent Ship.'),
+      stage('test', 'skipped', 'No test was run through o7 Code.'),
+      stage('merge', 'manual', 'You committed and merged this yourself, outside o7 Code.'),
       stage('land', 'manual', 'It is in your code now, put there by hand.')
     ]
   }
@@ -529,7 +529,7 @@ export function deriveBoard(input: BoardInput): BoardModel {
       kind: 'branch',
       lane,
       projectId: b.projectId,
-      // The task a run built it for reads better than `agentship/1a2b3c4d-build`.
+      // The task a run built it for reads better than `o7/1a2b3c4d-build`.
       title: (run && askedOf(run)) || b.branch,
       subtitle,
       updatedAt: landRun && isActive(landRun.status) ? landRun.startedAt : touched,
@@ -592,7 +592,7 @@ export function deriveBoard(input: BoardInput): BoardModel {
     if (runSessionIds.has(s.sessionId)) continue // shown inside its run
     const landing = landOf(s)
     const landingActive = Boolean(landing && isActive(landing.status))
-    // Landed through Agent Ship recently: its real pipeline, not a guess.
+    // Landed through o7 Code recently: its real pipeline, not a guess.
     // ...unless you have committed something by hand since (a newer observation wins).
     const landedHere =
       landing &&
@@ -606,7 +606,7 @@ export function deriveBoard(input: BoardInput): BoardModel {
       projectId: s.projectId,
       // What it is working on reads better than the agent's nickname; the nickname stays underneath.
       title: s.task.trim() || s.name,
-      subtitle: landedHere ? 'Tested, merged and shipped by Agent Ship' : s.task.trim() ? s.name : '',
+      subtitle: landedHere ? 'Tested, merged and shipped by o7 Code' : s.task.trim() ? s.name : '',
       updatedAt: s.lastActive,
       session: s,
       pipeline: landedHere ? pipelineForBranch({ state: 'unverified' }, [s.name], landing) : pipelineForSession(s),
@@ -747,7 +747,7 @@ export interface PendingEpisode {
 /**
  * The work a session held is gone from its checkout. Who took it?
  *
- *  - `landing`: a landing Agent Ship ran for this very session, or for the
+ *  - `landing`: a landing o7 Code ran for this very session, or for the
  *    branch it was working on, finished after the episode began, so that
  *    landing is what removed it.
  *  - `hand`: it was committed or merged by you (HEAD moved, or unmerged commits
@@ -835,7 +835,7 @@ export function sessionActivity(i: ActivityInput): Activity {
 }
 
 /**
- * A scratch copy Agent Ship made for one run (`<userData>/worktrees/6a2a9da5-build`, `…-merge`, `…-src`), or a
+ * A scratch copy o7 Code made for one run (`<userData>/worktrees/6a2a9da5-build`, `…-merge`, `…-src`), or a
  * folder inside one. Agents work there, so Claude Code keeps sessions for it, but it is not a project of its own.
  */
 export const isScratchCheckout = (p: string): boolean => /[\\/]worktrees[\\/][0-9a-f]{8}-[\w.-]+(?:[\\/]|$)/i.test(p)

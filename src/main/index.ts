@@ -69,7 +69,7 @@ function reportUsage(u: PlanUsage): void {
   }
 }
 
-/** Every Claude call Agent Ship makes reports the plan's usage as it goes. */
+/** Every Claude call o7 Code makes reports the plan's usage as it goes. */
 const claudeAdapter = (): ClaudeCodeAdapter => new ClaudeCodeAdapter({ onUsage: reportUsage, onModel: (id, version) => seenModels.note(id, version) })
 /** Which model each Claude tier answered with last: Settings, Models says it. */
 const seenModels = new SeenModelsFile(() => path.join(userDataDir(), 'seen-models.json'))
@@ -184,7 +184,7 @@ const USAGE_STALE_MS = 15 * 60_000
 let probing = false
 
 /**
- * Where Agent Ship's own helper calls run: a folder only this person can write to. Never the system temp folder:
+ * Where o7 Code's own helper calls run: a folder only this person can write to. Never the system temp folder:
  * on Linux that is /tmp, where another user could leave a node_modules/.bin or a .claude/settings.json for the
  * call to pick up.
  */
@@ -252,7 +252,7 @@ const SAFE_EXTERNAL = /^(https?|mailto):/i
 const BUILD = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'
 installCrashLogging()
 
-// The Windows uninstaller runs the app with --remove-hooks (build/installer.nsh): Agent Ship's hooks come out of
+// The Windows uninstaller runs the app with --remove-hooks (build/installer.nsh): o7 Code's hooks come out of
 // Claude Code's settings, and nothing opens. Before the single-instance lock, so a running copy cannot swallow it.
 if (process.argv.includes('--remove-hooks')) {
   uninstallHooks()
@@ -345,7 +345,7 @@ function createWindow(): void {
     minHeight: 600,
     ...windowLook(),
     icon: appIcon(),
-    title: `Agent Ship (${BUILD})`,
+    title: `o7 Code (${BUILD})`,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -355,7 +355,7 @@ function createWindow(): void {
       autoplayPolicy: 'no-user-gesture-required'
     }
   })
-  // Agent Ship makes no sound of its own: whatever is audible is your app, open in App.
+  // o7 Code makes no sound of its own: whatever is audible is your app, open in App.
   mainWindow.webContents.on('audio-state-changed', (e) => {
     send('app-audible', e.audible)
   })
@@ -464,7 +464,7 @@ const ctx: AppContext = {
 }
 
 app.whenReady().then(() => {
-  log.info('start', `Agent Ship ${BUILD}`)
+  log.info('start', `o7 Code ${BUILD}`)
   // Without its own id, Windows groups the window under electron.exe and shows that icon.
   if (process.platform === 'win32') app.setAppUserModelId('com.agentship.app')
   brandDevShortcut()
@@ -499,7 +499,7 @@ app.whenReady().then(() => {
   })
   engine = new RunEngine({
     adapter: workAdapter(),
-    // A step that uses the app (trying the result out) gets it started by Agent Ship, the way Try it starts it:
+    // A step that uses the app (trying the result out) gets it started by o7 Code, the way Try it starts it:
     // an agent that may not install or run anything (Codex's sandbox) can still use the real thing.
     serveApp: async (cwd, signal) => {
       const id = `serve-${crypto.randomUUID().slice(0, 8)}`

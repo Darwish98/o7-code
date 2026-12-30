@@ -167,13 +167,13 @@ export function signalOf(item: WorkItem): { tone: Tone; icon: IconName; text: st
   const result = item.look?.result
   if (result) return lookSignal(result)
   const landing = item.landRun ?? (run?.flowSlug === LAND_FLOW ? run : undefined)
-  if (landing?.status === 'passed') return { tone: 'ok', icon: 'flag', text: 'Shipped by Agent Ship' }
+  if (landing?.status === 'passed') return { tone: 'ok', icon: 'flag', text: 'Shipped by o7 Code' }
   // A failure you have already seen: quiet, but never a tick.
   if (run && (run.status === 'failed' || run.status === 'budget')) return { tone: 'muted', icon: 'x', text: item.subtitle }
   return { tone: 'muted', icon: 'check', text: s && !run ? s.task || 'Finished' : item.subtitle }
 }
 
-/** Dollars the task has cost through Agent Ship, and the limit it was held to. */
+/** Dollars the task has cost through o7 Code, and the limit it was held to. */
 function spendOf(item: WorkItem): { spent: number; ceiling: number } | null {
   const runs = [item.run, item.landRun].filter((r): r is NonNullable<typeof r> => Boolean(r))
   const spent = runs.reduce((sum, r) => sum + r.spentUsd, 0)

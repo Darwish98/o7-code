@@ -119,8 +119,8 @@ describe('committing onto the current branch', () => {
 
   it('names a new branch uniquely', async () => {
     const sha = git('rev-parse', 'HEAD')
-    expect(await g.createBranchAt(repo, 'agentship/work', sha)).toBe('agentship/work')
-    expect(await g.createBranchAt(repo, 'agentship/work', sha)).toBe('agentship/work-2')
+    expect(await g.createBranchAt(repo, 'o7/work', sha)).toBe('o7/work')
+    expect(await g.createBranchAt(repo, 'o7/work', sha)).toBe('o7/work-2')
   })
 })
 
@@ -133,7 +133,7 @@ describe('landing work that is sitting in main\'s own checkout', () => {
     const before = { readme: read('README.md'), created: read('new-file.txt'), mainTip: git('rev-parse', 'main') }
 
     const snap = await g.snapshotCommit(repo, 'Work from a session')
-    const branch = await g.createBranchAt(repo, 'agentship/session-work', snap.sha)
+    const branch = await g.createBranchAt(repo, 'o7/session-work', snap.sha)
     const v = await land(branch)
 
     expect(v?.status).toBe('passed')
@@ -153,7 +153,7 @@ describe('landing work that is sitting in main\'s own checkout', () => {
   it('refuses, and changes nothing, if you edited a file after the snapshot was taken', async () => {
     write('new-file.txt', 'brand new\n')
     const snap = await g.snapshotCommit(repo, 'Work from a session')
-    const branch = await g.createBranchAt(repo, 'agentship/session-work', snap.sha)
+    const branch = await g.createBranchAt(repo, 'o7/session-work', snap.sha)
     write('new-file.txt', 'brand new, then I kept typing\n') // an edit during the test
     const mainTip = git('rev-parse', 'main')
 
@@ -167,7 +167,7 @@ describe('landing work that is sitting in main\'s own checkout', () => {
   it('does not land work whose tests fail, and leaves main and your files alone', async () => {
     write('new-file.txt', 'brand new\n')
     const snap = await g.snapshotCommit(repo, 'Work from a session')
-    const branch = await g.createBranchAt(repo, 'agentship/session-work', snap.sha)
+    const branch = await g.createBranchAt(repo, 'o7/session-work', snap.sha)
     const mainTip = git('rev-parse', 'main')
     const v = await land(branch, exists('does-not-exist.txt'))
     expect(v?.status).toBe('failed')

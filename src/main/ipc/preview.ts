@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { howToRun, onPreviewExit, onPreviewProgress, onPreviewSound, startPreview, stopPreview } from '../preview/preview'
 import { workOutRecipe } from '../preview/runAgent'
-import { RECIPE_FILE } from '../../shared/preview/runRecipe'
+import { recipeFile } from '../../shared/preview/runRecipe'
 import { tasksForLines } from '../preview/xray'
 import { cleanProbe, findSource, findSources } from '../preview/xrayFind'
 import type { AppContext } from '../appContext'
@@ -18,7 +18,7 @@ export function registerPreview(ctx: AppContext): void {
     return startPreview(project.id, project.path, { loud: true })
   })
   ipcMain.handle('preview:stop', (_evt, projectId: string) => stopPreview(String(projectId)))
-  // An app Agent Ship cannot start by itself: an agent reads the project and writes .agentship/run.json. The
+  // An app o7 Code cannot start by itself: an agent reads the project and writes .o7/run.json. The
   // window asks the person first, since it uses some of their Claude usage.
   ipcMain.handle('preview:workOut', async (_evt, a: { projectId: string; failure?: string }) => {
     const project = projectById(String(a.projectId))
@@ -28,11 +28,12 @@ export function registerPreview(ctx: AppContext): void {
     const adapter = workAdapter()
     return workOutRecipe({ adapter, projectPath: project.path, failure: String(a.failure ?? ''), tried: plan.kind === 'recipe' || plan.kind === 'electron' ? plan.recipe : undefined, signal: new AbortController().signal })
   })
-  // The recipe as a file the person can change: written from what Agent Ship worked out, when there is none yet.
+  // The recipe as a file the person can change: written from what o7 Code worked out, when there is none yet.
   ipcMain.handle('preview:editRecipe', async (_evt, projectId: string) => {
     const project = projectById(String(projectId))
     if (!project) return { ok: false, error: 'Unknown project.' }
-    const file = path.join(project.path, RECIPE_FILE)
+    const rel = recipeFile((r) => fs.existsSync(path.join(project.path, r)))
+    const file = path.join(project.path, rel)
     if (!fs.existsSync(file)) {
       const plan = howToRun(project.path)
       const recipe = plan.kind === 'recipe' || plan.kind === 'electron' ? plan.recipe : { name: 'Custom', command: 'npm run dev', env: { PORT: '{port}' } }
@@ -40,7 +41,7 @@ export function registerPreview(ctx: AppContext): void {
       fs.writeFileSync(file, `${JSON.stringify(recipe, null, 2)}\n`)
     }
     const failed = await shell.openPath(file)
-    return failed ? { ok: false, error: failed } : { ok: true, path: RECIPE_FILE }
+    return failed ? { ok: false, error: failed } : { ok: true, path: rel }
   })
   // A picture of the part the person picked, cut from the window: the agent that changes it gets to see it.
   ipcMain.handle('preview:shot', async (_evt, r: { x: number; y: number; width: number; height: number }) => {

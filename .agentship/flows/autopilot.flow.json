@@ -1,0 +1,319 @@
+{
+  "schemaVersion": 1,
+  "name": "Autopilot",
+  "description": "Works through a plan, task by task: a builder with Agent Ship’s brain (learn from mistakes, look in the browser) and current library docs works in its own branch; the tests run; an independent reviewer checks the work against each task; then it is merged, tested again and landed. It repeats until every task is ticked, and an agent checks the plan really is done. Your spending limit and a stall stop are the safety nets.",
+  "version": 9,
+  "defaultBudget": {
+    "maxUsd": 1
+  },
+  "inputs": [
+    {
+      "name": "plan",
+      "label": "Plan file (a path in the repo, e.g. planning/PLAN.md)",
+      "required": true
+    },
+    {
+      "name": "base",
+      "label": "Branch to land on (filled in from the repo)",
+      "required": true
+    },
+    {
+      "name": "test",
+      "label": "Test command (detected from the repo; edit it if wrong)",
+      "required": true
+    }
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "label": "Start",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "kind": "trigger",
+      "config": {
+        "type": "manual"
+      }
+    },
+    {
+      "id": "build",
+      "label": "Builder",
+      "position": {
+        "x": 290,
+        "y": 0
+      },
+      "budget": {
+        "maxTokens": 6000000,
+        "maxUsd": 5,
+        "maxMinutes": 45
+      },
+      "kind": "agent",
+      "config": {
+        "continuePlan": "{{plan}}",
+        "maxRounds": 3,
+        "rotateTokens": 400000,
+        "role": "Builder",
+        "model": "default",
+        "prompt": "You are building the project described by the plan at {{plan}}, in your own branch. First read the plan,\nplanning/LESSONS.md if it exists (rules this project learned from its mistakes: follow them), and look at\nthe repository and recent commits to see what is already done.\n\nWork on the FIRST task that is not ticked yet, and do it properly, using your skills: spec-first (turn its\n\"Done when\" line into a failing test, then build), verify-before-done (run `{{test}}` and the task's own\n`Check:` command if it has one, and read the output, before you tick it), debug-systematically when\nsomething fails, current-docs before using a library API this repository does not already use, and\ncheck-in-browser for anything a user sees. When the task is built and verified, tick it in the plan\n(change its `- [ ]` to `- [x]`, nothing else) and reply in two sentences saying what you verified and how.\nYou will be asked to continue with the next task straight away, so do not start on it yourself.\n\nIf you fixed a mistake this project could make again, add one rule to planning/LESSONS.md\n(learn-from-mistakes). When the plan leaves a decision open, build on your best choice and say in your reply\nwhat you chose. If something outside the code stops you (a missing key, account or access), do not tick the\ntask, and say exactly what is missing.\n\nCommands: you have a normal shell in your own branch (install, build, test, scripts, pipes, `&&`).\nKeep what comes back small: when a test or build prints a lot, read the end of it first (for example\n`{{test}} 2>&1 | tail -40`) and the whole of it only when something fails. `git push`, switching\nbranches and rewriting history are refused, and nothing can approve a refused command. If you are\nunsure a package or version exists, look it up (for npm: `npm view <package> versions`) instead of\nguessing. Your work is committed for you.\n\nHow your work is checked afterwards: `{{test}}` runs on your branch and FAILS if no tests run at all;\nthen an independent reviewer reads your diff against each ticked task's \"Done when\" and LESSONS.md, and\nsends back what it does not accept; then the merged result is tested again before it lands. So the\nproject needs a working test setup and real tests for what you built. Declare every package you import\nin package.json; the engine installs from it. Never edit the test script or switch tests off: such edits\nare refused.\n\nIf the plan has no tick-boxes yet, first rewrite EVERY item as `- [ ] N. ...` (keeping its text exactly),\nticking the ones already done.\nIf every item is already ticked but a check below says something is missing, build what it reports, and\nun-tick (or add) the matching item so the plan tells the truth.",
+        "worktree": true,
+        "access": "edit",
+        "tools": [
+          "Bash"
+        ],
+        "outputSchema": "",
+        "brain": true,
+        "mcp": [
+          "docs"
+        ]
+      }
+    },
+    {
+      "id": "tests",
+      "label": "Tests pass",
+      "position": {
+        "x": 580,
+        "y": 0
+      },
+      "budget": {
+        "maxMinutes": 15,
+        "maxRetries": 3
+      },
+      "kind": "gate",
+      "config": {
+        "check": "command",
+        "command": "{{test}}",
+        "requireTests": true,
+        "steady": true,
+        "instructions": "",
+        "agentPrompt": "",
+        "agentModel": "default",
+        "agentTools": []
+      }
+    },
+    {
+      "id": "review",
+      "label": "Independent review",
+      "position": {
+        "x": 725,
+        "y": 0
+      },
+      "budget": {
+        "maxUsd": 0.6,
+        "maxRetries": 3
+      },
+      "kind": "gate",
+      "config": {
+        "check": "agent",
+        "command": "",
+        "instructions": "",
+        "agentPrompt": "You are the reviewer. Another agent just worked on this branch. You did not write it and you change\nnothing: judge only what is on disk.\n\n1. The tasks: in {{plan}}, the tasks ticked on this branch (`git diff {{base}}...HEAD -- {{plan}}`). Read\n   each one's \"Done when\" line. Read planning/LESSONS.md if it exists.\n2. The change: `git diff {{base}}...HEAD --stat`, then the diff itself (`git diff {{base}}...HEAD`).\n3. Accept only if, for every ticked task: the change does what its \"Done when\" says; there are tests that\n   would fail without the change; no test was weakened, skipped or deleted; no rule in LESSONS.md is broken;\n   and nothing is dangerous (secrets in code, destructive commands, swallowed errors).\n   Real changes but nothing ticked: judge them against the first unticked task. Nothing changed: accept.\n\nReply with JSON {\"done\": boolean, \"reason\": string}. done = true when there are no blockers. When false,\nreason lists each blocker with its file and what to do, briefly. Do not praise and do not restate the diff.",
+        "agentModel": "sonnet",
+        "agentTools": [
+          "Bash(git diff*)",
+          "Bash(git log*)",
+          "Bash(git show*)",
+          "Bash(git status*)",
+          "Bash(ls*)",
+          "Bash(pwd)",
+          "Bash(cat *)",
+          "Bash(head *)",
+          "Bash(tail *)",
+          "Bash(grep *)",
+          "Bash(rg *)",
+          "Bash(wc *)",
+          "Bash(where *)",
+          "Bash(which *)"
+        ],
+        "repairOnFail": true
+      }
+    },
+    {
+      "id": "merge",
+      "label": "Merge into the base branch",
+      "position": {
+        "x": 870,
+        "y": 0
+      },
+      "budget": {
+        "maxUsd": 10
+      },
+      "kind": "merge",
+      "config": {
+        "baseBranch": "{{base}}",
+        "resolveConflicts": true,
+        "resolverPrompt": "Two pieces of finished work changed the same files. You are in a scratch copy of the repository with a git merge of\n\"{{branch}}\" into \"{{baseBranch}}\" in progress, and these files still conflict:\n{{conflicts}}\n\nWhat \"{{branch}}\" is for:\n{{theirs}}\n\nWhat landed on \"{{baseBranch}}\" in the meantime, in these files:\n{{ours}}\n\nSettle every file so that BOTH pieces of work still do what they are for. The markers show our side, then what both\nstarted from (after `|||||||`), then theirs: read the three to see what each side changed. Usually both changes belong:\nkeep both. Where the two really disagree, keep the behaviour that serves both descriptions above and adapt the calls\naround it. Never take one side whole and drop the other's work.\n\nWork fast: `git diff` shows every open conflict at once. Settle one file completely, `git add` it, then go to the next,\nso nothing finished is lost if you are stopped. Read other files only to answer a real question. For a list both sides\nadded to (translations, routes, exports), one script over the file is quicker than many edits. A file deleted on one\nside and changed on the other: `git rm` it if its job moved elsewhere, and carry the change over to where it went.\n\nWhen no markers are left, check that each file still parses (the type checker, if the project has one and it is quick).\nDo NOT run the whole test suite, commit, push, rebase, abort or switch branches: that happens after you.\n\nReply with one short paragraph: what the two sides disagreed on, and what you kept."
+      }
+    },
+    {
+      "id": "verify",
+      "label": "Test the merged result",
+      "position": {
+        "x": 1160,
+        "y": 0
+      },
+      "budget": {
+        "maxMinutes": 15,
+        "maxRetries": 2
+      },
+      "kind": "gate",
+      "config": {
+        "check": "command",
+        "command": "{{test}}",
+        "requireTests": true,
+        "steady": true,
+        "instructions": "",
+        "agentPrompt": "",
+        "agentModel": "default",
+        "agentTools": []
+      }
+    },
+    {
+      "id": "land",
+      "label": "Land on the base branch",
+      "position": {
+        "x": 1450,
+        "y": 0
+      },
+      "kind": "land",
+      "config": {
+        "baseBranch": "{{base}}"
+      }
+    },
+    {
+      "id": "progress",
+      "label": "Items left in the plan?",
+      "position": {
+        "x": 1740,
+        "y": 0
+      },
+      "budget": {
+        "maxRetries": 40
+      },
+      "kind": "gate",
+      "config": {
+        "check": "plan",
+        "command": "",
+        "planFile": "{{plan}}",
+        "instructions": "",
+        "agentPrompt": "",
+        "agentModel": "default",
+        "agentTools": []
+      }
+    },
+    {
+      "id": "plancheck",
+      "label": "Plan fully done?",
+      "position": {
+        "x": 2030,
+        "y": 0
+      },
+      "budget": {
+        "maxUsd": 0.3,
+        "maxRetries": 3
+      },
+      "kind": "gate",
+      "config": {
+        "check": "agent",
+        "command": "",
+        "instructions": "",
+        "agentPrompt": "Read the plan at {{plan}} and compare it against the current state of the\nrepository (recent commits, existing files, what the builder just said:\n{{build.result}}).\n\nHas EVERY item in the plan now been fully implemented and landed (meeting\nits \"Done when\" line where it has one)? Do not\nguess - look. Reply with JSON: {\"done\": boolean, \"reason\": \"one or two\nsentences saying what, if anything, is still missing\"}.",
+        "agentModel": "sonnet",
+        "agentTools": []
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "start->build",
+      "from": "start",
+      "to": "build",
+      "type": "control",
+      "condition": "always"
+    },
+    {
+      "id": "build->tests",
+      "from": "build",
+      "to": "tests",
+      "type": "branch",
+      "condition": "always"
+    },
+    {
+      "id": "tests->review",
+      "from": "tests",
+      "to": "review",
+      "type": "verdict",
+      "condition": "pass"
+    },
+    {
+      "id": "tests->build:fail",
+      "from": "tests",
+      "to": "build",
+      "type": "verdict",
+      "condition": "fail"
+    },
+    {
+      "id": "review->merge",
+      "from": "review",
+      "to": "merge",
+      "type": "verdict",
+      "condition": "pass"
+    },
+    {
+      "id": "review->build:fail",
+      "from": "review",
+      "to": "build",
+      "type": "verdict",
+      "condition": "fail"
+    },
+    {
+      "id": "merge->verify",
+      "from": "merge",
+      "to": "verify",
+      "type": "branch",
+      "condition": "always"
+    },
+    {
+      "id": "verify->land",
+      "from": "verify",
+      "to": "land",
+      "type": "verdict",
+      "condition": "pass"
+    },
+    {
+      "id": "verify->build:fail",
+      "from": "verify",
+      "to": "build",
+      "type": "verdict",
+      "condition": "fail"
+    },
+    {
+      "id": "land->progress",
+      "from": "land",
+      "to": "progress",
+      "type": "branch",
+      "condition": "always"
+    },
+    {
+      "id": "progress->plancheck",
+      "from": "progress",
+      "to": "plancheck",
+      "type": "verdict",
+      "condition": "pass"
+    },
+    {
+      "id": "progress->build:fail",
+      "from": "progress",
+      "to": "build",
+      "type": "verdict",
+      "condition": "fail"
+    },
+    {
+      "id": "plancheck->build:fail",
+      "from": "plancheck",
+      "to": "build",
+      "type": "verdict",
+      "condition": "fail"
+    }
+  ]
+}

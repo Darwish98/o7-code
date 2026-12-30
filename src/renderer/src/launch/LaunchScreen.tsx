@@ -11,7 +11,7 @@ import { SharePicture } from './SharePicture'
 /**
  * Launch: from "it works" to "people use it". On the left, what a stranger would trip over, each with the one thing
  * that settles it. On the right, what to show it with: a demo video and a picture agents make, and words to post, all
- * from the person's own plan and app. Agent Ship publishes nothing: it opens a draft, and the person posts it.
+ * from the person's own plan and app. o7 Code publishes nothing: it opens a draft, and the person posts it.
  */
 export function LaunchScreen({
   projectId,

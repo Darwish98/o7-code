@@ -1,12 +1,12 @@
 // OpenAI's Codex CLI as an agent, behind the same interface as Claude Code: one `codex exec --json` per step,
-// the prompt on stdin, signed in with the person's own ChatGPT account or key (Agent Ship holds neither).
+// the prompt on stdin, signed in with the person's own ChatGPT account or key (o7 Code holds neither).
 //
 // What differs from Claude Code, and how it is made up for:
 // - Codex names its own sessions (thread ids). The engine names a step's session before it starts, so the
 //   two are paired here and kept in a file, and resuming the engine's session resumes Codex's thread.
 // - There is no per-tool allow-list and no dollar cap. Containment is Codex's sandbox: read-only for a
 //   reading step, workspace-write (the step's own folder, no network) for an editing one. No network also
-//   means no `git push` and no `gh`, which Agent Ship alone may do. Money is counted from the tokens Codex
+//   means no `git push` and no `gh`, which o7 Code alone may do. Money is counted from the tokens Codex
 //   reports, at OpenAI's rate for the model that runs; a step is stopped once it reports more than it may spend.
 // - The router's tiers are Claude's model names: each becomes a rung of OpenAI's own ladder (shared/models/ladder.ts),
 //   from the models Codex offers this account, at the effort the step needs. A model the person named in
@@ -63,11 +63,11 @@ export function codexMcpArgs(mcpConfig?: string): string[] {
     const list = Array.isArray(s.args) ? s.args.filter((a): a is string => typeof a === 'string') : []
     out.push('-c', `mcp_servers.${name}.command=${JSON.stringify(s.command)}`)
     out.push('-c', `mcp_servers.${name}.args=${JSON.stringify(list)}`)
-    // Agent Ship's own PATH for the server, never the project's node_modules/.bin first (see McpLaunch).
+    // o7 Code's own PATH for the server, never the project's node_modules/.bin first (see McpLaunch).
     const envPath = (s.env as { PATH?: unknown } | undefined)?.PATH
     if (typeof envPath === 'string') out.push('-c', `mcp_servers.${name}.env.PATH=${JSON.stringify(envPath)}`)
     out.push('-c', `mcp_servers.${name}.startup_timeout_sec=60`)
-    // Agent Ship chose these servers for the step, and Codex runs with nobody to ask: their tools are approved.
+    // o7 Code chose these servers for the step, and Codex runs with nobody to ask: their tools are approved.
     // (Without this, a real run refused the browser's every call: "the browser tool required approval".)
     out.push('-c', `mcp_servers.${name}.default_tools_approval_mode="approve"`)
   }
@@ -75,7 +75,7 @@ export function codexMcpArgs(mcpConfig?: string): string[] {
 }
 
 /**
- * Agent Ship's skills (the brain: test first, verify before done, check in a browser...) for a Codex step, as an
+ * o7 Code's skills (the brain: test first, verify before done, check in a browser...) for a Codex step, as an
  * index: each skill's name, when to use it, and the full path to its SKILL.md, read when it applies. Claude Code
  * loads them as a plugin; Codex only finds skills in the project's own folders or the person's home, and writing
  * there would put them in the agent's commits or change the person's own Codex. Codex can read anywhere, even in
@@ -103,7 +103,7 @@ export function codexSkillsIndex(pluginDirs: readonly string[]): string {
   if (!lines.length) return ''
   // "When one applies" was read as optional: a real Codex builder had this list and opened none of them.
   return [
-    "Agent Ship's skills, ways of working proven for this kind of step. Before your first change, pick every one whose \"Use when\" fits this step (a building step usually fits several), read each one's whole SKILL.md with a shell command, and follow them. Name the ones you followed in your answer:",
+    "o7 Code's skills, ways of working proven for this kind of step. Before your first change, pick every one whose \"Use when\" fits this step (a building step usually fits several), read each one's whole SKILL.md with a shell command, and follow them. Name the ones you followed in your answer:",
     ...lines
   ].join('\n')
 }
@@ -232,7 +232,7 @@ export const codexCost = (u: { input: number; cached: number; output: number }, 
 export const CODEX_SIGNED_OUT = /not logged in|please (run )?`?codex login|unauthori[sz]ed|401|invalid api key|authentication/i
 
 /**
- * The command that runs Codex: a test's stand-in, else the CLI's full path on Agent Ship's own PATH (never a bare
+ * The command that runs Codex: a test's stand-in, else the CLI's full path on o7 Code's own PATH (never a bare
  * name, which a project's node_modules/.bin could answer: which.ts). npm installs it on Windows as a .cmd shim,
  * which cannot be started without a shell; its script is run with node, found the same way. Empty when missing.
  */
@@ -403,7 +403,7 @@ export class CodexAdapter implements AgentAdapter {
     // the folder is named, in full, before anything else.
     const where = `You are working in the folder ${req.cwd}. Every file you read, create or change is inside it: use paths inside that folder.`
     const prompt = [where, codexSkillsIndex(req.pluginDirs ?? []), req.stableInstructions, req.prompt].filter(Boolean).join('\n\n')
-    // Today's PATH on Windows, so Codex installed while Agent Ship is open is found.
+    // Today's PATH on Windows, so Codex installed while o7 Code is open is found.
     const fresh = await this.opts.freshPath?.()
     const [bin, ...prefix] = codexCommand(fresh)
     if (!bin) {

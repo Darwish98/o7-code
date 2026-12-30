@@ -6,7 +6,7 @@ import { Maker } from './Maker'
 
 /**
  * The picture a launch is shared with, designed by an agent around a real picture of the app. The person can take that
- * one themself, or choose a file; without one, Agent Ship opens the app and takes it.
+ * one themself, or choose a file; without one, o7 Code opens the app and takes it.
  */
 export function SharePicture({ projectId, story, onSnap }: { projectId: string; story: LaunchStory; onSnap: () => void }): JSX.Element {
   const file = useRef<HTMLInputElement>(null)

@@ -6,7 +6,7 @@ import { MIND_MAX_STEPS, type MindFile, type MindStep, type MindView } from './m
 
 type Json = Record<string, any>
 
-/** The line Agent Ship starts every Codex step with (see CodexAdapter): not something the person asked. */
+/** The line o7 Code starts every Codex step with (see CodexAdapter): not something the person asked. */
 const FOLDER_LEAD = /^You are working in the folder [^\n]*\n*/
 
 const textOf = (content: unknown): string =>

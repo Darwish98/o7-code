@@ -18,7 +18,7 @@ if (!unpacked || !fs.existsSync(unpacked)) {
   console.error('usage: node scripts/checks/smoke-packaged.mjs <path to win-unpacked>')
   process.exit(2)
 }
-const exe = path.join(unpacked, process.platform === 'win32' ? 'Agent Ship.exe' : 'agent-ship')
+const exe = path.join(unpacked, process.platform === 'win32' ? 'o7 Code.exe' : 'o7-code')
 const CDP_PORT = 9335
 const HOOK_PORT = 8992
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -122,19 +122,19 @@ try {
     await waitFor(() => evalJs(`[...document.querySelectorAll('.fc')].some(e => e.textContent.includes('demo-project') || e.textContent.includes('packaged-1'))`), 15000),
     'the event the packaged bridge sent produced a card in the UI'
   )
-  // Top-level (non --type=) Agent Ship processes: a hook that launched the GUI would make a second one.
+  // Top-level (non --type=) o7 Code processes: a hook that launched the GUI would make a second one.
   // A hook on its way out can still be counted, so count again before saying no: a window would stay.
-  const topLevel = () => spawnSync('powershell', ['-NoProfile', '-Command', "@(Get-CimInstance Win32_Process -Filter \"Name='Agent Ship.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' }).Count"], { encoding: 'utf8' }).stdout.trim()
+  const topLevel = () => spawnSync('powershell', ['-NoProfile', '-Command', "@(Get-CimInstance Win32_Process -Filter \"Name='o7 Code.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' }).Count"], { encoding: 'utf8' }).stdout.trim()
   let top = topLevel()
   for (let i = 0; i < 4 && top !== '1'; i++) {
     await sleep(1000)
     top = topLevel()
   }
-  check(top === '1', `exactly one top-level Agent Ship process after two hook calls (${top})`)
+  check(top === '1', `exactly one top-level o7 Code process after two hook calls (${top})`)
 
   const logs = path.join(userData, 'logs', 'main.log')
   check(!fs.existsSync(logs) || !/ERROR/.test(fs.readFileSync(logs, 'utf8')), 'main-process log has no errors')
-  check(fs.existsSync(logs) && /INFO\s+start Agent Ship [0-9a-f]{7}/.test(fs.readFileSync(logs, 'utf8')), 'the log records the build id')
+  check(fs.existsSync(logs) && /INFO\s+start o7 Code [0-9a-f]{7}/.test(fs.readFileSync(logs, 'utf8')), 'the log records the build id')
 } catch (err) {
   console.error(err)
   failures++

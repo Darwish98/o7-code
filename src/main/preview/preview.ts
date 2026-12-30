@@ -5,7 +5,7 @@
 // adds the plugin lives in node_modules/.agentship-xray, which git ignores, and it loads the project's own
 // config first, so the app runs exactly as `npm run dev` would run it.
 //
-// Any other app runs the way its recipe says (worked out from its files, or written in .agentship/run.json),
+// Any other app runs the way its recipe says (worked out from its files, or written in .o7/run.json),
 // behind a small proxy that adds the same overlay to its pages. Any part of it can be picked and changed;
 // only Vite apps say which line, and so which task, made each part.
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
@@ -18,7 +18,7 @@ import { stopDescendants, stopStrays, treeEnv } from '../engine/strays'
 import { hookFile } from './electronHook'
 import { openStage, type Stage } from './stage'
 import { serveStatic, startProxy, type Running } from './xrayProxy'
-import { addressIn, detectRecipe, electronRecipe, pageServer, parseRecipe, picksPort, RECIPE_FILE, withPort, type ProjectFiles, type RunRecipe } from '../../shared/preview/runRecipe'
+import { addressIn, detectRecipe, electronRecipe, pageServer, parseRecipe, picksPort, recipeFile, withPort, type ProjectFiles, type RunRecipe } from '../../shared/preview/runRecipe'
 import { babylonAdapter, engineHook, phaserAdapter, pixiAdapter, playcanvasAdapter, tagJsx, tagThree, threeAdapter, xrayEngines, xrayOverlay, xraySystems } from '../../shared/preview/xrayTag'
 import { TIME } from '../../../config/limits'
 
@@ -135,7 +135,7 @@ export function howToRun(projectPath: string): RunPlan {
   } catch {
     pkg = null
   }
-  const ownText = files.read(RECIPE_FILE)
+  const ownText = files.read(recipeFile(files.has))
   const own = ownText === null ? null : parseRecipe(ownText)
   if (own && 'error' in own) return { kind: 'blocked', error: own.error, fix: 'recipe' }
   const deps = { ...pkg?.dependencies, ...pkg?.devDependencies }
@@ -146,7 +146,7 @@ export function howToRun(projectPath: string): RunPlan {
   // Vite in a Laravel, Rails or Django project only builds its assets: the framework's own server is the app.
   if (!own && 'vite' in deps && !pageServer(files, process.platform === 'win32')) return files.has('node_modules/vite/bin/vite.js') ? { kind: 'vite' } : { kind: 'blocked', error: notInstalled }
   const recipe = own ?? detectRecipe(files, process.platform === 'win32')
-  if (!recipe) return { kind: 'blocked', error: "Agent Ship doesn't know how to start this app yet.", fix: 'recipe' }
+  if (!recipe) return { kind: 'blocked', error: "o7 Code doesn't know how to start this app yet.", fix: 'recipe' }
   if (!own && Object.keys(deps).length && !installed && /^(npx|npm|pnpm|yarn|bun)\b/.test(recipe.command)) return { kind: 'blocked', error: notInstalled }
   return { kind: 'recipe', recipe, own: Boolean(own) }
 }
@@ -192,7 +192,7 @@ const reserved = new Set<number>()
 const STOP_GRACE_MS = 1500
 const ANSI = /\x1b\[[0-9;]*m/g
 
-// Every app server Try it starts is noted in a small file until it stops. If Agent Ship is killed or crashes,
+// Every app server Try it starts is noted in a small file until it stops. If o7 Code is killed or crashes,
 // nothing stops them, so the next launch stops whatever is still noted (only the processes started then: an
 // id the system has since given to something else is left alone).
 let ledger = ''
@@ -221,7 +221,7 @@ const unnote = (pid: number | undefined): void => {
   if (pid) writeKept(readKept().filter((k) => k.pid !== pid))
 }
 
-/** Stops the app servers an earlier run of Agent Ship started and never stopped. Call once at launch. */
+/** Stops the app servers an earlier run of o7 Code started and never stopped. Call once at launch. */
 export async function stopLeftoverPreviews(file: string): Promise<number> {
   ledger = file
   const left = readKept()
@@ -344,7 +344,7 @@ function answering(port: number): Promise<string | null> {
   return one('127.0.0.1').then(async (v4) => (v4 ? `http://127.0.0.1:${port}` : (await one('::1')) ? `http://[::1]:${port}` : null))
 }
 
-// Windows gives a program the PATH as it was when the program started. A language installed after Agent Ship
+// Windows gives a program the PATH as it was when the program started. A language installed after o7 Code
 // opened (often because Try it just said it was missing) would not be found until a restart, so the PATH is read
 // fresh from the system before an app is started, and anything the current one has that it lacks is kept.
 let freshPath: { at: number; value: string } | null = null
@@ -367,7 +367,7 @@ export async function currentPath(): Promise<string | undefined> {
   return freshPath.value
 }
 
-/** The environment an app starts with: Agent Ship's own, with today's PATH. */
+/** The environment an app starts with: o7 Code's own, with today's PATH. */
 async function appEnv(extra: Record<string, string>): Promise<NodeJS.ProcessEnv> {
   const env: NodeJS.ProcessEnv = { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', BROWSER: 'none', ...extra }
   const p = await currentPath()
@@ -403,7 +403,7 @@ export function startHint(command: string, said: string): string | null {
 }
 
 let sounded: ((on: boolean) => void) | null = null
-/** Told when a desktop app starts or stops making sound: it plays by itself, not through Agent Ship's window. */
+/** Told when a desktop app starts or stops making sound: it plays by itself, not through o7 Code's window. */
 export function onPreviewSound(cb: (on: boolean) => void): void {
   sounded = cb
 }
@@ -438,7 +438,7 @@ async function driveOf(data: string): Promise<string | undefined> {
 /** How many times an agent's desktop app is opened in one look. */
 const MOST_OPENS = 10
 
-/** Runs an Electron app for real, its windows kept off the screen and shown on a page of Agent Ship's. */
+/** Runs an Electron app for real, its windows kept off the screen and shown on a page of o7 Code's. */
 async function runElectron(projectPath: string, recipe: RunRecipe, entry: Preview): Promise<Started> {
   const stage = await openStage((on) => sounded?.(on))
   entry.stage = stage
@@ -448,7 +448,7 @@ async function runElectron(projectPath: string, recipe: RunRecipe, entry: Previe
   const hook = path.join(dir, 'agentship-electron.cjs')
   fs.writeFileSync(hook, hookFile(overlayScript()))
   const env = await appEnv(recipe.env ?? {})
-  // Agent Ship may itself have been started by electron-vite: its own page is not this app's.
+  // o7 Code may itself have been started by electron-vite: its own page is not this app's.
   for (const k of Object.keys(env)) if (/^(ELECTRON_|NODE_ENV)/i.test(k)) delete env[k]
   env.AGENT_SHIP_STAGE = stage.key
   env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --require "${hook.replace(/\\/g, '/')}"`.trim()
@@ -579,7 +579,7 @@ async function runRecipe(projectPath: string, recipe: RunRecipe, entry: Preview)
   for (const end = Date.now() + limit; Date.now() < end; ) {
     if (cancelled || entry.stopped) return { ok: false, error: 'Stopped.' }
     if (spawnError) return { ok: false, error: `Could not run "${run.command}": ${spawnError}`, fix: 'recipe' }
-    // Where it listens: the port Agent Ship gave it, or the one it says.
+    // Where it listens: the port o7 Code gave it, or the one it says.
     const at = port ?? addressIn(watch.said)?.port
     const there = at ? await answering(at) : null
     if (there) return { ok: true, target: there }
@@ -640,7 +640,7 @@ export function startPreview(projectId: string, given: string, { loud = false, a
     }
     const dir = path.join(projectPath, 'node_modules', '.agentship-xray')
     fs.mkdirSync(dir, { recursive: true })
-    // A server left by an earlier run of Agent Ship (a crash, a forced quit) would hold the port and the files.
+    // A server left by an earlier run of o7 Code (a crash, a forced quit) would hold the port and the files.
     await stopStrays(dir)
     const config = path.join(dir, 'vite.config.mjs')
     fs.writeFileSync(config, xrayConfig())

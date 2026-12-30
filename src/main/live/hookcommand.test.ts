@@ -15,18 +15,18 @@ describe('hook command', () => {
   })
 
   it('packaged macOS/Linux: an env prefix that sh, bash and zsh all understand', () => {
-    const c = hookCommand({ platform: 'linux', packaged: true, execPath: '/opt/Agent Ship/agent-ship', bridgePath: '/opt/Agent Ship/resources/hooks/bridge.js', dataDir: '/home/u/.config/Agent Ship' })
-    expect(c.command).toBe('ELECTRON_RUN_AS_NODE=1 "/opt/Agent Ship/agent-ship" "/opt/Agent Ship/resources/hooks/bridge.js"')
+    const c = hookCommand({ platform: 'linux', packaged: true, execPath: '/opt/o7 Code/agent-ship', bridgePath: '/opt/o7 Code/resources/hooks/bridge.js', dataDir: '/home/u/.config/o7 Code' })
+    expect(c.command).toBe('ELECTRON_RUN_AS_NODE=1 "/opt/o7 Code/agent-ship" "/opt/o7 Code/resources/hooks/bridge.js"')
     expect(c.launcher).toBeUndefined()
   })
 
   it('packaged Windows: a launcher file, NOT `set X=1&&`, which bash turns into a full GUI launch', () => {
-    const c = hookCommand({ platform: 'win32', packaged: true, execPath: 'C:\\Apps\\Agent Ship\\Agent Ship.exe', bridgePath: 'C:\\Apps\\Agent Ship\\resources\\hooks\\bridge.js', dataDir: 'C:\\Users\\u\\AppData\\Roaming\\Agent Ship' })
+    const c = hookCommand({ platform: 'win32', packaged: true, execPath: 'C:\\Apps\\o7 Code\\o7 Code.exe', bridgePath: 'C:\\Apps\\o7 Code\\resources\\hooks\\bridge.js', dataDir: 'C:\\Users\\u\\AppData\\Roaming\\o7 Code' })
     expect(c.command).not.toMatch(/set |&&/)
-    expect(c.launcher?.path.replace(/\\/g, '/')).toMatch(/Agent Ship\/hooks\/agentship-hook\.cmd$/)
+    expect(c.launcher?.path.replace(/\\/g, '/')).toMatch(/o7 Code\/hooks\/agentship-hook\.cmd$/)
     expect(c.launcher?.content).toContain('set ELECTRON_RUN_AS_NODE=1')
     expect(c.launcher?.content.startsWith('@echo off')).toBe(true) // otherwise cmd echoes its lines into the hook output
-    expect(c.launcher?.content).toContain('"C:\\Apps\\Agent Ship\\Agent Ship.exe" "C:\\Apps\\Agent Ship\\resources\\hooks\\bridge.js"')
+    expect(c.launcher?.content).toContain('"C:\\Apps\\o7 Code\\o7 Code.exe" "C:\\Apps\\o7 Code\\resources\\hooks\\bridge.js"')
   })
 })
 
@@ -37,7 +37,7 @@ describe.skipIf(process.platform !== 'win32')('the Windows launcher works from b
 
   /** Starts a listener, writes the launcher into a folder with a space in its name, runs `run(command)`, returns what arrived. */
   async function deliver(run: (command: string) => Promise<number | null>): Promise<string[]> {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'Agent Ship '))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'o7 Code '))
     const got: string[] = []
     const server = http.createServer((req, res) => {
       let b = ''

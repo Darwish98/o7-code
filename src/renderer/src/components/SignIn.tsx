@@ -6,8 +6,8 @@ import { Pip } from './Pip'
 /**
  * Signing in to Claude again, from wherever the person is. When Claude Code says they are signed out, or a call
  * fails for an expired sign-in, a small bar floats at the top of the app with one button. The button runs Claude
- * Code's own sign-in: Claude's page opens in the browser, and Agent Ship waits and says when it worked. The
- * password and the sign-in stay with Claude Code; Agent Ship never sees them.
+ * Code's own sign-in: Claude's page opens in the browser, and o7 Code waits and says when it worked. The
+ * password and the sign-in stay with Claude Code; o7 Code never sees them.
  */
 let state: SignInState = { needed: false, login: { phase: 'idle', url: null, wantsCode: false, error: '' } }
 let open = false
@@ -144,10 +144,10 @@ function SignInDialog({ s, onClose }: { s: SignInState; onClose: () => void }): 
   const toTerminal = async (): Promise<void> => {
     if (login.phase === 'waiting') await window.agentShip.cancelSignIn()
     const r = await window.agentShip.openModelTerminal('anthropic', 'signIn')
-    setTerminal(r.ok ? 'A terminal opened with Claude Code. Type /login there, finish in the browser, then come back: Agent Ship notices.' : r.error)
+    setTerminal(r.ok ? 'A terminal opened with Claude Code. Type /login there, finish in the browser, then come back: o7 Code notices.' : r.error)
   }
 
-  // Three marks: open the page, sign in, back in Agent Ship. All three turn green once it worked.
+  // Three marks: open the page, sign in, back in o7 Code. All three turn green once it worked.
   const step = login.phase === 'idle' ? 0 : login.phase === 'done' ? 3 : 1
   return (
     <div className="modal si-modal" role="dialog" aria-modal="true" aria-label="Sign in to Claude" onMouseDown={(e) => e.target === e.currentTarget && close()}>
@@ -166,9 +166,9 @@ function SignInDialog({ s, onClose }: { s: SignInState; onClose: () => void }): 
         {login.phase === 'idle' && (
           <>
             <h3>Sign in to Claude</h3>
-            <p className="si-lead">{s.needed ? 'Your sign-in ran out. ' : ''}Claude's page opens in your browser. Sign in there; Agent Ship notices by itself.</p>
+            <p className="si-lead">{s.needed ? 'Your sign-in ran out. ' : ''}Claude's page opens in your browser. Sign in there; o7 Code notices by itself.</p>
             <p className="si-safe">
-              <Icon name="shield" size={13} /> Agent Ship never sees your password
+              <Icon name="shield" size={13} /> o7 Code never sees your password
             </p>
           </>
         )}

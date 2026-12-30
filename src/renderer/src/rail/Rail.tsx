@@ -42,7 +42,7 @@ export function Rail({
   held: number
   /** Runs waiting on an answer. */
   awaiting: number
-  /** Something newer: Agent Ship itself (ready to install, or out), or models an old Claude Code keeps back. */
+  /** Something newer: o7 Code itself (ready to install, or out), or models an old Claude Code keeps back. */
   update: { dot: '' | 'ready' | 'new'; what?: string }
   settingsOpen: boolean
   onAsk: (a: BoardAsk) => void

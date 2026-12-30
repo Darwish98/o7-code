@@ -15,7 +15,7 @@ export class DispatchAdapter implements AgentAdapter {
     private readonly o: {
       /** Claude Code: does every step no other company was chosen for, and owns every session no other one does. */
       claude: AgentAdapter
-      /** The other companies Agent Ship can drive. */
+      /** The other companies o7 Code can drive. */
       others: Partial<Record<Exclude<ProviderId, 'anthropic'>, Owned>>
       settings: () => ModelSettings
     }

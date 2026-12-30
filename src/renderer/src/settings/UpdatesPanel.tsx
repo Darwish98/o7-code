@@ -35,7 +35,7 @@ function said(s: UpdateState): string {
 /**
  * Updates, as a short line between two stations: the version you have, and the newest one on GitHub. The track
  * between them fills while the new version downloads. One action at a time, and a switch to do it all by
- * itself when Agent Ship starts.
+ * itself when o7 Code starts.
  */
 export function UpdatesPanel(): JSX.Element {
   const s = useUpdateState()
@@ -108,7 +108,7 @@ export function UpdatesPanel(): JSX.Element {
         <label className="upd-auto">
           <span>
             Update by itself
-            <small>When Agent Ship starts, a new version is downloaded and installs on the next restart.</small>
+            <small>When o7 Code starts, a new version is downloaded and installs on the next restart.</small>
           </span>
           <input type="checkbox" role="switch" checked={s.auto} onChange={(e) => void window.agentShip.setAutoUpdate(e.target.checked)} />
         </label>

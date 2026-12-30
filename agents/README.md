@@ -1,6 +1,6 @@
 # Agents
 
-Every agent Agent Ship runs is one file in this folder. Its instructions live here and nowhere else.
+Every agent o7 Code runs is one file in this folder. Its instructions live here and nowhere else.
 
 | Agent | Job (picks the model) | Changes files | When it runs |
 | --- | --- | --- | --- |
@@ -61,4 +61,4 @@ Codex has no plugins, so a Codex step gets a list of the skills and reads the on
 ## film-kit/
 
 `film.js`, the small motion library the filmmaker gets a copy of: easing, a camera, a pointer, typing, and scenes
-played as a function of time, so Agent Ship can film any moment of the page exactly.
+played as a function of time, so o7 Code can film any moment of the page exactly.

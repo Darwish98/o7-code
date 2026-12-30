@@ -3,7 +3,7 @@
 // benchmark, 12 Nov 2026: four after one plan). So when a scratch worktree goes, whatever is still
 // running from inside it is stopped first.
 //
-// Only ever a scratch worktree Agent Ship made: never the project folder, where a person may be
+// Only ever a scratch worktree o7 Code made: never the project folder, where a person may be
 // running a server of their own.
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
@@ -95,7 +95,7 @@ const DESCENDANTS_SCRIPT = [
 /**
  * On macOS and Linux a process whose parent exits is handed to another parent, so its origin is lost, and one
  * started detached (a browser, often) leaves its process group too. What is never lost is the environment
- * every process inherits: each tree Agent Ship starts carries this mark, named by when it was started.
+ * every process inherits: each tree o7 Code starts carries this mark, named by when it was started.
  */
 export const TREE_ENV = 'AGENT_SHIP_TREE'
 const treeTag = (since: number): string => `as-${Math.floor(since)}`

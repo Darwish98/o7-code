@@ -48,7 +48,7 @@ function savedChoice(): ThemeChoice {
   return 'system'
 }
 
-/** Settings, Appearance: light, dark, or the computer's own setting (followed while Agent Ship is open). */
+/** Settings, Appearance: light, dark, or the computer's own setting (followed while o7 Code is open). */
 export function useThemeChoice(): { choice: ThemeChoice; choose: (c: ThemeChoice) => void } {
   const [choice, setChoice] = useState<ThemeChoice>(savedChoice)
   useEffect(() => {

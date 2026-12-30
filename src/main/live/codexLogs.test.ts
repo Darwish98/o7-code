@@ -24,7 +24,7 @@ const LOG = [
 ]
 
 describe("Live's reading of a Codex session", () => {
-  it('shows what it was asked (not the line Agent Ship adds), said, thought, ran and changed, in order', () => {
+  it('shows what it was asked (not the line o7 Code adds), said, thought, ran and changed, in order', () => {
     const v = parseCodexMind(LOG, 'engine-1')
     expect(v).toMatchObject({ sessionId: 'engine-1', found: true, agent: 'codex', model: 'gpt-6-luna', contextTokens: 23747 })
     expect(v.steps.map((s) => [s.kind, s.tool ?? '', s.text])).toEqual([

@@ -262,7 +262,7 @@ export function AppPane({
     const r = await window.agentShip.workOutRecipe(projectId, error)
     setWorkOut('')
     if (!r.ok) return setRecipeNote(r.error)
-    setRecipeNote(`Saved how to start it (${r.recipe.name}) in .agentship/run.json.`)
+    setRecipeNote(`Saved how to start it (${r.recipe.name}).`)
     setAttempt((n) => n + 1)
   }
 
@@ -433,7 +433,7 @@ export function AppPane({
           {url ? (desktop ? 'Your app, in its own window' : new URL(url).host) : error ? 'Not running' : 'Starting your app…'}
         </span>
         {url && via && (
-          <span className="ap-via" title={via === 'Vite' ? 'Agent Ship knows which line, and which task, made each part' : 'Agent Ship finds each part in the code from what the app says about it, then the task that wrote it'}>
+          <span className="ap-via" title={via === 'Vite' ? 'o7 Code knows which line, and which task, made each part' : 'o7 Code finds each part in the code from what the app says about it, then the task that wrote it'}>
             {via}
           </span>
         )}
@@ -500,7 +500,7 @@ export function AppPane({
                 <Icon name="retry" size={13} /> {closed ? 'Open it again' : 'Try again'}
               </button>
               {fixRecipe && (
-                <button type="button" className="btn btn-sm btn-ghost" disabled={workOut === 'running'} title="Open .agentship/run.json, which says how the app is started" onClick={() => void editRecipe()}>
+                <button type="button" className="btn btn-sm btn-ghost" disabled={workOut === 'running'} title="Open the file that says how the app is started" onClick={() => void editRecipe()}>
                   <Icon name="pencil" size={13} /> Edit how it starts
                 </button>
               )}
@@ -590,7 +590,7 @@ export function AppPane({
               ) : ids === null ? (
                 <p className="ap-hint">Not built by a task: the project’s own code, or a change not shipped yet.</p>
               ) : !ids.length ? (
-                <p className="ap-hint">Built by an earlier plan run, before Agent Ship recorded which task made what.</p>
+                <p className="ap-hint">Built by an earlier plan run, before o7 Code recorded which task made what.</p>
               ) : (
                 ids.map((id) => {
                   const t = byId.get(id)

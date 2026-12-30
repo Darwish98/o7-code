@@ -1,4 +1,4 @@
-// The AI companies Agent Ship can work with, and the MCP servers a step can be given. Each company works through
+// The AI companies o7 Code can work with, and the MCP servers a step can be given. Each company works through
 // its own agent CLI, signed in with the person's own account (see src/shared/models/providers.ts for the rules).
 import type { McpId, McpServer } from '../src/shared/toolkit'
 import type { ProviderInfo } from '../src/shared/models/providers'

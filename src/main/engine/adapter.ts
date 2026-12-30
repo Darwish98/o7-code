@@ -31,7 +31,7 @@ export interface StepRequest {
   env: Record<string, string>
   timeoutMs: number
   signal: AbortSignal
-  /** Claude Code plugins loaded for this step only (`--plugin-dir`): Agent Ship's brain. */
+  /** Claude Code plugins loaded for this step only (`--plugin-dir`): o7 Code's brain. */
   pluginDirs?: string[]
   /** MCP servers for this step only, as `--mcp-config` JSON. Nothing else is loaded alongside them. */
   mcpConfig?: string
@@ -84,7 +84,7 @@ const READ_TOOLS = ['Read', 'Glob', 'Grep']
  */
 const BACKGROUND_TOOLS = ['TaskOutput', 'TaskStop']
 /**
- * Never allowed, whatever a step's own list says, and checked inside `&&` chains too. Agent Ship
+ * Never allowed, whatever a step's own list says, and checked inside `&&` chains too. o7 Code
  * alone moves branches and talks to GitHub, so an agent's work stays in its own branch. PowerShell
  * is a second shell on Windows that no step's rules cover: every call to it was denied, so the
  * agent is not offered it and uses Bash.
@@ -185,7 +185,7 @@ export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN, sta
   if (req.ephemeral && lean.noPersist && !req.resume) args.push('--no-session-persistence')
   // A helper call (the plan's needs, the usage check) can start as soon as a project's plan is opened, before
   // the person has chosen to run anything there. Headless, Claude Code skips its trust prompt and would run the
-  // repository's own .claude/settings.json hooks: only the person's settings, where Agent Ship's hooks live, load.
+  // repository's own .claude/settings.json hooks: only the person's settings, where o7 Code's hooks live, load.
   if (req.ephemeral && lean.settingSources) args.push('--setting-sources', 'user')
   if (lean.excludeDynamic) args.push('--exclude-dynamic-system-prompt-sections')
   // Skills and MCP tools are only kept for a step that was explicitly given one.
@@ -225,7 +225,7 @@ export function buildClaudeArgs(req: StepRequest, lean: LeanFlags = NO_LEAN, sta
 }
 
 /**
- * The command that runs Claude Code: a test's stand-in (a JSON array), else the CLI's full path on Agent Ship's own
+ * The command that runs Claude Code: a test's stand-in (a JSON array), else the CLI's full path on o7 Code's own
  * PATH (which.ts: never a bare name a project's node_modules/.bin could answer). Empty when it is not installed.
  */
 export function commandPrefix(): string[] {
@@ -258,7 +258,7 @@ export function onSignedOut(f: () => void): () => void {
 
 /**
  * A failure said so a person knows what to do. An expired sign-in is the one that needs them: nothing in
- * Agent Ship can fix it, and the raw message ("OAuth session expired and could not be refreshed") does not
+ * o7 Code can fix it, and the raw message ("OAuth session expired and could not be refreshed") does not
  * say how. Anyone listening (the app's sign-in bar) hears of it too.
  */
 export function plainError(raw: string): string {

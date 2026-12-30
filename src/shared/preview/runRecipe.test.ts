@@ -10,7 +10,7 @@ const project = (files: Record<string, string>): ProjectFiles => ({
 const pkg = (deps: Record<string, string>, scripts: Record<string, string> = {}): string => JSON.stringify({ dependencies: deps, scripts })
 
 describe('how to start an app, from its files', () => {
-  it('knows the common JavaScript stacks, and always lets Agent Ship pick the port', () => {
+  it('knows the common JavaScript stacks, and always lets o7 Code pick the port', () => {
     const cases: [Record<string, string>, string][] = [
       [{ 'package.json': pkg({ next: '15' }) }, 'Next.js'],
       [{ 'package.json': pkg({ nuxt: '3' }) }, 'Nuxt'],

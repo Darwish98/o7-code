@@ -16,8 +16,8 @@ with a comment on every value; the code under `src/` reads it and holds the logi
 
 **Settings (the gear at the foot of the rail), Advanced** shows the values a person may change: which model and
 effort each role and kind of task gets, the models for small jobs, the limits, the cost estimate, OpenAI's prices
-and the context windows. Changes are kept apart from these files, in `config-overrides.json` in Agent Ship's data
-folder, as `path -> value`, and applied over them when Agent Ship starts (the main process first thing, the window
+and the context windows. Changes are kept apart from these files, in `config-overrides.json` in o7 Code's data
+folder, as `path -> value`, and applied over them when o7 Code starts (the main process first thing, the window
 from its preload bridge), so they take effect on the next start: Settings offers **Restart now**. Each value is
 checked against its field (a real model and effort, a number in range, two values that must stay in order), and one
 that does not fit is left out, never half applied. `src/shared/configEdit.ts` lists the fields; a value not listed
@@ -25,12 +25,12 @@ there (OpenAI's ladder patterns, the companies, the MCP pins) changes only here.
 
 ## When a new model comes out
 
-- **Claude:** usually nothing. Agent Ship asks Claude Code for a tier by alias (`--model opus`) and Claude Code runs
+- **Claude:** usually nothing. o7 Code asks Claude Code for a tier by alias (`--model opus`) and Claude Code runs
   that tier's latest model it knows. Put the model and the first Claude Code that runs it in `CLAUDE.newest`
   (Settings, Models then offers the update to people whose Claude Code is older), and its context window if it differs.
 - **OpenAI:** a new model of a known family (Luna, Terra, Sol, Astra) needs only its price in `models.ts`
   (`OPENAI.prices`, most specific first). A new family needs a rung (`OPENAI.rungs`) and a price. Codex's own list
-  decides which models an account may use, and Agent Ship never picks one Codex marks legacy while a current one is
+  decides which models an account may use, and o7 Code never picks one Codex marks legacy while a current one is
   offered.
 - **A new tier** (beyond Haiku, Sonnet, Opus) touches every table: add it to `CLAUDE.tiers`, then let the
   typecheck list each place that needs a value for it.

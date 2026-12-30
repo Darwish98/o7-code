@@ -4,7 +4,7 @@ declare module '*.md?raw' {
   export default text
 }
 
-// The film kit is handed to the filmmaker as a file, never run by Agent Ship itself.
+// The film kit is handed to the filmmaker as a file, never run by o7 Code itself.
 declare module '*.js?raw' {
   const text: string
   export default text

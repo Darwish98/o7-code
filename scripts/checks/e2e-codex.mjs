@@ -1,4 +1,4 @@
-// A whole plan task built by the REAL Codex CLI through the REAL Agent Ship app (needs `npm run build`, and
+// A whole plan task built by the REAL Codex CLI through the REAL o7 Code app (needs `npm run build`, and
 // Codex installed and signed in). It spends Codex usage. Every job goes to Codex (Settings, Models); Claude is a
 // stand-in that notes any call, so a step that still goes to Claude shows up. Isolated: its own user-data dir,
 // a throwaway project; nothing of yours is touched.
@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-/** The session-to-thread map in Agent Ship's codex-threads.json (older files are the map alone). */
+/** The session-to-thread map in o7 Code's codex-threads.json (older files are the map alone). */
 const sessionsOf = (v) => (v && typeof v.threads === 'object' ? v.threads : v) ?? {}
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')

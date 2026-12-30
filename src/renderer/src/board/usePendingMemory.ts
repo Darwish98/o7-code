@@ -27,12 +27,12 @@ function save(key: string, value: unknown): void {
  * Notices work that was committed by hand. While a session holds uncommitted
  * files (or unmerged commits) we keep an "episode": where its checkout was and
  * when the work first appeared. When the work is later gone, whoClearedIt
- * decides whether an Agent Ship landing took it (the card then shows that
+ * decides whether an o7 Code landing took it (the card then shows that
  * landing's real pipeline) or you did (the card says "by hand").
  *
  * Git cannot say which session made a commit, so this is an observation of
  * what we saw happen, not a proof. It is only ever used to label a stage
- * "by hand", never to claim Agent Ship tested or landed anything.
+ * "by hand", never to claim o7 Code tested or landed anything.
  */
 export function useHandledByHand(agents: Agent[], runs: RunView[]): Readonly<Record<string, number>> {
   const episodes = useRef<Record<string, PendingEpisode>>(load(MEMORY_KEY, {}))

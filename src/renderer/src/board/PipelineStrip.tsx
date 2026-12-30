@@ -9,7 +9,7 @@ const STATE_TEXT: Record<StageState, string> = {
   failed: 'failed',
   awaiting: 'waiting for you',
   skipped: 'not part of this',
-  manual: 'done by hand, outside Agent Ship',
+  manual: 'done by hand, outside o7 Code',
   paused: 'paused'
 }
 

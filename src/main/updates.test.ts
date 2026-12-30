@@ -69,7 +69,7 @@ describe('updating the app', () => {
     await m.download()
     expect(seen.filter((s) => s.status === 'downloading').map((s) => s.progress)).toEqual([0, 0.3, 0.7, 1])
     expect(m.get().status).toBe('ready')
-    // Never downloads by itself on the updater's own say: Agent Ship asks.
+    // Never downloads by itself on the updater's own say: o7 Code asks.
     expect(u.autoDownload).toBe(false)
     expect(u.autoInstallOnAppQuit).toBe(true)
     m.install()

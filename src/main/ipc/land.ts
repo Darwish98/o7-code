@@ -5,6 +5,7 @@ import { buildLandBlueprint, LAND_FLOW } from '../../shared/flows/patterns'
 import { gitState } from '../projects/git'
 import { createPrivateRepo, loadPrs, openPullRequest, prReadiness, recordPr } from '../plan/pr'
 import type { AppContext } from '../appContext'
+import { ownBranch } from '../../shared/ownNames'
 
 /** Shipping work: what it would do, then doing it, locally or through a pull request. The plan is computed from the repo itself, and the run is a normal engine run of a pipeline built here in the main process, so nothing the renderer sends can change what steps exist. */
 export function registerLand(ctx: AppContext): void {
@@ -115,7 +116,7 @@ export function registerLand(ctx: AppContext): void {
         if (current === a.baseBranch) {
           const snap = await gitops.snapshotCommit(top, message)
           if (!snap.changed) return { ok: false, error: 'There is nothing uncommitted to land.' }
-          branch = await gitops.createBranchAt(project.path, `agentship/work-${Date.now().toString(36)}`, snap.sha)
+          branch = await gitops.createBranchAt(project.path, ownBranch(`work-${Date.now().toString(36)}`), snap.sha)
           createdBranch = branch
         } else {
           branch = (await gitops.commitToCurrentBranch(top, message)).branch

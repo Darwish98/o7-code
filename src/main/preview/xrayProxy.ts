@@ -1,9 +1,9 @@
 // A small proxy between the preview pane and a project's app, whatever it is made with. It passes everything
-// through, live-reload connections included, and changes only what showing the app in Agent Ship needs:
+// through, live-reload connections included, and changes only what showing the app in o7 Code needs:
 //  - every page gets the X-ray script, served from the proxy's own address;
 //  - the headers that forbid showing a site inside a frame are dropped (it is the person's own app, on their machine);
 //  - addresses that point at the app's own port point at the proxy instead, so moving around stays inside it;
-//  - cookies work inside the frame (it is a different site from Agent Ship's window).
+//  - cookies work inside the frame (it is a different site from o7 Code's window).
 // Also serves a folder of plain files, for a site with no server of its own.
 import fs from 'node:fs'
 import http from 'node:http'
@@ -77,7 +77,7 @@ const unpack = (body: Buffer, encoding: string | undefined): Buffer => {
 }
 
 const notAnswering = (target: string, why: string): string =>
-  `<!doctype html><meta charset="utf-8"><body style="font:15px system-ui;padding:32px;color:#444"><h3 style="margin:0 0 8px">Your app is not answering</h3><p>Agent Ship could not reach it at ${target}: ${why.replace(/[<>&]/g, '')}</p><p>It may still be starting, or it stopped. Reload in a moment.</p>`
+  `<!doctype html><meta charset="utf-8"><body style="font:15px system-ui;padding:32px;color:#444"><h3 style="margin:0 0 8px">Your app is not answering</h3><p>o7 Code could not reach it at ${target}: ${why.replace(/[<>&]/g, '')}</p><p>It may still be starting, or it stopped. Reload in a moment.</p>`
 
 /**
  * Starts a proxy in front of the app at `target`. `script` is what the proxy serves at XRAY_PATH.

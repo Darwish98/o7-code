@@ -63,7 +63,7 @@ export function SettingsPanel({ initial = 'models', onClose, onOpenPlaybooks }: 
             <div className="set-pb">
               <h4>Playbooks</h4>
               <p>A playbook is your own recipe for putting agents to work: which agent does what, in which order, and what has to pass before anything ships.</p>
-              <p>Plans do not need one. Agent Ship builds, tests, reviews and checks every plan by itself. Playbooks are for developers who want a custom way to run one-off tasks, picked under New task.</p>
+              <p>Plans do not need one. o7 Code builds, tests, reviews and checks every plan by itself. Playbooks are for developers who want a custom way to run one-off tasks, picked under New task.</p>
               <button type="button" className="btn" onClick={onOpenPlaybooks}>
                 <Icon name="playbook" size={14} /> Open the playbook editor
               </button>

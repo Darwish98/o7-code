@@ -20,7 +20,7 @@ describe('steering a live session through its hook', () => {
     expect(c.snapshot()[0].queued).toHaveLength(2)
     const out = c.respond(post) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } }
     expect(out.hookSpecificOutput.hookEventName).toBe('PostToolUse')
-    expect(out.hookSpecificOutput.additionalContext).toMatch(/supervising you in Agent Ship/)
+    expect(out.hookSpecificOutput.additionalContext).toMatch(/supervising you in o7 Code/)
     expect(out.hookSpecificOutput.additionalContext).toMatch(/- Use pnpm, not npm\n- and keep the API stable/)
     expect(c.respond(post)).toBeNull() // delivered once
     expect(c.snapshot()).toEqual([]) // and forgotten

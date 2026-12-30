@@ -1,4 +1,4 @@
-// Installs the Agent Ship hooks into ~/.claude/settings.json (used by
+// Installs the o7 Code hooks into ~/.claude/settings.json (used by
 // `npm install` and by hand). This is the same logic as src/main/live/hooks.ts,
 // which the app runs on launch; src/main/hooks.test.ts runs the same scenarios
 // against both so they cannot drift. Read the rules at the top of that file.
@@ -11,6 +11,7 @@ const settingsPath = path.join(claudeDir, 'settings.json');
 const backupPath = `${settingsPath}.agentship-backup`;
 
 const HOOK_EVENTS = ['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart', 'SessionEnd', 'Stop'];
+// Not renamed with the app (see src/main/live/hooks.ts).
 const MARKER = 'agent-ship';
 
 // Ours: tagged by us, or an untagged copy of our bridge from an older build.
@@ -20,7 +21,7 @@ function isOurs(h) {
   return /bridge\.js/.test(cmd) && /agent-ship/i.test(cmd);
 }
 
-// Exactly one Agent Ship hook per event, running `command`. Mutates settings;
+// Exactly one o7 Code hook per event, running `command`. Mutates settings;
 // returns whether anything changed.
 function mergeHooks(settings, command) {
   let changed = false;
@@ -61,7 +62,7 @@ function mergeHooks(settings, command) {
   return changed;
 }
 
-// Removes every Agent Ship hook and nothing else.
+// Removes every o7 Code hook and nothing else.
 function stripHooks(settings) {
   if (!settings.hooks) return false;
   let changed = false;

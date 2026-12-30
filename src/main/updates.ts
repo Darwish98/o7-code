@@ -27,7 +27,7 @@ export interface Release {
 export async function latestRelease(fetcher: typeof fetch = fetch): Promise<Release | { error: string }> {
   try {
     const res = await fetcher(`https://api.github.com/repos/${RELEASE_REPO.owner}/${RELEASE_REPO.repo}/releases/latest`, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'Agent-Ship-Updater' }
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'o7-Code-Updater' }
     })
     if (res.status === 404) return { error: 'No release found. The repository has to be public, with at least one release.' }
     if (!res.ok) return { error: `GitHub answered ${res.status}. Try again later.` }

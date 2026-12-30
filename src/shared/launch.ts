@@ -82,7 +82,7 @@ export function launchChecks(f: LaunchFacts, s: LaunchStory): LaunchCheck[] {
   return out.map(({ fix, ...c }) => (c.ok ? c : { ...c, fix }))
 }
 
-/** One task's words for everything Agent Ship can build itself, or '' when nothing is left to build. */
+/** One task's words for everything o7 Code can build itself, or '' when nothing is left to build. */
 export function launchTask(checks: readonly LaunchCheck[]): string {
   const words = checks.flatMap((c) => (c.fix?.kind === 'build' ? [c.fix.words] : []))
   return words.length < 2 ? (words[0] ?? '') : `Get it ready to show people:\n${words.map((w) => `- ${w}`).join('\n')}`

@@ -154,7 +154,7 @@ const api = {
   hideProjectPath: (path: string): Promise<string[]> => ipcRenderer.invoke('shipyard:hideProjectPath', path),
   removeProject: (id: string): Promise<Project[]> =>
     ipcRenderer.invoke('shipyard:removeProject', id),
-  /** Removes the project and everything Agent Ship kept about it. Nothing in the folder itself changes. */
+  /** Removes the project and everything o7 Code kept about it. Nothing in the folder itself changes. */
   forgetProject: (id: string, path: string): Promise<{ runs: number; copies: number }> => ipcRenderer.invoke('shipyard:forgetProject', { id, path }),
 
   getSettings: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),
@@ -236,7 +236,7 @@ const api = {
   /** Push the branch and open a pull request into `base` (or return the one already open). */
   openPr: (projectId: string, branch: string, base: string, title: string, body: string): Promise<{ ok: true; url: string; number: number | null; existed: boolean } | { ok: false; error: string }> =>
     ipcRenderer.invoke('land:openPr', { projectId, branch, base, title, body }),
-  /** Branches that have a pull request opened from Agent Ship. */
+  /** Branches that have a pull request opened from o7 Code. */
   listPrs: (): Promise<{ projectId: string; branch: string; url: string; number: number | null; at: number }[]> => ipcRenderer.invoke('prs:list'),
   /** Whether the project already has a plan file for Autopilot to read. */
   checkPlan: (projectId: string): Promise<{ exists: boolean; file: string | null }> => ipcRenderer.invoke('plan:check', projectId),
@@ -249,7 +249,7 @@ const api = {
   projectState: (projectId: string): Promise<{ inRepo: boolean; hasCommit: boolean; empty: boolean; plan: string | null } | null> => ipcRenderer.invoke('project:state', projectId),
   /** The Launch screen: how the project looks to a stranger, read from its files. Runs nothing. */
   launchLook: (projectId: string): Promise<LaunchFacts | null> => ipcRenderer.invoke('launch:look', projectId),
-  /** The demo video and the picture to share: an agent designs each, Agent Ship films or photographs it. `studioMake` uses some of the person's usage. */
+  /** The demo video and the picture to share: an agent designs each, o7 Code films or photographs it. `studioMake` uses some of the person's usage. */
   studioState: (kind: Kind, projectId: string): Promise<StudioState | null> => ipcRenderer.invoke('studio:state', kind, projectId),
   studioMake: (ask: StudioAsk): Promise<boolean> => ipcRenderer.invoke('studio:make', ask),
   studioStop: (kind: Kind, projectId: string): Promise<void> => ipcRenderer.invoke('studio:stop', kind, projectId),
@@ -335,7 +335,7 @@ const api = {
   downloadUpdate: (): Promise<UpdateState | null> => ipcRenderer.invoke('updates:download'),
   installUpdate: (): Promise<void> => ipcRenderer.invoke('updates:install'),
   setAutoUpdate: (on: boolean): Promise<UpdateState | null> => ipcRenderer.invoke('updates:auto', on),
-  /** Settings, Privacy: what Agent Ship sends beyond the chosen AI company, each one a switch. */
+  /** Settings, Privacy: what o7 Code sends beyond the chosen AI company, each one a switch. */
   privacy: (): Promise<PrivacySettings> => ipcRenderer.invoke('privacy:get'),
   setPrivacy: (patch: Partial<PrivacySettings>): Promise<{ settings: PrivacySettings; error?: string }> => ipcRenderer.invoke('privacy:set', patch),
   onUpdateState: (fn: (s: UpdateState) => void): (() => void) => {
@@ -348,7 +348,7 @@ const api = {
   /** The changes saved now: what the next start applies. */
   savedConfig: (): Promise<Overrides> => ipcRenderer.invoke('config:saved'),
   saveConfig: (changes: Overrides): Promise<{ saved: Overrides; rejected: { path: string; why: string }[] }> => ipcRenderer.invoke('config:save', changes),
-  /** Restarts Agent Ship (runs in progress are suspended first, and can be resumed). */
+  /** Restarts o7 Code (runs in progress are suspended first, and can be resumed). */
   relaunch: (): Promise<void> => ipcRenderer.invoke('app:relaunch'),
   /** Settings, Models: which company does each job. */
   getModels: (): Promise<ModelSettings> => ipcRenderer.invoke('models:get'),
@@ -392,7 +392,7 @@ const api = {
     return () => ipcRenderer.removeListener('codex-usage', h)
   },
   /** Mutes or unmutes the window: the only sound in it is your app, open in App. */
-  /** The colours of the window's own buttons, over the title bar Agent Ship draws. */
+  /** The colours of the window's own buttons, over the title bar o7 Code draws. */
   setWindowTheme: (theme: 'light' | 'dark'): Promise<void> => ipcRenderer.invoke('window:theme', theme),
   windowAct: (what: string): Promise<void> => ipcRenderer.invoke('window:act', what),
   /** Something the main process has to tell the person, shown in the app's own window. */

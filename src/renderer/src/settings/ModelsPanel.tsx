@@ -32,7 +32,7 @@ const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra
  * Settings, Models, as a crew and a line: each company is a token with its state in a ring around it, and each
  * job is a station on the line work runs along. A company goes to a station by dragging its token there, or
  * by clicking the station; where the line changes colour, the work passes to another company. Signing in
- * happens in the company's own CLI, in a terminal: Agent Ship never sees a password or a token.
+ * happens in the company's own CLI, in a terminal: o7 Code never sees a password or a token.
  */
 export function ModelsPanel(): JSX.Element {
   const [settings, setSettings] = useState<ModelSettings | null>(null)

@@ -1,7 +1,7 @@
 // The values in config/ a person may change from Settings, Advanced, and how a change is checked and applied.
 //
-// config/ holds the defaults. A person's changes are kept apart (config-overrides.json in Agent Ship's data folder,
-// as `path -> value`) and applied over the defaults when Agent Ship starts, before anything reads them: the main
+// config/ holds the defaults. A person's changes are kept apart (config-overrides.json in o7 Code's data folder,
+// as `path -> value`) and applied over the defaults when o7 Code starts, before anything reads them: the main
 // process applies them first thing (src/main/configStore.ts), the window from its preload bridge
 // (src/renderer/src/lib/applyConfig.ts). So a change takes effect on the next start. A value that does not fit
 // (a model that does not exist, a negative limit, a field that is gone) is left out, never half applied.
@@ -29,7 +29,7 @@ export interface Group {
 export const GROUPS: readonly Group[] = [
   { id: 'models', title: 'Models', blurb: 'Which Claude model works on each step, and how hard it thinks.' },
   { id: 'limits', title: 'Limits', blurb: 'How much a run may spend, how long a step may take, how much runs at once.' },
-  { id: 'rounds', title: 'Rounds', blurb: 'How many tries before Agent Ship stops and asks you.' },
+  { id: 'rounds', title: 'Rounds', blurb: 'How many tries before o7 Code stops and asks you.' },
   { id: 'costs', title: 'Costs', blurb: 'The numbers behind the cost estimate and the OpenAI bill.' }
 ]
 

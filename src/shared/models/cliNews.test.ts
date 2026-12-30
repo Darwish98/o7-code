@@ -30,7 +30,7 @@ describe('which models this computer can run', () => {
     expect(n).toMatchObject({ behind: false, brings: [], runs: ['Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5'] })
   })
 
-  it('a model newer than this Agent Ship knows is shown by what it answered with', () => {
+  it('a model newer than this o7 Code knows is shown by what it answered with', () => {
     expect(cliNews('anthropic', '2.2.0', undefined, { opus: { id: 'claude-opus-6', version: '2.2.0' } }).runs[0]).toBe('Opus 6')
   })
 

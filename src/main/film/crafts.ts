@@ -24,7 +24,7 @@ export interface Take {
 
 export interface Craft {
   kind: Kind
-  /** Its folder in Agent Ship's data. */
+  /** Its folder in o7 Code's data. */
   folder: string
   /** The finished file, and what is known about it. */
   file: string

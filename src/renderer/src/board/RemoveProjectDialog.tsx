@@ -3,7 +3,7 @@ import { Icon } from '../components/Icon'
 
 /**
  * Taking a project off the Board, two ways: keep its history (adding it back brings everything
- * back), or forget everything Agent Ship kept about it, plan ticks included. Neither touches its code or branches.
+ * back), or forget everything o7 Code kept about it, plan ticks included. Neither touches its code or branches.
  */
 export function RemoveProjectDialog({
   name,

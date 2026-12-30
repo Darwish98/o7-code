@@ -10,7 +10,7 @@ import { SPEECH_FILES, speechFor, speechUrl } from '../shared/speechModels'
  */
 export type VoiceState = { state: 'ready' } | { state: 'missing'; mb: number } | { state: 'downloading'; done: number }
 
-/** Folders of the models Agent Ship used before tinyasr. */
+/** Folders of the models o7 Code used before tinyasr. */
 const OLD_MODELS = ['whisper-base', 'moonshine-tiny']
 
 /** Where the models live. */

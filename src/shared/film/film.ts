@@ -1,5 +1,5 @@
 // What an agent makes to show a finished product with. The demo video is a page that can draw any moment of itself,
-// which Agent Ship films frame by frame; the picture to share is a page it photographs once. Pure: the words, times
+// which o7 Code films frame by frame; the picture to share is a page it photographs once. Pure: the words, times
 // and checks both sides share.
 
 export const FILM_SIZE = { width: 1920, height: 1080, fps: 30 } as const

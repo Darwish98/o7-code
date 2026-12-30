@@ -57,7 +57,7 @@ export function PreviewScreen({
   }, [muted])
   useEffect(() => () => void window.agentShip.setAppMuted(false), [])
 
-  /** Takes a picture of the app as it looks now, without Agent Ship's own card over it, for Launch. */
+  /** Takes a picture of the app as it looks now, without o7 Code's own card over it, for Launch. */
   const [snapping, setSnapping] = useState(false)
   async function snap(): Promise<void> {
     const box = document.querySelector('.pv .ap-frame')?.getBoundingClientRect()

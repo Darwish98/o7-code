@@ -90,7 +90,7 @@ export function VoiceButton({ id, onText, disabled, size = 'sm', labelled }: { i
           <strong>
             <Icon name="mic" size={14} /> Talk instead of typing
           </strong>
-          <span>Agent Ship writes down what you say, on this computer. Your voice never leaves it.</span>
+          <span>o7 Code writes down what you say, on this computer. Your voice never leaves it.</span>
           <span className="vb-pop-small">This needs a speech model: {v.mb} MB, downloaded once from Hugging Face.</span>
           <span className="vb-pop-actions">
             <button type="button" className="btn btn-sm" onClick={() => voice.cancel()}>

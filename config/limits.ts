@@ -1,4 +1,4 @@
-// How far Agent Ship lets work go: money, time, how much runs at once, how many tries and rounds. These are
+// How far o7 Code lets work go: money, time, how much runs at once, how many tries and rounds. These are
 // judgement calls, not facts: change them when real use says they are wrong. Internal guards (output caps, poll
 // intervals, parsing limits) stay in the code that needs them.
 

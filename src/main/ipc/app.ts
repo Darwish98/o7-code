@@ -17,7 +17,7 @@ export function registerApp(ctx: AppContext): void {
   ipcMain.handle('updates:install', () => ctx.updates?.install())
   ipcMain.handle('updates:auto', (_evt, on: boolean) => ctx.updates?.setAuto(Boolean(on)) ?? null)
 
-  // Settings, Privacy: what Agent Ship sends beyond the chosen AI company, each one a switch (PRIVACY.md).
+  // Settings, Privacy: what o7 Code sends beyond the chosen AI company, each one a switch (PRIVACY.md).
   ipcMain.handle('privacy:get', () => privacy())
   ipcMain.handle('privacy:set', (_evt, patch: unknown): { settings: PrivacySettings; error?: string } => {
     const before = privacy().liveHook
@@ -33,7 +33,7 @@ export function registerApp(ctx: AppContext): void {
   // Settings, Advanced: changes to config/, saved now and applied on the next start.
   ipcMain.handle('config:saved', () => savedOverrides())
   ipcMain.handle('config:save', (_evt, raw: unknown) => saveOverrides(raw))
-  // Agent Ship makes no sound of its own: this mutes your app, open in App.
+  // o7 Code makes no sound of its own: this mutes your app, open in App.
   ipcMain.handle('app:mute', (_evt, muted: unknown) => {
     ctx.mainWindow?.webContents.setAudioMuted(muted === true)
     mutePreviews(muted === true)

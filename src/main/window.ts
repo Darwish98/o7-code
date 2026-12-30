@@ -1,4 +1,4 @@
-// The window's own look: Agent Ship draws the title bar (renderer, TitleBar.tsx) and Windows draws only the three
+// The window's own look: o7 Code draws the title bar (renderer, TitleBar.tsx) and Windows draws only the three
 // buttons over it, in the app's colours, so snapping, dragging and double-click stay as in any other window.
 import { app, ipcMain, Menu, nativeTheme, shell, type BrowserWindow, type BrowserWindowConstructorOptions } from 'electron'
 import { logPath } from './log'
@@ -76,7 +76,7 @@ export function registerWindow(current: () => BrowserWindow | null): void {
           item('Full screen', process.platform === 'darwin' ? 'Ctrl+Cmd+F' : 'F11', 'full-screen'),
           { type: 'separator' },
           { role: 'toggleDevTools' },
-          // Reloading by accident drops what is typed: only while Agent Ship itself is being worked on.
+          // Reloading by accident drops what is typed: only while o7 Code itself is being worked on.
           ...(app.isPackaged ? [] : [{ role: 'reload' as const }])
         ]
       },

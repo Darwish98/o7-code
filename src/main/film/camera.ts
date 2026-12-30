@@ -1,7 +1,7 @@
 // Films a page: a hidden window draws the page at each moment it is asked for, and a second one encodes the pictures.
 // Or photographs it once, for the picture to share.
 // The page is written by an agent, so its window is a closed room: no network, no files outside its own folder, no
-// bridge to Agent Ship, nothing it can open.
+// bridge to o7 Code, nothing it can open.
 import { BrowserWindow, session, type NativeImage, type WebContents } from 'electron'
 import crypto from 'node:crypto'
 import fs from 'node:fs'

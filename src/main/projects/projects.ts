@@ -93,7 +93,7 @@ export function addProjectIfRepo(dir: string, projectPath: string): Project[] {
   return addProject(dir, resolved)
 }
 
-/** Takes a project off the Board. Only Agent Ship's own record changes: the
+/** Takes a project off the Board. Only o7 Code's own record changes: the
  *  folder, its flows, its branches and its runs are left exactly as they are. */
 export function removeProject(dir: string, id: string): Project[] {
   const all = loadProjects(dir)

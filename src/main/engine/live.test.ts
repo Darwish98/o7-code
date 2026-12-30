@@ -205,13 +205,13 @@ describe.skipIf(!live)('real claude CLI: parallel tournament', () => {
     await engine.whenDone(started.runId)
 
     const v = foldRun(events)!
-    console.log(JSON.stringify({ status: v.status, reason: v.reason, spentUsd: v.spentUsd, ceiling: v.ceilingUsd, branch: v.branch, pick: v.nodes.pick.detail.slice(0, 300), branches: git('branch', '--list', 'agentship/*') }))
+    console.log(JSON.stringify({ status: v.status, reason: v.reason, spentUsd: v.spentUsd, ceiling: v.ceilingUsd, branch: v.branch, pick: v.nodes.pick.detail.slice(0, 300), branches: git('branch', '--list', 'o7/*') }))
     expect(v.status).toBe('passed')
     expect(v.spentUsd).toBeLessThanOrEqual(v.ceilingUsd + 0.15) // the cap is checked after each call
     expect(v.nodes.pick.detail).toMatch(/Picked copy [12] of 2/)
     // Exactly the winner's branch survives, and it holds a real file the real model wrote.
     // (Other live tests share this repo, so look only at this run's branches.)
-    expect(git('branch', '--list', `agentship/${started.runId.slice(0, 8)}-*`).split('\n').map((s) => s.trim()).filter(Boolean)).toEqual([v.branch])
+    expect(git('branch', '--list', `o7/${started.runId.slice(0, 8)}-*`).split('\n').map((s) => s.trim()).filter(Boolean)).toEqual([v.branch])
     expect(git('ls-tree', '-r', '--name-only', v.branch!)).toContain('greeting.txt')
     expect(git('worktree', 'list').split('\n')).toHaveLength(1)
   }, 300_000)

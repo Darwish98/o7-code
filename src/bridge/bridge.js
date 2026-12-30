@@ -10,9 +10,9 @@
 // decision. A paused session's answer is held open by the app; every other
 // event is answered at once, and anything unexpected means "no answer".
 //
-// Only the answers Agent Ship itself gives are passed on (see safeOutput): never
+// Only the answers o7 Code itself gives are passed on (see safeOutput): never
 // one that APPROVES a call or changes what it runs. Anything on this machine can
-// listen on the port while Agent Ship is closed; at worst it can refuse, stop or
+// listen on the port while o7 Code is closed; at worst it can refuse, stop or
 // add a note, never grant what Claude Code would otherwise ask the person about.
 
 const http = require('http');
