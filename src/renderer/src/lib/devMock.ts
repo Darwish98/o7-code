@@ -1031,7 +1031,7 @@ export function installDevMock(): void {
     checkForUpdate: async () => {
       putUpdate({ status: 'checking' })
       await new Promise((r) => setTimeout(r, 500))
-      return putUpdate({ status: 'available', latest: '0.3.0', notes: '- Models: a crew and a line\n- Codex in Live\n- Updates from GitHub', url: 'https://github.com/Darwish98/Agent-ship/releases/tag/v0.3.0', checkedAt: Date.now() })
+      return putUpdate({ status: 'available', latest: '0.3.0', notes: '- Models: a crew and a line\n- Codex in Live\n- Updates from GitHub', url: 'https://github.com/Darwish98/o7-code/releases/tag/v0.3.0', checkedAt: Date.now() })
     },
     downloadUpdate: async () => {
       for (let p = 0; p <= 1.0001; p += 0.2) {

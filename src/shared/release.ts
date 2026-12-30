@@ -2,7 +2,7 @@
 // installed app to read its releases (a private one would need a token shipped inside the app, which would
 // expose the code). package.json's build.publish names the same repository: keep the two the same.
 
-export const RELEASE_REPO = { owner: 'Darwish98', repo: 'Agent-ship' }
+export const RELEASE_REPO = { owner: 'Darwish98', repo: 'o7-code' }
 export const RELEASES_URL = `https://github.com/${RELEASE_REPO.owner}/${RELEASE_REPO.repo}/releases`
 
 export type UpdateStatus = 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'ready' | 'error'

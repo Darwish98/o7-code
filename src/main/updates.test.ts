@@ -43,7 +43,7 @@ const manager = (o: Partial<ConstructorParameters<typeof UpdateManager>[0]> = {}
     platform: 'win32',
     settingsFile: path.join(dir, `updates-${Math.random()}.json`),
     emit: (s) => seen.push(s),
-    fetchLatest: async () => ({ version: '0.3.0', notes: '- New things', url: 'https://github.com/Darwish98/Agent-ship/releases/tag/v0.3.0' }),
+    fetchLatest: async () => ({ version: '0.3.0', notes: '- New things', url: 'https://github.com/Darwish98/o7-code/releases/tag/v0.3.0' }),
     ...o
   })
   return { m, seen }
@@ -83,8 +83,8 @@ describe('updating the app', () => {
   })
 
   it('reads the newest release from GitHub, without the v in its tag', async () => {
-    const r = await latestRelease(async () => new Response(JSON.stringify({ tag_name: 'v0.4.1', body: 'Notes', html_url: 'https://github.com/Darwish98/Agent-ship/releases/tag/v0.4.1' }), { status: 200 }))
-    expect(r).toEqual({ version: '0.4.1', notes: 'Notes', url: 'https://github.com/Darwish98/Agent-ship/releases/tag/v0.4.1' })
+    const r = await latestRelease(async () => new Response(JSON.stringify({ tag_name: 'v0.4.1', body: 'Notes', html_url: 'https://github.com/Darwish98/o7-code/releases/tag/v0.4.1' }), { status: 200 }))
+    expect(r).toEqual({ version: '0.4.1', notes: 'Notes', url: 'https://github.com/Darwish98/o7-code/releases/tag/v0.4.1' })
   })
 
   it('opens the release page where the app cannot replace itself: macOS unsigned, or a development run', async () => {
@@ -94,7 +94,7 @@ describe('updating the app', () => {
       expect(m.get().manual).toBeTruthy()
       await m.check()
       await m.download()
-      expect(opened).toEqual(['https://github.com/Darwish98/Agent-ship/releases/tag/v0.3.0'])
+      expect(opened).toEqual(['https://github.com/Darwish98/o7-code/releases/tag/v0.3.0'])
       expect(m.get().status).toBe('available')
     }
   })

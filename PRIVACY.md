@@ -59,4 +59,4 @@ first install o7 Code. With the update check off, you can still check by hand: S
 
 ## Questions
 
-Open an issue at <https://github.com/Darwish98/Agent-ship/issues>.
+Open an issue at <https://github.com/Darwish98/o7-code/issues>.

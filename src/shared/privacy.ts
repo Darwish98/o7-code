@@ -25,4 +25,4 @@ export function allowedMcp<T extends string>(ids: readonly T[], p: Pick<PrivacyS
 }
 
 /** Where o7 Code's privacy notice is published. */
-export const PRIVACY_URL = 'https://github.com/Darwish98/Agent-ship/blob/main/PRIVACY.md'
+export const PRIVACY_URL = 'https://github.com/Darwish98/o7-code/blob/main/PRIVACY.md'
