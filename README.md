@@ -7,7 +7,7 @@
 <p align="center"><strong>Your taste, built exactly.</strong><br />A desktop app that turns what you pick into a plan, and has AI agents build it.</p>
 
 <p align="center">
-  <a href="#install">Install</a> ·
+  <a href="https://o7code.com/download"><strong>Download</strong></a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="docs/how-it-works.md">How it works</a> ·
   <a href="PRIVACY.md">Privacy</a>
@@ -64,8 +64,13 @@ signed in with your own account.
 > o7 Code is early. It works from start to finish on Windows. The code covers macOS and Linux too, but it has never been
 > tried there.
 
-There is no download yet, so run it from source. You need [Git](https://git-scm.com/downloads),
-[Node.js 22](https://nodejs.org) and [Claude Code](https://claude.com/claude-code), signed in. Codex is optional.
+**[Download o7 Code](https://o7code.com/download)**, or pick a version from [Releases](https://github.com/Darwish98/o7-code/releases).
+You also need [Git](https://git-scm.com/downloads) and [Claude Code](https://claude.com/claude-code), signed in. Codex is
+optional. The installer is not signed yet, so Windows may ask you to confirm that you want to run it.
+
+### From source
+
+With [Node.js 22](https://nodejs.org):
 
 ```bash
 git clone https://github.com/Darwish98/o7-code.git
@@ -74,8 +79,8 @@ npm ci
 npm run dev
 ```
 
-`npm ci` also adds a small hook to your Claude Code settings, so the Agents screen can show your sessions. You can turn it
-off in **Settings, Privacy**.
+o7 Code adds a small hook to your Claude Code settings, so the Agents screen can show your sessions. You can turn it off in
+**Settings, Privacy**.
 
 ## Private by default
 
@@ -94,6 +99,11 @@ the [safety model](docs/how-it-works.md#safety-model) before you use it on somet
 
 Found a bug? [Open an issue](https://github.com/Darwish98/o7-code/issues).
 
-## License
+## License and name
 
-[MIT](LICENSE). o7 Code is an independent project, not made or endorsed by Anthropic or OpenAI.
+The code is open source under the [MIT License](LICENSE).
+
+**The o7 Code name and logo are not.** You are welcome to build on the code, but publish it under your own name, logo and
+icon, and don't make it look like the official o7 Code. The [name and logo policy](TRADEMARK.md) has the details.
+
+o7 Code is an independent project, not made or endorsed by Anthropic or OpenAI.

@@ -39,6 +39,7 @@
       "build/icon.ico",
       "package.json",
       "LICENSE",
+      "TRADEMARK.md",
       "src/renderer/src/voice/tinyasr/LICENSE",
       "src/renderer/src/voice/tinyasr/README.md"
     ],
