@@ -13,13 +13,6 @@
   <a href="PRIVACY.md">Privacy</a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/preview-light.webp" />
-    <img src="docs/images/preview-dark.webp" width="100%" alt="A finished app running inside o7 Code. One button is picked: the goals it serves, the task that built it, and a box to ask for a change" />
-  </picture>
-</p>
-
 With a coding agent, you write a prompt and hope it guesses the rest right. With o7 Code you describe the idea once, then
 pick what you like. Your picks become a plan you can read and change, and nothing is built until you approve it.
 
@@ -82,6 +75,14 @@ send it a note.
 Your app runs inside o7 Code (that is the picture at the top). Click any part of it to see which goal it is there for and
 which task built it, then say what to change. An agent also opens the app and tries each goal in your own words, so you see
 what works and what is left for you to judge.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/preview-light.webp" />
+    <img src="docs/images/preview-dark.webp" width="100%" alt="A finished app running inside o7 Code. One button is picked: the goals it serves, the task that built it, and a box to ask for a change" />
+  </picture>
+</p>
+
 
 ### 6. Launch it
 
