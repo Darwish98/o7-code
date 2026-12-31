@@ -1,6 +1,6 @@
 {
   "name": "o7-code",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Local-first desktop app for running coding agents on your repositories: branch-per-agent, gated by real tests, held to a spending limit",
   "main": "./out/main/index.js",
   "scripts": {
