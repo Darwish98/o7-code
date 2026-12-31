@@ -13,6 +13,13 @@
   <a href="PRIVACY.md">Privacy</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/hero-light.webp" />
+    <img src="docs/images/hero-dark.webp" width="100%" alt="Pip, the o7 Code robot, beside three steps on one line. You pick: concept, look, layout. It becomes the plan: nothing runs until you say so. Agents build it: every part leads back to a pick" />
+  </picture>
+</p>
+
 With a coding agent, you write a prompt and hope it guesses the rest right. With o7 Code you describe the idea once, then
 pick what you like. Your picks become a plan you can read and change, and nothing is built until you approve it.
 
@@ -72,7 +79,7 @@ send it a note.
 
 ### 5. Point at your app
 
-Your app runs inside o7 Code (that is the picture at the top). Click any part of it to see which goal it is there for and
+Your app runs inside o7 Code. Click any part of it to see which goal it is there for and
 which task built it, then say what to change. An agent also opens the app and tries each goal in your own words, so you see
 what works and what is left for you to judge.
 
@@ -82,7 +89,6 @@ what works and what is left for you to judge.
     <img src="docs/images/preview-dark.webp" width="100%" alt="A finished app running inside o7 Code. One button is picked: the goals it serves, the task that built it, and a box to ask for a change" />
   </picture>
 </p>
-
 
 ### 6. Launch it
 
@@ -95,6 +101,21 @@ it. Then get a demo video, a picture and a post to share, made from your real ap
     <img src="docs/images/launch-dark.webp" width="100%" alt="The Launch screen: a checklist of what is ready and what is left, and a demo video of the app" />
   </picture>
 </p>
+
+## Agents forget. Your plan doesn't.
+
+Pick once. It is written into plain files in your project's `planning` folder. Agents read them before they build, and keep
+them up to date. Here is one pick, *"Works with one hand"*, on its way through:
+
+| File | What it holds | What your pick becomes |
+| --- | --- | --- |
+| `OVERVIEW.md` | What it is, and who it is for | Everything within reach of a thumb. |
+| `DIRECTION.md` | Look and feel | Big magnets, and one button down low. |
+| `DESIGN.md` | How it works inside | One screen. No menu to reach for. |
+| `PLAN.md` | Every task, ticked when it is done | ✓ Works with one hand |
+| `LESSONS.md` | What the agents learned | Wet thumbs miss small buttons. |
+
+They are Markdown, and they are yours: read them, edit them, keep them in Git.
 
 ## What you can count on
 
